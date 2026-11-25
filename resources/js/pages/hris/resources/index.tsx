@@ -28,6 +28,7 @@ import RecordPagination, {
     type RecordPageLink,
 } from '@/components/record-pagination';
 import { Button } from '@/components/ui/button';
+import WorkScheduleDialog from '@/components/work-schedule-dialog';
 
 type Props = {
     resource: string;
@@ -41,7 +42,9 @@ type Props = {
     attendanceDirectory?: false;
     attendanceMonth?: string;
     canManageAttendance?: boolean;
+    canManageSchedules?: boolean;
     canLinkBiometricIds?: boolean;
+    assignBiometricId?: number | null;
     statusSummary?: { status: string; total: number }[];
     createdAccountCredentials?: {
         employee_number: string;
@@ -73,6 +76,58 @@ type FormData = Record<string, string | number | boolean | null>;
 const emptyValue = (field: Field): string | number | boolean | null =>
     field.type === 'checkbox' ? false : '';
 
+/* ---------- Employee form field overrides ---------- */
+
+const SUFFIX_OPTIONS = ['Jr.', 'Sr.', 'I', 'II', 'III', 'IV', 'V'].map(
+    (value) => ({ value, label: value }),
+);
+
+const SEX_OPTIONS = [
+    { value: 'Male', label: 'Male' },
+    { value: 'Female', label: 'Female' },
+];
+
+// Converts older values such as "M" / "F" so they match the dropdown.
+const normalizeSex = (value: HrisValue): HrisValue => {
+    if (typeof value !== 'string') return value;
+
+    const key = value.trim().toLowerCase();
+
+    if (key === 'm' || key === 'male') return 'Male';
+    if (key === 'f' || key === 'female') return 'Female';
+
+    return value;
+};
+
+const isSexField = (name: string) => name === 'gender' || name === 'sex';
+
+const applyEmployeeFieldOverrides = (field: Field): Field => {
+    if (field.name === 'middle_name') {
+        return { ...field, label: 'Middle name (optional)', required: false };
+    }
+
+    if (field.name === 'suffix') {
+        return {
+            ...field,
+            label: 'Suffix (optional)',
+            type: 'select',
+            required: false,
+            options: SUFFIX_OPTIONS,
+        };
+    }
+
+    if (isSexField(field.name)) {
+        return {
+            ...field,
+            label: 'Sex',
+            type: 'select',
+            options: SEX_OPTIONS,
+        };
+    }
+
+    return field;
+};
+
 export default function HrisResourceIndex(
     props: Props | AttendanceDirectoryProps,
 ) {
@@ -86,7 +141,7 @@ export default function HrisResourceIndex(
 function ResourceRecords({
     resource,
     title,
-    fields,
+    fields: serverFields,
     canManage,
     leaveReviewStage,
     canCreateLeaveOnBehalf = false,
@@ -94,17 +149,26 @@ function ResourceRecords({
     officeDirectory = false,
     attendanceMonth,
     canManageAttendance = false,
+    canManageSchedules = false,
     canLinkBiometricIds = false,
+    assignBiometricId = null,
     statusSummary = [],
     createdAccountCredentials = null,
     accountSetupEmailSent = null,
     records,
 }: Props) {
     const feedback = useFeedback();
+    const fields = useMemo(
+        () =>
+            resource === 'employees'
+                ? serverFields.map(applyEmployeeFieldOverrides)
+                : serverFields,
+        [resource, serverFields],
+    );
     const [reviewing, setReviewing] = useState(false);
     const [reviewError, setReviewError] = useState('');
     const isAttendance = resource === 'attendance';
-    const hasActions = canManage || Boolean(leaveReviewStage) || isAttendance;
+    const hasActions = canManage || canManageSchedules || Boolean(leaveReviewStage) || isAttendance;
 
     async function reviewLeave(id: number, decision: 'advance' | 'reject') {
         if (
@@ -202,12 +266,20 @@ function ResourceRecords({
         editor?.scrollIntoView({ block: 'start' });
         form.setData(
             Object.fromEntries(
-                fields.map((field) => [
-                    field.name,
-                    row[field.name] === null || row[field.name] === undefined
-                        ? emptyValue(field)
-                        : row[field.name],
-                ]),
+                fields.map((field) => {
+                    const raw = row[field.name];
+
+                    if (raw === null || raw === undefined) {
+                        return [field.name, emptyValue(field)];
+                    }
+
+                    return [
+                        field.name,
+                        resource === 'employees' && isSexField(field.name)
+                            ? normalizeSex(raw)
+                            : raw,
+                    ];
+                }),
             ),
         );
     };
@@ -248,6 +320,9 @@ function ResourceRecords({
         if (resource === 'leave-applications' && field.name === 'status') {
             return String(value).replaceAll('_', ' ');
         }
+        if (resource === 'employees' && isSexField(field.name)) {
+            return normalizeSex(value);
+        }
         if (field.type === 'checkbox') return value ? 'Yes' : 'No';
         if (Array.isArray(field.options))
             return (
@@ -280,6 +355,13 @@ function ResourceRecords({
     function rowActions(row: HrisRow) {
         return (
             <>
+                {canManageSchedules && typeof row.id === 'number' && (
+                    <WorkScheduleDialog
+                        id={row.id}
+                        name={String(row.name ?? [row.first_name, row.last_name].filter(Boolean).join(' '))}
+                        override={resource === 'employees'}
+                    />
+                )}
                 {leaveReviewStage &&
                     typeof row.id === 'number' &&
                     row.status === leaveReviewStage[0] && (
@@ -366,7 +448,7 @@ function ResourceRecords({
                             </Button>
                         )}
                         {resource === 'leave-applications' && (
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex flex-wrap items-center gap-3">
                                 {canCreateLeaveOnBehalf && (
                                     <Button
                                         asChild
@@ -408,8 +490,18 @@ function ResourceRecords({
                                 ? 'Edit record'
                                 : resource === 'employees'
                                   ? 'Create employee account'
-                                  : 'Add record'}
+                                  : resource === 'announcements'
+                                    ? 'Create announcement'
+                                    : 'Add record'}
                         </EditorHeading>
+                        {resource === 'announcements' && (
+                            <p className="mb-4 text-sm text-muted-foreground">
+                                Check Published to show this announcement on all
+                                dashboards. Leave the start time blank to publish
+                                immediately, or set a Manila date and time to
+                                schedule it.
+                            </p>
+                        )}
                         {resource === 'employees' && (
                             <div className="mb-4 rounded-lg bg-muted p-3 text-sm text-muted-foreground">
                                 <p>
@@ -693,6 +785,23 @@ function ResourceRecords({
                     </p>
                 )}
 
+                {assignBiometricId !== null && (
+                    <section className="workspace-panel flex flex-wrap items-center justify-between gap-3 border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/30">
+                        <div>
+                            <p className="font-medium">
+                                Assign imported Biometric ID {assignBiometricId}
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                                Choose an employee below, enter this ID in the
+                                Biometric ID column, then select Save.
+                            </p>
+                        </div>
+                        <Button asChild size="sm" variant="outline">
+                            <Link href="/hris/employees">Clear assignment filter</Link>
+                        </Button>
+                    </section>
+                )}
+
                 {reviewError && (
                     <p role="alert" className="text-sm text-destructive">
                         {reviewError}
@@ -722,7 +831,7 @@ function ResourceRecords({
                             <ResourceDirectory
                                 layout={directory}
                                 rows={records.data}
-                                fields={fields}
+                                fields={resource === 'employees' ? [...fields, { name: 'work_schedule', label: 'Schedule', type: 'text' }] : fields}
                                 canLinkBiometricIds={canLinkBiometricIds}
                                 renderValue={displayValue}
                                 renderActions={

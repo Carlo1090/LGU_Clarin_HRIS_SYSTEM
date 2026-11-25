@@ -1,5 +1,5 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
-import { MapPin, Pencil, Upload } from 'lucide-react';
+import { MapPin, Pencil, Upload, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import DeleteUser from '@/components/delete-user';
@@ -365,7 +365,23 @@ export default function Profile({
         <>
             <Head title="Profile settings" />
             <div className="space-y-4">
-                <h1 className="sr-only">Profile settings</h1>
+                <header className="flex items-center gap-4">
+                    <span
+                        className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-accent text-accent-foreground"
+                        aria-hidden="true"
+                    >
+                        <UserRound className="size-5" />
+                    </span>
+                    <div className="space-y-1">
+                        <h1 className="text-xl font-semibold tracking-tight">
+                            Profile information
+                        </h1>
+                        <p className="text-sm text-muted-foreground">
+                            Your photo, name, and email are shown across the
+                            HRIS portal.
+                        </p>
+                    </div>
+                </header>
                 <ProfilePhoto name={user.name} avatar={user.avatar} />
                 {sections.map((section) => (
                     <ProfileCard
@@ -395,7 +411,9 @@ export default function Profile({
                     </div>
                 )}
             </div>
-            <DeleteUser />
+            <section aria-label="Danger zone">
+                <DeleteUser />
+            </section>
         </>
     );
 }

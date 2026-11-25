@@ -1,9 +1,9 @@
 import { useFeedback } from '@/components/feedback-provider';
 import { useTableSearch } from '@/components/table-search';
 import PersonAvatar from '@/components/person-avatar';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
-import { useRef, type FormEvent } from 'react';
+import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type {
@@ -48,6 +48,7 @@ export default function ImportAttendanceLogs({
     batch,
     groups,
     unassigned,
+    assigned,
     month,
     selectedId,
     punches,
@@ -55,10 +56,38 @@ export default function ImportAttendanceLogs({
     batch: ImportBatchSummary | null;
     groups: Page<BiometricPunchGroup>;
     unassigned: boolean;
+    assigned: boolean;
     month: string | null;
     selectedId: number | null;
-    punches: Page<{ id: number; punched_at: string }> | null;
+    punches: Page<{
+        id: number;
+        punched_at: string;
+        device_id: number | null;
+        punch_state: number | null;
+        verify_mode: number | null;
+        work_code: number | null;
+        raw_status: number | null;
+    }> | null;
 }) {
+    const feedback = useFeedback();
+    const previous = useRef<{ id: number; status: string } | null>(null);
+    useEffect(() => {
+        if (batch && previous.current?.id === batch.id && previous.current.status !== batch.status) {
+            if (batch.status === 'completed') feedback.success('Attendance import complete.');
+            if (batch.status === 'failed') feedback.error(batch.error_message || 'Attendance import failed.');
+        }
+        previous.current = batch ? { id: batch.id, status: batch.status } : null;
+    }, [batch, feedback]);
+    useEffect(() => {
+        if (!batch || !['pending', 'processing'].includes(batch.status)) {
+            return;
+        }
+        const interval = window.setInterval(() => {
+            router.reload({ only: ['batch', 'groups'] });
+        }, 2500);
+        return () => window.clearInterval(interval);
+    }, [batch?.id, batch?.status]);
+
     const search = useTableSearch(
         groups.data,
         ['Biometric ID', 'Employee', 'Punches', 'First punch', 'Last punch'],
@@ -72,43 +101,35 @@ export default function ImportAttendanceLogs({
             g.last_punch,
         ],
     );
-    const feedback = useFeedback();
     const inputRef = useRef<HTMLInputElement>(null);
-    const form = useForm<{ file: File | null }>({ file: null });
-    const removal = useForm({});
+    const form = useForm<{ file: File | null }>({
+        file: null,
+    });
     const monthFilter = month ? { month } : {};
 
-    function upload(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        startImport();
-    }
-
-    function startImport() {
-        if (!navigator.onLine) return;
-        const notification = feedback.progress('Processing attendance log...');
-        const failed = () => {
-            notification.error(
-                'Attendance import could not be completed. Check your connection and try again.',
-                startImport,
-            );
-            return false;
-        };
+    function importSelectedFile(file: File) {
+        form.transform(() => ({ file, confirm: true }));
         form.post(logsUrl, {
-            onCancel: notification.cancel,
-            onError: notification.cancel,
-            onHttpException: failed,
-            onNetworkError: () => {
-                notification.cancel();
-                // The connection listener explains the uncertain result; the server may have received the file.
-            },
             onSuccess: () => {
-                notification.success('Attendance log processed.');
                 form.reset();
                 if (inputRef.current) {
                     inputRef.current.value = '';
                 }
             },
         });
+    }
+
+    async function deleteImport() {
+        if (!batch) return;
+        if (!(await feedback.confirm(`Delete imported logs from "${batch.file_name}"?`, "Remove import"))) return;
+
+        router.delete(`/hris/attendance/logs/${batch.id}`, {
+            preserveScroll: true,
+        });
+    }
+
+    function confirmAndShowAll() {
+        router.visit(logsUrl);
     }
 
     return (
@@ -127,7 +148,7 @@ export default function ImportAttendanceLogs({
                     <Link href="/hris/employees">Link IDs on Employees</Link>
                 </Button>
             </div>
-            <form onSubmit={upload} className="workspace-panel space-y-4 p-5">
+            <div className="workspace-panel space-y-4 p-5">
                 <div className="max-w-xl space-y-2">
                     <label
                         htmlFor="attendance-log"
@@ -143,11 +164,11 @@ export default function ImportAttendanceLogs({
                         required
                         disabled={form.processing}
                         onChange={(event) => {
-                            form.setData(
-                                'file',
-                                event.target.files?.[0] ?? null,
-                            );
+                            const file = event.target.files?.[0];
                             form.clearErrors('file');
+                            if (file) {
+                                importSelectedFile(file);
+                            }
                         }}
                     />
                     {form.errors.file && (
@@ -157,16 +178,6 @@ export default function ImportAttendanceLogs({
                     )}
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                    <Button
-                        type="submit"
-                        disabled={
-                            !form.data.file ||
-                            form.processing ||
-                            removal.processing
-                        }
-                    >
-                        Import log
-                    </Button>
                     {form.processing && (
                         <p
                             role="status"
@@ -178,7 +189,7 @@ export default function ImportAttendanceLogs({
                         </p>
                     )}
                 </div>
-            </form>
+            </div>
 
             {batch && (
                 <section
@@ -192,31 +203,39 @@ export default function ImportAttendanceLogs({
                         >
                             Import summary
                         </h2>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="destructive"
-                            disabled={removal.processing || form.processing}
-                            onClick={async () => {
-                                const count = batch.inserted_count;
-                                const punches =
-                                    count === 1 ? 'punch' : 'punches';
-                                if (
-                                    await feedback.confirm(
-                                        `Remove "${batch.file_name}"? This will delete the ${count} attendance ${punches} added by this import.`,
-                                        'Remove import',
-                                    )
-                                ) {
-                                    removal.delete(`${logsUrl}/${batch.id}`);
-                                }
-                            }}
-                        >
-                            {removal.processing ? 'Removing…' : 'Remove import'}
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {batch.status === 'completed' && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={confirmAndShowAll}
+                                >
+                                    Confirm and show all IDs
+                                </Button>
+                            )}
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                onClick={deleteImport}
+                            >
+                                Delete imported logs
+                            </Button>
+                        </div>
                     </div>
                     <p className="text-sm break-all text-muted-foreground">
                         {batch.file_name}
                     </p>
+                    {batch.status === 'processing' && (
+                        <p className="text-sm text-blue-700 dark:text-blue-300" role="status">
+                            Import is processing in the background.
+                        </p>
+                    )}
+                    {batch.status === 'failed' && (
+                        <p className="text-sm text-destructive" role="alert">
+                            Import failed{batch.error_message ? `: ${batch.error_message}` : '.'}
+                        </p>
+                    )}
                     <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
                         {[
                             ['Punch lines read', batch.total_lines],
@@ -235,11 +254,19 @@ export default function ImportAttendanceLogs({
                             </div>
                         ))}
                     </dl>
-                    {batch.clock_offset_seconds !== 0 && (
-                        <p className="text-sm">
-                            Applied clock offset {batch.clock_offset_seconds}{' '}
-                            seconds.
-                        </p>
+                    {batch.recompute_summary && (
+                        <div className="space-y-1 text-sm">
+                            <p>
+                                Employees affected{' '}
+                                {batch.recompute_summary.employees_affected}
+                            </p>
+                            <p>
+                                Unlinked machine IDs{' '}
+                                {batch.recompute_summary.unlinked_machine_ids.join(
+                                    ', ',
+                                ) || 'None'}
+                            </p>
+                        </div>
                     )}
                     {batch.invalid_lines.length > 0 && (
                         <details className="text-sm">
@@ -272,7 +299,17 @@ export default function ImportAttendanceLogs({
                     {punches.data.length ? (
                         <ol className="grid gap-2 text-sm tabular-nums sm:grid-cols-2 lg:grid-cols-3">
                             {punches.data.map((punch) => (
-                                <li key={punch.id}>{punch.punched_at}</li>
+                                <li key={punch.id}>
+                                    {punch.punched_at} · state{' '}
+                                    {punch.raw_status ?? punch.punch_state ?? 'unknown'} · verify{' '}
+                                    {punch.verify_mode === 1
+                                        ? 'fingerprint'
+                                        : punch.verify_mode === 0
+                                          ? 'PIN'
+                                          : (punch.verify_mode ??
+                                            'unknown')}{' '}
+                                    · device {punch.device_id ?? '—'}
+                                </li>
                             ))}
                         </ol>
                     ) : (
@@ -293,20 +330,41 @@ export default function ImportAttendanceLogs({
                         Imported punches by Biometric ID
                         {month ? ` · ${month}` : ''}
                     </h2>
-                    <Button asChild size="sm" variant="outline">
-                        <Link
-                            href={logsUrl}
-                            data={
-                                unassigned
-                                    ? monthFilter
-                                    : { ...monthFilter, unassigned: 1 }
-                            }
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            asChild
+                            size="sm"
+                            variant={!unassigned && !assigned ? 'default' : 'outline'}
                         >
-                            {unassigned
-                                ? 'Show all IDs'
-                                : 'Show unassigned IDs'}
-                        </Link>
-                    </Button>
+                            <Link href={logsUrl} data={monthFilter}>
+                                Show all IDs
+                            </Link>
+                        </Button>
+                        <Button
+                            asChild
+                            size="sm"
+                            variant={unassigned ? 'default' : 'outline'}
+                        >
+                            <Link
+                                href={logsUrl}
+                                data={{ ...monthFilter, unassigned: 1 }}
+                            >
+                                Show unassigned IDs
+                            </Link>
+                        </Button>
+                        <Button
+                            asChild
+                            size="sm"
+                            variant={assigned ? 'default' : 'outline'}
+                        >
+                            <Link
+                                href={logsUrl}
+                                data={{ ...monthFilter, assigned: 1 }}
+                            >
+                                Show assigned IDs
+                            </Link>
+                        </Button>
+                    </div>
                 </div>
                 {search.toolbar}
                 <div className="overflow-x-auto">
@@ -337,33 +395,13 @@ export default function ImportAttendanceLogs({
                                     className="border-b"
                                 >
                                     <th scope="row" className="p-3 font-medium">
-                                        <Link
-                                            className="underline underline-offset-4"
-                                            aria-current={
-                                                selectedId ===
-                                                group.biometric_id
-                                                    ? 'true'
-                                                    : undefined
-                                            }
-                                            href={logsUrl}
-                                            data={{
-                                                ...monthFilter,
-                                                ...(unassigned
-                                                    ? { unassigned: 1 }
-                                                    : {}),
-                                                group_page: groups.current_page,
-                                                biometric_id:
-                                                    group.biometric_id,
-                                            }}
-                                        >
-                                            {group.biometric_id}
-                                        </Link>
+                                        {group.biometric_id}
                                     </th>
                                     <td className="p-3">
                                         {group.employee_number ? (
                                             <span className="inline-flex items-center gap-2">
                                                 <PersonAvatar
-                                                    name={`${group.first_name} ${group.last_name}`}
+                                                    name={`${group.first_name ?? ''} ${group.last_name ?? ''}`.trim()}
                                                     src={group.avatar}
                                                 />
                                                 {`${group.last_name}, ${group.first_name} (${group.employee_number})`}
