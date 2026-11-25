@@ -125,7 +125,9 @@ class DashboardController extends Controller
             ->where('is_published', true)
             ->where(fn ($query) => $query->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
             ->where(fn ($query) => $query->whereNull('ends_at')->orWhere('ends_at', '>', $now))
-            ->selectRaw('id, title, content, CASE
+            ->select('id', 'title', 'content', 'ends_at')
+            ->addSelect(['author_name' => \App\Models\User::select('name')->whereColumn('users.id', 'announcements.posted_by')->limit(1)])
+            ->selectRaw('CASE
                 WHEN starts_at > COALESCE(published_at, created_at) THEN starts_at
                 ELSE COALESCE(published_at, created_at, starts_at)
             END AS visible_at')

@@ -479,6 +479,7 @@ export default function Dashboard({
                 </header>
 
                 <DashboardAnnouncements
+                    tasks={analytics.tasks}
                     announcements={announcements}
                     canManage={canManageAnnouncements}
                 />

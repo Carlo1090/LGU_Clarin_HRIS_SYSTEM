@@ -1,17 +1,17 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-11-25)
 
 ## Corpus Check
-- 344 files · ~124,530 words
+- 344 files · ~124,770 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 47 file(s) not represented in the graph (top: (none) 30, .css 10, .conf 2)
 
 ## Summary
-- 2484 nodes · 5832 edges · 146 communities (95 shown, 51 thin omitted)
+- 2484 nodes · 5831 edges · 146 communities (93 shown, 53 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 62 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `945c53d8`
+- Built from commit: `1a59407e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -74,7 +74,6 @@
 - PunchClassifier
 - App\Models\User
 - ImportAttendanceLogJob.php
-- EmployeeSpreadsheetImportTest.php
 - EmployeeDayController.php
 - composer.json
 - updates
@@ -151,8 +150,8 @@
 
 ## God Nodes (most connected - your core abstractions)
 1. `cn()` - 152 edges
-2. `Button()` - 92 edges
-3. `react` - 83 edges
+2. `Button()` - 90 edges
+3. `react` - 84 edges
 4. `User` - 69 edges
 5. `@inertiajs/react` - 62 edges
 6. `Employee` - 57 edges
@@ -168,15 +167,15 @@
   HRIS_PROJECT_SCAN.md → database/seeders/DatabaseSeeder.php
 - `{closure#5}()` --calls--> `PunchClassifier`  [EXTRACTED]
   tests/Unit/PunchClassifierTest.php → app/Attendance/Services/PunchClassifier.php
-- `{closure#6}()` --references--> `AttendancePunch`  [EXTRACTED]
-  app/Attendance/Services/AttendanceRecomputer.php → app/Models/AttendancePunch.php
-- `{closure#1}()` --calls--> `PunchClassifier`  [EXTRACTED]
-  app/Providers/AppServiceProvider.php → app/Attendance/Services/PunchClassifier.php
+- `{closure#3}()` --references--> `AttendanceCorrection`  [EXTRACTED]
+  app/Http/Controllers/Hris/AttendanceCorrectionController.php → app/Models/AttendanceCorrection.php
+- `{closure#5}()` --references--> `Department`  [EXTRACTED]
+  app/Imports/EmployeeSpreadsheetImport.php → app/Models/Department.php
 
 ## Import Cycles
 - None detected.
 
-## Communities (146 total, 51 thin omitted)
+## Communities (146 total, 53 thin omitted)
 
 ### Community 0 - "Illuminate\Database\Eloquent\Relations\BelongsTo"
 Cohesion: 0.04
@@ -214,21 +213,17 @@ Nodes (30): AppSidebar(), mainNavItems, NavFooter(), NavMain(), NavUser(), Sideb
 Cohesion: 0.07
 Nodes (7): Controller, DashboardController, {closure#3}(), {closure#2}(), {closure#1}(), LeaveReviewController, SecurityController
 
-### Community 9 - "App\Models\Applicant"
-Cohesion: 0.12
-Nodes (4): Applicant, Vacancy, ApplicantFactory, VacancyFactory
-
 ### Community 10 - "two-factor-setup-modal.tsx"
 Cohesion: 0.18
 Nodes (27): DailyTimeRecordDialog(), DeleteUser(), Confirm, Context, CredentialsAcknowledgment(), FeedbackProvider(), TwoFactorSetupModal(), Checkbox() (+19 more)
 
 ### Community 11 - "Illuminate\Database\Eloquent\Factories\Factory"
-Cohesion: 0.08
-Nodes (10): EvaluationPeriod, LeaveType, PayrollPeriod, AttendanceRecordFactory, EmployeeFactory, EvaluationPeriodFactory, LeaveApplicationFactory, LeaveTypeFactory (+2 more)
+Cohesion: 0.06
+Nodes (14): {closure#6}(), EvaluationPeriod, LeaveType, PayrollPeriod, Position, Vacancy, AttendanceRecordFactory, EmployeeFactory (+6 more)
 
 ### Community 12 - "HrisResourceController.php"
 Cohesion: 0.04
-Nodes (12): {closure#4}(), {closure#22}(), {closure#13}(), {closure#28}(), {closure#31}(), {closure#35}(), {closure#37}(), {closure#42}() (+4 more)
+Nodes (11): {closure#4}(), {closure#22}(), {closure#13}(), {closure#28}(), {closure#31}(), {closure#35}(), {closure#37}(), {closure#42}() (+3 more)
 
 ### Community 13 - "use-appearance.tsx"
 Cohesion: 0.12
@@ -239,8 +234,8 @@ Cohesion: 0.11
 Nodes (8): {closure#1}(), {closure#2}(), {closure#3}(), DailyTimeRecordController, {closure#1}(), {closure#2}(), LeaveApplicationController, AttendanceRecord
 
 ### Community 15 - "DashboardInsights.php"
-Cohesion: 0.07
-Nodes (12): LeaveApplication, LoginActivity, Payroll, PrivacyIncident, PrivacyRequest, {closure#2}(), {closure#6}(), {closure#7}() (+4 more)
+Cohesion: 0.06
+Nodes (14): {closure#1}(), LeaveApplication, LoginActivity, Payroll, PrivacyIncident, PrivacyRequest, {closure#2}(), {closure#6}() (+6 more)
 
 ### Community 16 - "cn"
 Cohesion: 0.09
@@ -296,7 +291,7 @@ Nodes (23): @inertiajs/vite@^3.0.0, laravel-vite-plugin@^3.0.0, @tailwindcss/vit
 
 ### Community 29 - "dashboard.tsx"
 Cohesion: 0.05
-Nodes (61): AlertError(), AppLogoIcon(), AnnouncementEntry(), DashboardAnnouncement, DashboardAnnouncements(), manilaDateTime, Props, TwoFactorRecoveryCodes() (+53 more)
+Nodes (61): AlertError(), AppLogoIcon(), calendarLink(), DashboardAnnouncement, DashboardAnnouncements(), format(), Props, TwoFactorRecoveryCodes() (+53 more)
 
 ### Community 30 - "manage-passkeys.tsx"
 Cohesion: 0.17
@@ -389,10 +384,6 @@ Nodes (8): PunchClassifier, {closure#1}(), {closure#2}(), {closure#3}(), {closur
 ### Community 57 - "App\Models\User"
 Cohesion: 0.18
 Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
-
-### Community 59 - "EmployeeSpreadsheetImportTest.php"
-Cohesion: 0.09
-Nodes (3): {closure#6}(), Position, PositionFactory
 
 ### Community 60 - "EmployeeDayController.php"
 Cohesion: 0.20
@@ -559,17 +550,17 @@ Cohesion: 0.70
 Nodes (4): getServerSnapshot(), isSmallerThanBreakpoint(), mediaQueryListener(), useIsMobile()
 
 ## Knowledge Gaps
-- **51 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **53 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Employee` connect `Employee` to `Illuminate\Database\Eloquent\Relations\BelongsTo`, `EmailVerificationTest`, `Inertia\Testing\AssertableInertia`, `PortalController.php`, `App\Models\Applicant`, `Part A — Mandatory production engineering rules`, `Illuminate\Database\Eloquent\Factories\Factory`, `HrisResourceController.php`, `EmployeeSpreadsheetImportTest.php`, `Inertia\Response`, `DashboardInsights.php`, `EmployeeSpreadsheetImport.php`, `.accountAvatarQuery`, `EmployeeImportTemplate`, `Illuminate\Http\RedirectResponse`, `MonthlyAttendanceReportController.php`, `HrisResourceController`?**
-  _High betweenness centrality (0.046) - this node is a cross-community bridge._
+  _High betweenness centrality (0.043) - this node is a cross-community bridge._
 - **Should `Illuminate\Database\Eloquent\Relations\BelongsTo` be split into smaller, more focused modules?**
   _Cohesion score 0.04276931301790965 - nodes in this community are weakly interconnected._
 - **Why does `User` connect `Employee` to `Illuminate\Http\Request`, `Inertia\Testing\AssertableInertia`, `PortalController.php`, `Illuminate\Database\Eloquent\Factories\Factory`, `HrisResourceController.php`, `DashboardInsights.php`, `TestCase`, `EmployeeSpreadsheetImport.php`, `EmployeeImportTemplate`, `Illuminate\Http\RedirectResponse`, `MonthlyAttendanceReportController.php`, `Illuminate\Foundation\Http\FormRequest`, `Laravel\Fortify\Features`, `ProfileUpdateTest`, `App\Models\User`, `EmployeeSpreadsheetImportTest.php`, `EmailVerificationTest`, `UserFactory.php`, `DemoPortalAccountSeeder.php`?**
-  _High betweenness centrality (0.036) - this node is a cross-community bridge._
+  _High betweenness centrality (0.039) - this node is a cross-community bridge._
 - **Should `Button` be split into smaller, more focused modules?**
   _Cohesion score 0.0748462064251538 - nodes in this community are weakly interconnected._
 - **Why does `react` connect `Button` to `lucide-react`, `dependencies`, `sidebar.tsx`, `two-factor-setup-modal.tsx`, `useIsMobile`, `use-appearance.tsx`, `cn`, `app-header.tsx`, `profile.tsx`, `plantilla-items.tsx`, `dashboard.tsx`, `manage-passkeys.tsx`, `index.ts`, `leave-form-preview-dialog.tsx`, `two-factor-setup-modal.tsx`, `package.json`, `@inertiajs/react`, `ProfileCard.jsx`, `GradientASCII.jsx`, `breadcrumbs.tsx`, `placeholder-pattern.tsx`?**
