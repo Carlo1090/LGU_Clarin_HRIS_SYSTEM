@@ -58,7 +58,7 @@ function ScheduledReminder({ item }: { item: typeof reminders[number] }) {
         </div>
         <div id={panel} inert={!open} className={'grid motion-safe:transition-[grid-template-rows] ' + (open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
             <div className="overflow-hidden"><div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm">
-                <p>9:00 AM Manila ? {alert ? 'Calendar alert ' + item.lead : 'Calendar alert off'}</p>
+                <p>9:00 AM Manila &middot; {alert ? 'Calendar alert ' + item.lead : 'Calendar alert off'}</p>
                 <a href={calendarLink(item,start,alert ? item.trigger : null)} download={item.date + '-hr-reminder.ics'} className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-2"><CalendarPlus size={16}/>Add to calendar</a>
             </div></div>
         </div>
