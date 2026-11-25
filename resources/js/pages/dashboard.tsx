@@ -89,6 +89,7 @@ type Props = {
     office: string | null;
     cards: DashboardMetric[];
     analytics: DashboardAnalytics;
+    scheduledAnnouncements: { id: number; title: string; starts_at: string }[];
     announcements: DashboardAnnouncement[];
     canManageAnnouncements: boolean;
 };
@@ -313,6 +314,7 @@ export default function Dashboard({
     analytics,
     announcements,
     canManageAnnouncements,
+    scheduledAnnouncements,
 }: Props) {
     const { auth } = usePage().props;
 
@@ -386,7 +388,7 @@ export default function Dashboard({
         currentPage * 5,
     );
     const statuses = [
-        ...new Set(analytics.records.data.map((row) => row.status)),
+        ...new Set(analytics.records.data.map((row) => row.status).filter(value => value && value !== 'all')),
     ].sort();
     const hasBars = analytics.bars.data.some((row) =>
         analytics.bars.series.some(
@@ -479,6 +481,7 @@ export default function Dashboard({
                 </header>
 
                 <DashboardAnnouncements
+                    scheduled={scheduledAnnouncements}
                     tasks={analytics.tasks}
                     announcements={announcements}
                     canManage={canManageAnnouncements}

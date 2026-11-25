@@ -74,8 +74,11 @@ class AnnouncementTest extends TestCase
         $this->get(route('hris.resources.index', ['resource' => 'announcements']))
             ->assertInertia(fn ($page) => $page->where('records.data.0.starts_at', '2026-11-24T13:00'));
 
+        $this->get(route('dashboard'))->assertInertia(fn ($page) => $page
+            ->has('announcements', 0)->where('scheduledAnnouncements.0.id', $notice->id));
+
         $this->actingAs($employee)->get(route('dashboard'))
-            ->assertInertia(fn ($page) => $page->has('announcements', 0));
+            ->assertInertia(fn ($page) => $page->has('announcements', 0)->has('scheduledAnnouncements', 0));
 
         $this->travel(1)->hour();
         $this->get(route('dashboard'))->assertInertia(fn ($page) => $page

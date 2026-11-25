@@ -135,7 +135,7 @@ export default function HrisResourceIndex(
         return <AttendanceDirectory {...props} />;
     }
 
-    return <ResourceRecords {...props} />;
+    return <ResourceRecords key={props.resource} {...props} />;
 }
 
 function ResourceRecords({
@@ -242,14 +242,14 @@ function ResourceRecords({
             form.put(`${url}/${editingId}`, {
                 onSuccess: () => {
                     setEditingId(null);
-                    form.reset();
+                    form.setData({ ...initialData });
                     setAccountEmail('');
                 },
             });
         } else {
             form.post(url, {
                 onSuccess: () => {
-                    form.reset();
+                    form.setData({ ...initialData });
                     setAccountEmail('');
                 },
             });
@@ -287,7 +287,7 @@ function ResourceRecords({
     const cancelEdit = () => {
         setEditingId(null);
         setAccountEmail('');
-        form.reset();
+        form.setData({ ...initialData });
         form.clearErrors();
     };
 
@@ -579,7 +579,7 @@ function ResourceRecords({
                                             required={field.required}
                                             className="w-full rounded-xl border border-input bg-background px-3 py-2 focus-visible:outline-2 focus-visible:outline-ring"
                                         >
-                                            <option value="">Select…</option>
+                                            <option value="">Select an option</option>
                                             {field.options?.map((option) => (
                                                 <option
                                                     key={option.value}

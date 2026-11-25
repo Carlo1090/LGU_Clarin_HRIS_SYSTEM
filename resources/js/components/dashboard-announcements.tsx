@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePoll } from '@inertiajs/react';
 import { CalendarPlus, ChevronDown, Megaphone } from 'lucide-react';
 import { useState } from 'react';
 
@@ -65,11 +65,13 @@ function ScheduledReminder({ item }: { item: typeof reminders[number] }) {
     </article>;
 }
 
-export default function DashboardAnnouncements({ announcements, canManage, tasks }: {
+export default function DashboardAnnouncements({ announcements, canManage, tasks, scheduled }: {
+    scheduled: { id: number; title: string; starts_at: string }[];
     announcements: DashboardAnnouncement[];
     canManage: boolean;
     tasks: { title: string; count: number; href: string }[];
 }) {
+    usePoll(60000, { only: ['announcements', 'scheduledAnnouncements', 'canManageAnnouncements'] });
     const [selected, select] = useState<number>();
     const [notesOpen, showNotes] = useState(false);
     const [note, setNote] = useState('');
@@ -90,6 +92,13 @@ export default function DashboardAnnouncements({ announcements, canManage, tasks
                     <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">{memo.content}</p></div> : <p className="mt-5 text-sm text-muted-foreground">No active announcements.</p>}
                 {announcements.length > 1 && <label className="flex flex-wrap items-center gap-3 border-t pt-3 text-sm">Browse memos
                     <select className="min-w-0 max-w-full rounded-lg border bg-background p-2" value={memo.id} onChange={e => select(Number(e.target.value))}>{announcements.map(a => <option key={a.id} value={a.id}>{a.title}</option>)}</select></label>}
+                {canManage && scheduled.length > 0 && <div className="mt-4 border-t pt-3">
+                    <h3 className="text-sm font-semibold">Scheduled for publication</h3>
+                    <ul className="mt-2 space-y-2">{scheduled.map(item => <li key={item.id} className="text-sm">
+                        <span className="font-medium">{item.title}</span>
+                        <time className="block text-xs text-muted-foreground" dateTime={item.starts_at}>{format(item.starts_at, {dateStyle:'medium',timeStyle:'short'})} Manila time</time>
+                    </li>)}</ul>
+                </div>}
             </article>
             <aside className={card}><h2 className="font-semibold">Today's to-do</h2><p className="text-xs text-muted-foreground">{format(new Date().toISOString(),{month:'long',day:'numeric'})}</p>
                 <div className="my-4 flex rounded-xl bg-muted p-1">{['Work queue','Notes'].map((label,i) => <button type="button" key={label} aria-pressed={notesOpen === Boolean(i)} onClick={() => showNotes(Boolean(i))} className="flex-1 rounded-lg py-2 text-xs font-semibold aria-pressed:bg-card aria-pressed:shadow-sm">{label}</button>)}</div>
