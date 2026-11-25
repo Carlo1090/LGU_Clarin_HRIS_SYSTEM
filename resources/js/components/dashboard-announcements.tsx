@@ -1,5 +1,5 @@
-﻿import { Link } from '@inertiajs/react';
-import { CalendarPlus, Megaphone } from 'lucide-react';
+import { Link } from '@inertiajs/react';
+import { CalendarPlus, ChevronDown, Megaphone } from 'lucide-react';
 import { useState } from 'react';
 
 export type DashboardAnnouncement = {
@@ -15,14 +15,54 @@ export type DashboardAnnouncement = {
 const format = (date: string, options: Intl.DateTimeFormatOptions) =>
     new Date(date).toLocaleString('en-PH', { ...options, timeZone: 'Asia/Manila' });
 
-function calendarLink(memo: DashboardAnnouncement, end: string) {
+function calendarLink(memo: Pick<DashboardAnnouncement, 'id' | 'title'>, end: string, alarm: string | null = '-PT1H') {
     const stamp = (date: Date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
     const title = memo.title.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/[,;]/g, '\\$&');
     const event = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//LGU Clarin//HRIS//EN','BEGIN:VEVENT',
         'UID:announcement-' + memo.id + '@clarin-hris','DTSTAMP:' + stamp(new Date()),
-        'DTSTART:' + stamp(new Date(end)), 'SUMMARY:' + title, 'BEGIN:VALARM','ACTION:DISPLAY',
-        'DESCRIPTION:HR memo deadline','TRIGGER:-PT1H','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n');
+        'DTSTART:' + stamp(new Date(end)), 'SUMMARY:' + title, ...(alarm ? ['BEGIN:VALARM','ACTION:DISPLAY',
+        'DESCRIPTION:HR memo deadline','TRIGGER:' + alarm,'END:VALARM'] : []),'END:VEVENT','END:VCALENDAR',''].join('\r\n');
     return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(event);
+}
+
+const reminders = [
+    { id: -1, title: 'Payroll & DTR cutoff reminder', date: '2026-11-27', description: 'Review DTR approvals before payroll generation.', trigger: '-P2D', lead: '2 days before cutoff' },
+    { id: -2, title: 'Job Order & COS renewal notice', date: '2026-12-15', description: 'Prepare supervisor evaluations for upcoming contract renewals.', trigger: '-P15D', lead: '15 days before renewal' },
+];
+
+function ScheduledReminder({ item }: { item: typeof reminders[number] }) {
+    const [open, setOpen] = useState(false);
+    const [alert, setAlert] = useState(item.id === -1);
+    const start = item.date + 'T09:00:00+08:00';
+    const panel = 'hr-reminder-' + item.id;
+    return <article className="rounded-3xl border bg-[#F4F4F5] p-6 dark:bg-muted">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+            <time dateTime={start} className="flex items-center gap-2">
+                <span className="text-right font-bold">{format(start,{month:'short'})}
+                    <small className="block text-xs font-medium text-muted-foreground">{format(start,{weekday:'short'})}</small>
+                </span>
+                <strong className="text-4xl tracking-tight">{format(start,{day:'numeric'})}</strong>
+            </time>
+            <div className="min-w-40 flex-1"><h3 className="text-sm font-bold">{item.title}</h3>
+                <p className="mt-1 text-xs text-muted-foreground">{item.description}</p></div>
+            <div className="ml-auto flex items-center gap-4">
+                <label className="relative inline-flex cursor-pointer" title="Include alert in calendar download">
+                    <input className="peer sr-only" type="checkbox" role="switch" aria-label={'Include calendar alert for ' + item.title} checked={alert} onChange={e => setAlert(e.target.checked)}/>
+                    <span className="h-6 w-11 rounded-full bg-slate-300 peer-checked:bg-slate-800 peer-focus-visible:ring-2 peer-focus-visible:ring-primary motion-safe:transition-colors"/>
+                    <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow peer-checked:translate-x-5 motion-safe:transition-transform"/>
+                </label>
+                <button type="button" aria-expanded={open} aria-controls={panel} aria-label={'Details for ' + item.title} onClick={() => setOpen(!open)} className="rounded-full p-2 hover:bg-background">
+                    <ChevronDown size={18} className={'motion-safe:transition-transform ' + (open ? 'rotate-180' : '')}/>
+                </button>
+            </div>
+        </div>
+        <div id={panel} inert={!open} className={'grid motion-safe:transition-[grid-template-rows] ' + (open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
+            <div className="overflow-hidden"><div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-sm">
+                <p>9:00 AM Manila ? {alert ? 'Calendar alert ' + item.lead : 'Calendar alert off'}</p>
+                <a href={calendarLink(item,start,alert ? item.trigger : null)} download={item.date + '-hr-reminder.ics'} className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-2"><CalendarPlus size={16}/>Add to calendar</a>
+            </div></div>
+        </div>
+    </article>;
 }
 
 export default function DashboardAnnouncements({ announcements, canManage, tasks }: {
@@ -58,6 +98,8 @@ export default function DashboardAnnouncements({ announcements, canManage, tasks
                     : pending.length ? pending.map(task => <Link className="flex justify-between gap-3 border-b py-2 text-sm last:border-0 hover:underline" key={task.href} href={task.href}>{task.title}<strong>{task.count}</strong></Link>) : <p className="text-sm text-muted-foreground">Your work queue is up to date.</p>}
             </aside>
         </div>
+        <h2 className="font-semibold">Scheduled HR reminders</h2>
+        {reminders.map(item => <ScheduledReminder key={item.id} item={item}/>)}
         {deadlines.map(item => <details key={item.id} className="rounded-3xl border bg-muted/70 px-5 py-4">
             <summary className="cursor-pointer"><span className="inline-flex max-w-full flex-wrap items-center gap-4 align-middle">
                 <span className="text-sm font-semibold">{format(item.ends_at!,{month:'short'})} <b className="text-3xl">{format(item.ends_at!,{day:'numeric'})}</b></span>

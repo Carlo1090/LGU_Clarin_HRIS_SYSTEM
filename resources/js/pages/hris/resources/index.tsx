@@ -74,7 +74,7 @@ const moduleDescriptions: Record<string, string> = {
 type FormData = Record<string, string | number | boolean | null>;
 
 const emptyValue = (field: Field): string | number | boolean | null =>
-    field.type === 'checkbox' ? false : '';
+    field.type === 'checkbox' ? field.name === 'is_published' : '';
 
 /* ---------- Employee form field overrides ---------- */
 
