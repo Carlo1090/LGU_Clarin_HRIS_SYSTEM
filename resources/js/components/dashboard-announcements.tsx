@@ -83,7 +83,7 @@ export default function DashboardAnnouncements({ announcements, canManage, tasks
     const card = 'min-w-0 rounded-3xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6';
     return <section aria-label="Announcements" className="space-y-4">
         <div className="grid items-stretch gap-4 lg:grid-cols-3">
-            <article className="flex min-w-0 flex-col rounded-3xl bg-[#EFEFEF] p-4 sm:p-5 lg:col-span-2 dark:bg-muted/50">
+            <article className="flex min-w-0 flex-col rounded-3xl bg-[#F6F7F9] p-4 sm:p-5 lg:col-span-2 dark:bg-muted/50">
                 <header className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3"><span className="rounded-full bg-lime-100 p-3 text-green-900"><Megaphone size={19}/></span>
                         <div><h2 className="font-semibold">HR announcements</h2><p className="text-xs text-muted-foreground">{memo?.author_name ?? 'Municipal HR office'}</p></div></div>
