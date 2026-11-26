@@ -1,3 +1,5 @@
+import AnnouncementFeedCard from './announcement-feed-card';
+
 import { Link, usePoll } from '@inertiajs/react';
 import { CalendarPlus, ChevronDown, Megaphone } from 'lucide-react';
 import { useState } from 'react';
@@ -81,15 +83,13 @@ export default function DashboardAnnouncements({ announcements, canManage, tasks
     const card = 'min-w-0 rounded-3xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6';
     return <section aria-label="Announcements" className="space-y-4">
         <div className="grid items-stretch gap-4 lg:grid-cols-3">
-            <article className={card + ' flex flex-col lg:col-span-2'}>
+            <article className="flex min-w-0 flex-col rounded-3xl bg-[#EFEFEF] p-4 sm:p-5 lg:col-span-2 dark:bg-muted/50">
                 <header className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3"><span className="rounded-full bg-lime-100 p-3 text-green-900"><Megaphone size={19}/></span>
                         <div><h2 className="font-semibold">HR announcements</h2><p className="text-xs text-muted-foreground">{memo?.author_name ?? 'Municipal HR office'}</p></div></div>
                     {canManage && <Link className="rounded-full border px-3 py-1.5 text-xs font-semibold" href="/hris/announcements">Manage announcements</Link>}
                 </header>
-                {memo ? <div className="my-5 grow [overflow-wrap:anywhere]"><h3 className="text-lg font-semibold">{memo.title}</h3>
-                    {memo.visible_at && <time className="text-xs text-muted-foreground" dateTime={memo.visible_at}>{format(memo.visible_at,{dateStyle:'medium',timeStyle:'short'})} Manila time</time>}
-                    <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">{memo.content}</p></div> : <p className="mt-5 text-sm text-muted-foreground">No active announcements.</p>}
+                {memo ? <div className="mt-5 grow"><AnnouncementFeedCard key={memo.id} announcement={memo} latest={memo.id === announcements[0]?.id} /></div> : <p className="mt-5 text-sm text-muted-foreground">No active announcements.</p>}
                 {announcements.length > 1 && <label className="flex flex-wrap items-center gap-3 border-t pt-3 text-sm">Browse memos
                     <select className="min-w-0 max-w-full rounded-lg border bg-background p-2" value={memo.id} onChange={e => select(Number(e.target.value))}>{announcements.map(a => <option key={a.id} value={a.id}>{a.title}</option>)}</select></label>}
                 {canManage && scheduled.length > 0 && <div className="mt-4 border-t pt-3">
