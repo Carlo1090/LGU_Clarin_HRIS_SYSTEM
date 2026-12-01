@@ -740,16 +740,28 @@ export default function Dashboard({
                                 description={analytics.scope}
                             >
                                 <div className="dashboard-snapshot-intro">
-                                    <div
-                                        className="dashboard-snapshot-art"
-                                        aria-hidden="true"
-                                    >
-                                        <img
-                                            src="/images/black_hero.png"
-                                            alt=""
-                                            loading="lazy"
-                                            decoding="async"
-                                        />
+                                    <div className="dashboard-snapshot-art">
+                                        <Avatar
+                                            className="size-full rounded-[inherit]"
+                                            role="img"
+                                            aria-label={`${auth.user.name}'s profile picture`}
+                                        >
+                                            <AvatarImage
+                                                src={auth.user.avatar}
+                                                alt={auth.user.name}
+                                                loading="lazy"
+                                                decoding="async"
+                                                className="object-cover"
+                                            />
+                                            <AvatarFallback className="rounded-none bg-transparent text-4xl font-semibold text-white">
+                                                {auth.user.name
+                                                    .split(/\s+/)
+                                                    .filter(Boolean)
+                                                    .slice(0, 2)
+                                                    .map((word) => word[0])
+                                                    .join('')}
+                                            </AvatarFallback>
+                                        </Avatar>
                                     </div>
                                     <p className="text-[32px] leading-none font-semibold tracking-tight tabular-nums">
                                         {number.format(distributionTotal)}
