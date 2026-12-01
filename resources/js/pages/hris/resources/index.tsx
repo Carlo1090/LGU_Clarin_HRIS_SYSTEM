@@ -12,7 +12,7 @@ import {
 import WorkspaceHeader from '@/components/workspace-header';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { Check, FileUp, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { FormEvent, useEffect, useId, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
 import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import LeaveFormPreviewDialog from '@/components/leave-form-preview-dialog';
@@ -24,6 +24,7 @@ import RecordPagination, {
 } from '@/components/record-pagination';
 import { Button } from '@/components/ui/button';
 import WorkScheduleDialog from '@/components/work-schedule-dialog';
+import ComboboxInput from '@/components/ui/combobox-input';
 
 type Props = {
     resource: string;
@@ -116,22 +117,40 @@ const applyEmployeeFieldOverrides = (field: Field): Field => {
         return {
             ...field,
             label: 'Suffix (optional)',
-            type: 'select',
+            type: 'text',
             required: false,
             options: SUFFIX_OPTIONS,
         };
     }
 
-    if (isSexField(field.name)) {
+    if (field.name === 'gender' || field.name === 'sex') {
         return {
             ...field,
             label: 'Sex',
-            type: 'select',
+            type: 'text',
             options: SEX_OPTIONS,
         };
     }
 
     return field;
+};
+
+const textSuggestions = (
+    field: Field,
+    rows: HrisRow[],
+    availableStatuses?: string[],
+): string[] => {
+    const existingValues = rows
+        .map((row) => row[field.name])
+        .filter(
+            (value): value is string =>
+                typeof value === 'string' && value.trim() !== '',
+        );
+    const optionLabels = field.options?.map(({ label }) => label) ?? [];
+    const statusOptions =
+        field.name === 'status' ? (availableStatuses ?? []) : [];
+
+    return [...new Set([...optionLabels, ...statusOptions, ...existingValues])];
 };
 
 export default function HrisResourceIndex(
@@ -163,7 +182,6 @@ function ResourceRecords({
     accountSetupEmailSent = null,
     records,
 }: Props) {
-    const statusListId = useId();
     const availableStatuses = statusSuggestions[resource];
     const fields = useMemo(
         () =>
@@ -506,13 +524,6 @@ function ResourceRecords({
                             onSubmit={submit}
                             className="grid gap-4 @min-[34rem]/workspace:grid-cols-2 @min-[56rem]/workspace:grid-cols-3"
                         >
-                            {availableStatuses && (
-                                <datalist id={statusListId}>
-                                    {availableStatuses.map((status) => (
-                                        <option key={status} value={status} />
-                                    ))}
-                                </datalist>
-                            )}
                             {fields.map((field) => (
                                 <label
                                     key={field.name}
@@ -585,15 +596,16 @@ function ResourceRecords({
                                             className="ml-2 size-4 align-middle accent-primary"
                                         />
                                     ) : (
-                                        <input
+                                        <ComboboxInput
                                             type={field.type}
-                                            list={
-                                                field.name === 'status' && availableStatuses
-                                                    ? statusListId
-                                                    : undefined
-                                            }
+                                            options={textSuggestions(
+                                                field,
+                                                records.data,
+                                                availableStatuses,
+                                            )}
                                             placeholder={
-                                                field.name === 'status' && availableStatuses
+                                                field.name === 'status' &&
+                                                availableStatuses
                                                     ? 'Choose or type a status'
                                                     : undefined
                                             }
