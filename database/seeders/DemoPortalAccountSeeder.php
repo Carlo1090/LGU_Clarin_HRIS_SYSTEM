@@ -47,3 +47,4 @@ class DemoPortalAccountSeeder extends Seeder
         });
     }
 }
+
