@@ -47,7 +47,7 @@ class DemoEmployeeImportDirectorySeederTest extends TestCase
         foreach (Department::PLANTILLA_OFFICES as $code => $name) {
             $this->assertDatabaseHas('departments', ['code' => $code, 'name' => $name]);
         }
-        $hr = User::factory()->for(Role::factory()->state(['name' => 'HRMO Head']))->create();
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
         $this->withoutVite()->actingAs($hr)->get(route('hris.resources.index', ['resource' => 'employees']))
             ->assertOk()
             ->assertInertia(fn ($page) => $page->where('fields', function ($fields): bool {

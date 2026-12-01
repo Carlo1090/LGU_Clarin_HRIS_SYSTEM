@@ -32,9 +32,9 @@ test('identifier encryption can be counted, resumed, and reversed', function () 
 
 test('full identifiers require password re-entry and authorized ownership', function () {
     $employee = Employee::factory()->create(['tin' => '001234567']);
-    $owner = User::factory()->for($employee)->for(Role::factory()->state(['name' => 'Employee']))->create();
-    $officer = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
-    $head = User::factory()->for(Role::factory()->state(['name' => 'HRMO Head']))->create();
+    $owner = User::factory()->for($employee)->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $officer = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $url = route('hris.employee.identifier.reveal', [$employee, 'tin']);
 
     $this->actingAs($officer)->postJson($url, ['password' => 'password'])->assertForbidden();

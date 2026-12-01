@@ -19,8 +19,8 @@ beforeEach(function () {
 
 test('employee activates once and opens their profile without verified email', function () {
     $employee = Employee::factory()->create(['tin' => '123456789', 'gsis_bp_number' => '987654321']);
-    $user = User::factory()->unverified()->for($employee)->for(Role::factory()->state(['name' => 'Employee']))
-        ->create(['password' => null, 'requires_mfa' => true]);
+    $user = User::factory()->unverified()->for($employee)
+        ->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id, 'password' => null, 'requires_mfa' => true]);
     $code = $user->activationCodes()->create(['code_hash' => Hash::make('KM24R992'), 'expires_at' => now()->addDay()]);
     $input = [
         'employee_number' => $employee->employee_number,
@@ -55,7 +55,7 @@ test('employee activates once and opens their profile without verified email', f
 
 test('failed activation attempts lock temporarily and cancel the code only after 25 failures', function () {
     $employee = Employee::factory()->create();
-    $user = User::factory()->for($employee)->for(Role::factory()->state(['name' => 'Employee']))->create(['password' => null]);
+    $user = User::factory()->for($employee)->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id, 'password' => null]);
     $code = $user->activationCodes()->create(['code_hash' => Hash::make('KM24R992'), 'expires_at' => now()->addDay()]);
     $input = [
         'employee_number' => $employee->employee_number, 'activation_code' => 'invalid',
@@ -81,9 +81,9 @@ test('failed activation attempts lock temporarily and cancel the code only after
 
 test('recovery requires HR password and revokes employee sessions at redemption', function () {
     $employee = Employee::factory()->for(Department::factory())->create();
-    $user = User::factory()->for($employee)->for(Role::factory()->state(['name' => 'Employee']))->create();
+    $user = User::factory()->for($employee)->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $employee->forceFill(['user_id' => $user->id])->save();
-    $officer = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+    $officer = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     DB::table('sessions')->insert([
         'id' => 'before-recovery', 'user_id' => $user->id, 'payload' => 'fixture', 'last_activity' => now()->timestamp,
     ]);
@@ -109,7 +109,7 @@ test('recovery requires HR password and revokes employee sessions at redemption'
     DB::table('sessions')->insert([
         'id' => 'compromised-session', 'user_id' => $user->id, 'payload' => 'fixture', 'last_activity' => now()->timestamp,
     ]);
-    $head = User::factory()->for(Role::factory()->state(['name' => 'HRMO Head']))->create();
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $this->actingAs($head)->post($issue, ['password' => 'password', 'revoke_now' => true], ['X-Inertia' => 'true'])
         ->assertOk()->assertJsonStructure(['flash' => ['activationSlips' => [['activation_code']]]]);
     $this->assertDatabaseMissing('sessions', ['id' => 'compromised-session']);

@@ -14,8 +14,8 @@ uses(TestCase::class, RefreshDatabase::class);
 test('HR can manage effective schedules with an audit trail and recomputed punches', function () {
     $this->withoutVite();
     $this->travelTo(now()->setDate(2026, 11, 25));
-    $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
-    $worker = User::factory()->for(Role::factory()->state(['name' => 'Employee']))->create();
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $worker = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['biometric_id' => 15]);
     $department = "/hris/attendance/department-schedules/{$employee->department_id}";
     $override = "/hris/attendance/employee-overrides/{$employee->id}";

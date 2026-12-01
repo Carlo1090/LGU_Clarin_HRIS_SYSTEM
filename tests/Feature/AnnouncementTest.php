@@ -28,7 +28,7 @@ class AnnouncementTest extends TestCase
             ['is_published' => false],
             ['starts_at' => now()->addHour()],
             ['ends_at' => now()],
-            ['audience' => 'HR Officer'],
+            ['audience' => 'HR Office'],
         ] as $attributes) {
             Announcement::create($attributes + ['title' => 'Hidden notice', 'content' => 'Hidden message', 'is_published' => true]);
         }
@@ -41,7 +41,7 @@ class AnnouncementTest extends TestCase
                     ->where('announcements.0.id', $latest->id)
                     ->where('announcements.0.visible_at', '2026-11-24T05:00:00.000000Z')
                     ->where('announcements.1.id', $older->id)
-                    ->where('canManageAnnouncements', in_array($role->name, ['Administrator', 'HR Officer', 'HRMO Head'], true)));
+                    ->where('canManageAnnouncements', in_array($role->name, ['HRMO Head', 'HR Office', 'HRMO Head'], true)));
         }
     }
 
@@ -49,8 +49,8 @@ class AnnouncementTest extends TestCase
     {
         $this->withoutVite();
         $this->travelTo(Date::parse('2026-11-24 04:00:00 UTC'));
-        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
-        $employee = User::factory()->for(Role::factory()->state(['name' => 'Employee']))->create();
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+        $employee = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
         $store = route('hris.resources.store', ['resource' => 'announcements']);
         $data = [
             'title' => 'Office assembly',

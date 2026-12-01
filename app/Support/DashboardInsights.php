@@ -33,9 +33,8 @@ class DashboardInsights
         $role = $user->role?->name;
 
         $report = match (true) {
-            $role === 'Employee', $role === 'Mayor', $gate->allows('view-hris-resource', 'employees') => $this->personnel($user, $start, $end, $months),
+            $role === 'Employee', $gate->allows('view-hris-resource', 'employees') => $this->personnel($user, $start, $end, $months),
             $gate->allows('view-hris-resource', 'payrolls') => $this->payroll($start, $end, $months),
-            $role === 'MIS Administrator' => $this->accounts($start, $end, $months),
             $gate->allows('view-hris-resource', 'privacy-requests') => $this->privacy($start, $end, $months),
             default => $this->emptyReport($start, $months),
         };
@@ -55,15 +54,12 @@ class DashboardInsights
         $employees = Employee::query();
         if ($role === 'Employee') {
             $employees->whereKey($linked ? $employee->id : 0);
-        } elseif ($role === 'Department Head') {
-            $employees->where('department_id', $linked ? ($employee->department_id ?? 0) : 0);
         }
         $ids = (clone $employees)->select('id');
         $attendance = AttendanceRecord::query()->whereIn('employee_id', clone $ids);
         $leaves = LeaveApplication::query()->whereIn('employee_id', clone $ids);
         $scope = match ($role) {
             'Employee' => 'Your personal records',
-            'Department Head' => $linked ? ($employee->department->name ?? 'Your department') : 'Your department',
             default => 'Municipal workforce',
         };
         $canAttendance = $role === 'Employee' || Gate::forUser($user)->allows('view-hris-resource', 'attendance');
@@ -127,9 +123,6 @@ class DashboardInsights
         if (Gate::forUser($user)->allows('view-hris-resource', 'employees')) {
             $incomplete = (clone $employees)->where(fn ($query) => $query->whereDoesntHave('educations')->orWhereDoesntHave('documents'))->count();
             $tasks[] = $this->task('201 files to complete', 'Check education and supporting documents.', $incomplete, '/hris/employees', 'green');
-        }
-        if ($role === 'Mayor') {
-            $tasks[] = $this->task('Open vacancies', 'Review current municipal vacancy postings.', Vacancy::query()->where('status', 'open')->count(), '/hris/vacancies', 'green');
         }
 
         return [
@@ -197,7 +190,7 @@ class DashboardInsights
             'activity' => ['title' => 'Processed requests', 'description' => 'Privacy requests grouped by processing month.', 'data' => $this->months($start, $months, ['value' => $this->monthly((clone $query)->toBase(), 'processed_at', $start, $end)])],
             'tasks' => [$this->task('Pending privacy requests', 'Requests waiting to be processed.', (clone $query)->where('status', 'pending')->count(), '/hris/privacy-requests', 'amber'), $this->task('Open privacy incidents', 'Reported incidents without a resolution.', PrivacyIncident::query()->whereNull('resolved_at')->count(), '/hris/privacy-incidents', 'blue')],
             'records' => ['title' => 'Recent privacy requests', 'description' => 'The latest 25 requests in this period.', 'valueLabel' => 'Requests', 'data' => (clone $query)->whereBetween('created_at', [$start, $end])->latest('id')->limit(25)->get()->map(fn (PrivacyRequest $row) => [
-                'id' => 'privacy-'.$row->id, 'reference' => 'DPO-'.$row->id, 'subject' => Str::headline((string) $row->request_type), 'description' => 'Privacy request', 'date' => $row->created_at?->toDateString(), 'status' => (string) $row->status, 'value' => 1, 'unit' => 'request', 'href' => '/hris/privacy-requests',
+                'id' => 'privacy-'.$row->id, 'reference' => 'HRMO Head-'.$row->id, 'subject' => Str::headline((string) $row->request_type), 'description' => 'Privacy request', 'date' => $row->created_at?->toDateString(), 'status' => (string) $row->status, 'value' => 1, 'unit' => 'request', 'href' => '/hris/privacy-requests',
             ])->all()],
         ];
     }

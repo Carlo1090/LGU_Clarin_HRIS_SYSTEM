@@ -18,6 +18,8 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\EmployeeProfileDraft;
 use App\Models\EmployeeProfileRevision;
+use App\Models\EmployeePrivacyNoticeAcceptance;
+use App\Models\EmployeePrivacyNoticeVersion;
 use App\Models\EvaluationPeriod;
 use App\Models\LeaveApplication;
 use App\Models\LeaveType;
@@ -401,10 +403,8 @@ class HrisResourceController extends Controller
                 'records' => $records,
             ]);
         }
-        $departmentHead = $request->user()->role?->name === 'Department Head';
-        $departmentId = $request->user()->employee?->department_id;
         $canManageAttendance = in_array($resource, ['attendance', 'employees'], true) && Gate::allows('manage-hris-resource', 'attendance');
-        $canLinkBiometricIds = $resource === 'employees' && in_array($request->user()->role?->name, ['HR Officer', 'HRMO Head'], true);
+        $canLinkBiometricIds = $resource === 'employees' && in_array($request->user()->role?->name, ['HR Office', 'HRMO Head'], true);
         if ($resource === 'attendance' && $request->query('view') !== 'entries') {
             $filters = $request->validate([
                 'month' => ['sometimes', 'required', 'date_format:Y-m', 'regex:/^[1-9][0-9]{3}-/'],
@@ -421,9 +421,6 @@ class HrisResourceController extends Controller
                         $match->orWhereHas('department', fn ($office) => $office->whereLike('name', '%'.$term.'%'));
                     }
                 }))
-                ->when($departmentHead, fn ($query) => $departmentId
-                    ? $query->where('department_id', $departmentId)
-                    : $query->whereRaw('1 = 0'))
                 ->with([
                     'department:id,name',
                     'attendanceRecords' => fn ($query) => $query->whereBetween('attendance_date', [$startDate, $endDate])
@@ -441,7 +438,7 @@ class HrisResourceController extends Controller
                 ->whereIn('employee_id', $records->getCollection()->modelKeys())
                 ->forWorkDates($startDate, $endDate)->with('attendanceRecord:id,attendance_date')
                 ->latest('id')->get(['id', 'employee_id', 'attendance_record_id', 'work_date', 'proposed_time_in', 'status'])->groupBy('employee_id');
-            $unlinkedMachineIds = $departmentHead ? 0 : AttendancePunch::query()->unassigned()
+            $unlinkedMachineIds = AttendancePunch::query()->unassigned()
                 ->whereBetween('punched_at', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
                 ->distinct()->count('machine_user_id');
             $records->through(function (Employee $employee) use ($daily, $corrections, $attendance, $startDate, $endDate): array {
@@ -500,7 +497,7 @@ class HrisResourceController extends Controller
             ]);
         }
 
-        $fields = $this->fieldsWithOptions($config['fields'], $departmentHead ? ($departmentId ?? 0) : null);
+        $fields = $this->fieldsWithOptions($config['fields'], null);
         $model = $config['model'];
         $query = $model::query();
         if ($resource === 'employees' && $assignBiometricId !== null) {
@@ -541,17 +538,6 @@ class HrisResourceController extends Controller
             ]);
         }
 
-        if ($departmentHead) {
-
-            if (! $departmentId) {
-                $query->whereRaw('1 = 0');
-            } elseif ($resource === 'employees') {
-                $query->where('department_id', $departmentId);
-            } else {
-                $query->whereHas('employee', fn ($employeeQuery) => $employeeQuery->where('department_id', $departmentId));
-            }
-        }
-
         $statusSummary = $resource === 'employees'
             ? (clone $query)->select('employment_status', DB::raw('count(*) as total'))->groupBy('employment_status')->orderByRaw("CASE LOWER(employment_status) WHEN 'active' THEN 1 WHEN 'on leave' THEN 2 WHEN 'inactive' THEN 3 WHEN 'terminated' THEN 4 ELSE 5 END")->orderBy('employment_status')->toBase()->get()
                 ->map(fn ($status) => ['status' => $status->employment_status, 'total' => $status->total])->values()
@@ -589,7 +575,7 @@ class HrisResourceController extends Controller
 
         $canManage = $resource !== 'leave-applications' && Gate::allows('manage-hris-resource', $resource);
         $canEditEmployeeEmail = $resource === 'employees' && $canManage;
-        $canIssueCodes = $resource === 'employees' && in_array($request->user()->role?->name, ['HR Officer', 'HRMO Head'], true);
+        $canIssueCodes = $resource === 'employees' && in_array($request->user()->role?->name, ['HR Office', 'HRMO Head'], true);
         if ($canEditEmployeeEmail) {
             $query->with('user:id,email,role_id,password,is_active', 'user.role:id,name');
         }
@@ -662,6 +648,13 @@ class HrisResourceController extends Controller
             ? (EmployeeProfileDraft::query()->find($employee->id)?->values ?? [])
             : null;
         $privateDraftFields = ['tin', 'gsis_bp_number', 'pwd_id_number', 'solo_parent_id_number'];
+        $notice = $draft === null ? null : EmployeePrivacyNoticeVersion::query()->orderByDesc('version')->first();
+        $noticeCanBeAccepted = $notice !== null
+            && (! $notice->is_development_placeholder || app()->environment(['local', 'testing']));
+        $legacyNotice = $draft === null ? null : SystemSetting::query()->where('key', 'employee_profile.privacy_notice')
+            ->where('is_active', true)->value('value');
+        $acceptedAt = $notice === null || $draft === null ? null : EmployeePrivacyNoticeAcceptance::query()
+            ->where('employee_id', $employee->id)->where('notice_version_id', $notice->id)->first()?->accepted_at;
 
         return Inertia::render('hris/my-profile', [
             'identifierRevealEmployeeId' => $request->user()->role?->name === 'Employee' ? $employee->id : null,
@@ -669,10 +662,15 @@ class HrisResourceController extends Controller
             'savedPrivateDraftFields' => $draft === null ? [] : collect($draft)->only($privateDraftFields)->filter()->keys()->all(),
             'reviewFields' => $draft === null ? [] : EmployeeProfileRevision::query()->where('employee_id', $employee->id)
                 ->latest('id')->get(['id', 'field', 'status', 'reason'])->unique('field')->keyBy('field'),
-            'eligibilities' => $draft === null ? [] : config('employee_eligibilities'),
+            'eligibilities' => $draft === null ? [] : EmployeeProfileReviewController::eligibilities(),
             'naFields' => $draft === null ? [] : EmployeeProfileReviewController::naFields($employee),
-            'privacyNotice' => $draft === null ? null : (SystemSetting::query()->where('key', 'employee_profile.privacy_notice')
-                ->where('is_active', true)->value('value') ?? 'HRMO uses these details to maintain your personnel record. Contact HRMO with questions about access or corrections.'),
+            'privacyNotice' => $draft === null ? null : [
+                'id' => $noticeCanBeAccepted ? $notice?->id : null,
+                'version' => $notice?->version,
+                'content' => $notice?->content ?? $legacyNotice,
+                'isDevelopmentPlaceholder' => $notice?->is_development_placeholder ?? false,
+            ],
+            'privacyNoticeAcceptedAt' => $noticeCanBeAccepted ? $acceptedAt?->toIso8601String() : null,
             'employee' => [
                 'employee_number' => $employee->employee_number,
                 'first_name' => $employee->first_name,

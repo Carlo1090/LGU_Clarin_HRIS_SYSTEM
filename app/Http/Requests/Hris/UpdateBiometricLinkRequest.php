@@ -8,7 +8,7 @@ class UpdateBiometricLinkRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return in_array($this->user()->role?->name, ['HR Officer', 'HRMO Head'], true);
+        return in_array($this->user()->role?->name, ['HR Office', 'HRMO Head'], true);
     }
 
     protected function prepareForValidation(): void

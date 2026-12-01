@@ -28,7 +28,15 @@ import RecordPagination, {
 } from '@/components/record-pagination';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import WorkScheduleDialog from '@/components/work-schedule-dialog';
+import PasswordInput from '@/components/password-input';
 
 type Props = {
     resource: string;
@@ -569,8 +577,9 @@ function ResourceRecords({
                                 <p>
                                     Creating this record also creates a login
                                     account. The employee number is the
-                                    username. The temporary password is shown
-                                    once after saving.
+                                    username. A one-time activation code is
+                                    shown after saving so the employee can set
+                                    their own password.
                                 </p>
                                 {canImport && (
                                     <p className="mt-1">
@@ -625,7 +634,7 @@ function ResourceRecords({
                                         {field.required ? ' *' : ''}
                                     </span>
                                     {field.type === 'select' ? (
-                                        <select
+                                        <Select
                                             value={
                                                 form.data[field.name] == null
                                                     ? ''
@@ -633,31 +642,44 @@ function ResourceRecords({
                                                           form.data[field.name],
                                                       )
                                             }
-                                            onChange={(event) =>
+                                            onValueChange={(value) => {
                                                 form.setData(
                                                     field.name,
                                                     field.options?.find(
                                                         (option) =>
                                                             String(
                                                                 option.value,
-                                                            ) ===
-                                                            event.target.value,
+                                                            ) === value,
                                                     )?.value ?? null,
-                                                )
-                                            }
+                                                );
+                                                form.clearErrors(field.name);
+                                            }}
                                             required={field.required}
-                                            className="w-full rounded-xl border border-input bg-background px-3 py-2 focus-visible:outline-2 focus-visible:outline-ring"
                                         >
-                                            <option value="">Select…</option>
-                                            {field.options?.map((option) => (
-                                                <option
-                                                    key={option.value}
-                                                    value={option.value}
-                                                >
-                                                    {option.label}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            <SelectTrigger
+                                                aria-label={field.label}
+                                                aria-invalid={Boolean(
+                                                    form.errors[field.name],
+                                                )}
+                                                className="w-full rounded-xl"
+                                            >
+                                                <SelectValue placeholder="Select…" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {field.options?.map(
+                                                    (option) => (
+                                                        <SelectItem
+                                                            key={option.value}
+                                                            value={String(
+                                                                option.value,
+                                                            )}
+                                                        >
+                                                            {option.label}
+                                                        </SelectItem>
+                                                    ),
+                                                )}
+                                            </SelectContent>
+                                        </Select>
                                     ) : field.type === 'textarea' ? (
                                         <textarea
                                             value={String(
@@ -751,7 +773,10 @@ function ResourceRecords({
                                     >
                                         <span>Email (optional)</span>
                                         <input
+                                            id="account_email"
+                                            name="account_email"
                                             type="email"
+                                            autoComplete="email"
                                             value={accountEmail}
                                             onChange={(event) =>
                                                 setAccountEmail(
@@ -773,8 +798,11 @@ function ResourceRecords({
                                         Bio ID (optional)
                                     </span>
                                     <Input
+                                        id="biometric_id"
+                                        name="biometric_id"
                                         inputMode="numeric"
                                         pattern="[0-9]*"
+                                        autoComplete="off"
                                         value={bioId}
                                         onChange={(event) =>
                                             setBioId(event.target.value)
@@ -790,11 +818,11 @@ function ResourceRecords({
                             {resource === 'employees' && !editingId && (
                                 <label className="space-y-1 text-sm">
                                     <span>
-                                        Current password, if not recently
-                                        confirmed
+                                        Your current password, if you have not
+                                        confirmed it in the last five minutes
                                     </span>
-                                    <Input
-                                        type="password"
+                                    <PasswordInput
+                                        name="password"
                                         autoComplete="current-password"
                                         value={confirmationPassword}
                                         onChange={(event) =>

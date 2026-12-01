@@ -36,7 +36,7 @@ class EmployeeAccountCreator
 
             $bioId = $attributes['biometric_id'] ?? null;
             unset($attributes['biometric_id']);
-            abort_if($bioId !== null && ! in_array($actor->role?->name, ['HR Officer', 'HRMO Head'], true), 403);
+            abort_if($bioId !== null && ! in_array($actor->role?->name, ['HR Office', 'HRMO Head'], true), 403);
             if ($bioId !== null && (
                 Employee::query()->where('biometric_id', $bioId)->exists()
                 || BiometricLink::query()->where('biometric_id', $bioId)->exists()

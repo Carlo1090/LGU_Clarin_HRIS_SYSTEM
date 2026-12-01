@@ -20,9 +20,9 @@ uses(TestCase::class, RefreshDatabase::class);
 test('HRMO Head deactivation requires a password and reason and revokes employee sessions and codes', function () {
     config()->set('session.driver', 'database');
     $this->withoutVite();
-    $head = User::factory()->for(Role::factory()->state(['name' => 'HRMO Head']))->create();
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $record = Employee::factory()->create();
-    $employee = User::factory()->for(Role::factory()->state(['name' => 'Employee']))->for($record)->create();
+    $employee = User::factory()->for($record)->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $record->forceFill(['user_id' => $employee->id])->save();
     $code = $employee->activationCodes()->create(['code_hash' => 'fixture-hash', 'expires_at' => now()->addDay()]);
     DB::table('sessions')->insert([
@@ -46,7 +46,7 @@ test('HRMO Head deactivation requires a password and reason and revokes employee
         ->and($entry->user_id)->toBe($head->id)
         ->and($entry->model_id)->toBe($employee->id)
         ->and(json_decode($entry->getRawOriginal('metadata'), true))->toMatchArray([
-            'reason' => 'Requested by personnel office.', 'sessions_revoked' => 1, 'fallback' => false,
+            'reason' => 'Requested by personnel office.', 'sessions_revoked' => 1,
         ]);
     $this->assertDatabaseMissing('sessions', ['id' => 'employee-session']);
     $this->get(route('hris.profile-review.index'))->assertInertia(fn (AssertableInertia $page) => $page
@@ -63,14 +63,16 @@ test('HRMO Head deactivation requires a password and reason and revokes employee
     expect(Passkeys::allowsLogin(request(), $passkey->setRelation('user', $employee->fresh())))->toBeFalse();
 });
 
-test('HR Officers cannot deactivate employees and HRMO Heads cannot deactivate HR Officers', function () {
-    $head = User::factory()->for(Role::factory()->state(['name' => 'HRMO Head']))->create();
-    $officer = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
-    $employee = User::factory()->for(Role::factory()->state(['name' => 'Employee']))->create();
+test('HR Office can deactivate employees but cannot deactivate another HR Office account', function () {
+    config()->set('session.driver', 'database');
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+    $officer = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $employee = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $service = app(EmployeeAccountDeactivation::class);
 
-    expect(fn () => $service->deactivate($officer, $employee, 'password', 'Reason'))->toThrow(HttpException::class)
-        ->and(fn () => $service->deactivate($head, $officer, 'password', 'Reason'))->toThrow(HttpException::class)
-        ->and($employee->fresh()->is_active)->toBeTrue()
+    $service->deactivate($officer, $employee, 'password', 'Reason');
+
+    expect(fn () => $service->deactivate($head, $officer, 'password', 'Reason'))->toThrow(HttpException::class)
+        ->and($employee->fresh()->is_active)->toBeFalse()
         ->and($officer->fresh()->is_active)->toBeTrue();
 });

@@ -22,7 +22,7 @@ class EmployeeSpreadsheetImportTest extends TestCase
     {
         $this->seed();
         $hrmo = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
-        $hrOfficer = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Officer')->value('id')]);
+        $hrOfficer = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Office')->value('id')]);
 
         $this->actingAs($hrmo)->get(route('hris.resources.index', ['resource' => 'employees']))
             ->assertOk()->assertInertia(fn ($page) => $page->where('canImport', true));
@@ -34,7 +34,7 @@ class EmployeeSpreadsheetImportTest extends TestCase
     public function test_hris_department_directory_shows_all_fixed_offices(): void
     {
         $this->seed();
-        $actor = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Officer')->value('id')]);
+        $actor = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Office')->value('id')]);
         $this->actingAs($actor)->get(route('hris.resources.index', ['resource' => 'departments']))
             ->assertOk()->assertInertia(fn ($page) => $page->has('records.data', 14)->where('officeDirectory', true));
     }
@@ -43,7 +43,7 @@ class EmployeeSpreadsheetImportTest extends TestCase
     {
         $this->seed();
         $legacy = Department::query()->create(['code' => 'HRMO-LEGACY', 'name' => 'Legacy HRMO']);
-        $actor = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Officer')->value('id')]);
+        $actor = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Office')->value('id')]);
 
         $this->actingAs($actor)->get(route('hris.resources.index', ['resource' => 'departments']))
             ->assertOk()->assertInertia(fn ($page) => $page

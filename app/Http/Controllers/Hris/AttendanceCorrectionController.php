@@ -25,7 +25,7 @@ class AttendanceCorrectionController extends Controller
 
     public static function available(User $user): bool
     {
-        return $user->is_active && in_array($user->role?->name, ['Employee', 'HR Officer', 'HRMO Head'], true);
+        return $user->is_active && in_array($user->role?->name, ['Employee', 'HR Office', 'HRMO Head'], true);
     }
 
     public function index(Request $request, AttendanceRecomputer $attendance): Response
@@ -57,7 +57,7 @@ class AttendanceCorrectionController extends Controller
         $flagged = $employee ? $attendance->reviewSummary($employee, $from, $to)['flagged'] : [];
         $punches = [];
         $rawSlots = [];
-        $canFile = $employee !== null && ($self || $user->role?->name === 'HR Officer');
+        $canFile = $employee !== null && ($self || $user->role?->name === 'HR Office');
         if ($canFile) {
             $dates = $self ? array_unique([...array_keys($flagged), ...$attendance->recordedWorkDates($employee->id, $from, $to)]) : array_keys($flagged);
             foreach ($dates as $date) {

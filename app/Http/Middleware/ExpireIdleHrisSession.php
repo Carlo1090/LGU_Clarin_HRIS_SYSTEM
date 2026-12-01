@@ -11,7 +11,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ExpireIdleHrisSession
 {
-    public const MINUTES = ['HRMO Head' => 15, 'HR Officer' => 15, 'Employee' => 30];
+    public const MINUTES = ['HRMO Head' => 15, 'HR Office' => 15, 'Employee' => 30];
 
     public const LAST_ACTIVITY = 'hris.last_activity_at';
 

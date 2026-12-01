@@ -73,6 +73,7 @@ export default function MyProfile({
     eligibilities = [],
     naFields = [],
     privacyNotice = null,
+    privacyNoticeAcceptedAt = null,
     savedPrivateDraftFields = [],
 }: {
     employee: EmployeeProfile;
@@ -82,7 +83,13 @@ export default function MyProfile({
     reviewFields?: ReviewFields;
     eligibilities?: string[];
     naFields?: string[];
-    privacyNotice?: string | null;
+    privacyNotice?: {
+        id: number | null;
+        version: number | null;
+        content: string | null;
+        isDevelopmentPlaceholder: boolean;
+    } | null;
+    privacyNoticeAcceptedAt?: string | null;
     savedPrivateDraftFields?: string[];
 }) {
     return (
@@ -101,6 +108,7 @@ export default function MyProfile({
                         eligibilities={eligibilities}
                         naFields={naFields}
                         privacyNotice={privacyNotice}
+                        privacyNoticeAcceptedAt={privacyNoticeAcceptedAt}
                     />
                 )}
                 {sections.map((section) => (

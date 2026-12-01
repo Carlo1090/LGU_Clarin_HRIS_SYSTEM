@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\Employee;
+use App\Models\AuditLog;
+use App\Models\EmployeePrivacyNoticeVersion;
 use App\Models\EmployeeProfileRevision;
 use App\Models\Role;
 use App\Models\User;
@@ -14,15 +16,18 @@ uses(TestCase::class, RefreshDatabase::class);
 test('employee submits encrypted revisions and only HRMO Head can resolve conflicts or return fields', function () {
     $this->withoutVite();
     $employee = Employee::factory()->create(['tin' => '123443219', 'employment_status' => 'active', 'birth_date' => null]);
-    $owner = User::factory()->for($employee)->for(Role::factory()->state(['name' => 'Employee']))->create();
-    $head = User::factory()->for(Role::factory()->state(['name' => 'HRMO Head']))->create();
-    $officer = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+    $owner = User::factory()->for($employee)->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+    $officer = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $settings = route('hris.profile-review.settings');
     $this->actingAs($officer)->put($settings, ['na_fields' => []])->assertForbidden();
     $this->actingAs($head)->put($settings, ['na_fields' => ['active' => ['tin']]])->assertSessionHasErrors('na_fields.active.0');
     $this->put($settings, [
-        'na_fields' => ['active' => ['gsis_bp_number']], 'privacy_notice' => 'HRMO personnel notice.',
+        'na_fields' => ['active' => ['gsis_bp_number']],
+        'eligibilities' => [...config('employee_eligibilities'), 'Reviewed eligibility'],
+        'privacy_notice' => 'HRMO personnel notice.',
     ])->assertSessionHasNoErrors();
+    $notice = EmployeePrivacyNoticeVersion::query()->sole();
     $draft = [
         'birth_date' => '1990-01-02', 'tin' => '535313535', 'gsis_bp_number' => 'not_applicable',
         'pwd' => 'no', 'indigenous_people' => 'no', 'solo_parent' => 'no',
@@ -32,10 +37,23 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
     ];
 
     $submit = route('hris.my-profile.submit');
+    $acceptNotice = route('hris.my-profile.privacy-notice');
     $save = route('hris.my-profile.draft');
     $queue = route('hris.profile-review.index');
     $this->actingAs($owner)->patchJson($save, $draft)->assertNoContent();
-    $this->post($submit)->assertRedirect(route('hris.my-profile'));
+    AuditLog::query()->create([
+        'user_id' => $owner->id,
+        'action' => 'employee.activation_completed',
+        'model_type' => EmployeePrivacyNoticeVersion::class,
+        'model_id' => $notice->id,
+    ]);
+    $this->post($acceptNotice, ['privacy_notice_version_id' => $notice->id])
+        ->assertRedirect(route('hris.my-profile'));
+    $this->post($submit, ['privacy_notice_version_id' => $notice->id])->assertRedirect(route('hris.my-profile'));
+    $this->assertDatabaseHas('employee_privacy_notice_acceptances', [
+        'employee_id' => $employee->id,
+        'notice_version_id' => $notice->id,
+    ]);
     expect($employee->fresh()->birth_date)->toBeNull()
         ->and(DB::table('employee_profile_revisions')->where('field', 'tin')->value('submitted'))->not->toContain('535313535');
     $this->assertDatabaseCount('employee_profile_revisions', 10);
@@ -69,9 +87,9 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
     $decide($records['birth_date'], 'return', ['reason' => 'Check the day.'])->assertSessionHasNoErrors();
     $this->actingAs($owner)->get(route('hris.my-profile'))
         ->assertInertia(fn (AssertableInertia $page) => $page->where('reviewFields.birth_date.reason', 'Check the day.')
-            ->where('privacyNotice', 'HRMO personnel notice.'));
+            ->where('privacyNotice.content', 'HRMO personnel notice.'));
     $this->patchJson($save, ['birth_date' => '1990-01-03'])->assertNoContent();
-    $this->post($submit)->assertSessionHasNoErrors();
+    $this->post($submit, ['privacy_notice_version_id' => $notice->id])->assertSessionHasNoErrors();
     $this->actingAs($head);
     foreach ($readQueue() as $record) {
         $decide($record, 'use_submitted')->assertSessionHasNoErrors()->assertRedirect($queue);
@@ -81,4 +99,63 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
         ->and($employee->fresh()->gsis_bp_number)->toBeNull();
     $this->assertDatabaseHas('audit_logs', ['action' => 'employee.profile_approved', 'model_id' => $employee->id]);
     expect(EmployeeProfileRevision::query()->where('field', 'gsis_bp_number')->sole()->resolved['not_applicable'])->toBeTrue();
+});
+
+test('employees must accept the current privacy notice version and HRMO Head can edit eligibility options', function () {
+    $this->withoutVite();
+    $employee = Employee::factory()->create();
+    $owner = User::factory()->for($employee)->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id,
+    ]);
+    $head = User::factory()->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
+    ]);
+    $settings = route('hris.profile-review.settings');
+    $submit = route('hris.my-profile.submit');
+    $acceptNotice = route('hris.my-profile.privacy-notice');
+    $base = [
+        'na_fields' => [],
+        'eligibilities' => ['None', 'Professional', 'Other'],
+    ];
+
+    $this->actingAs($head)->put($settings, $base + ['privacy_notice' => 'Notice version one.'])
+        ->assertSessionHasNoErrors();
+    $first = EmployeePrivacyNoticeVersion::query()->where('version', 1)->firstOrFail();
+    $this->actingAs($owner)->post($acceptNotice, ['privacy_notice_version_id' => $first->id])
+        ->assertRedirect(route('hris.my-profile'));
+    $this->assertDatabaseHas('employee_privacy_notice_acceptances', [
+        'employee_id' => $employee->id,
+        'notice_version_id' => $first->id,
+    ]);
+
+    $this->actingAs($head)->put($settings, $base + ['privacy_notice' => 'Notice version two.'])
+        ->assertSessionHasNoErrors();
+    $second = EmployeePrivacyNoticeVersion::query()->where('version', 2)->firstOrFail();
+    $this->actingAs($owner)->post($submit, ['privacy_notice_version_id' => $first->id])
+        ->assertSessionHasErrors('privacy_notice_version_id');
+    $this->post($acceptNotice, ['privacy_notice_version_id' => $second->id])
+        ->assertRedirect(route('hris.my-profile'));
+
+    $this->assertDatabaseCount('employee_privacy_notice_versions', 2);
+    $this->assertDatabaseCount('employee_privacy_notice_acceptances', 2);
+    $this->assertDatabaseHas('system_settings', [
+        'key' => 'employee_profile.eligibilities',
+        'value' => json_encode($base['eligibilities']),
+    ]);
+});
+
+test('eligibility settings must preserve None and Other and reject duplicate options', function () {
+    $head = User::factory()->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
+    ]);
+    $settings = route('hris.profile-review.settings');
+
+    $this->actingAs($head)->put($settings, [
+        'na_fields' => [],
+        'eligibilities' => ['Professional', 'Other'],
+    ])->assertSessionHasErrors('eligibilities');
+    $this->put($settings, [
+        'na_fields' => [],
+        'eligibilities' => ['None', 'None', 'Other'],
+    ])->assertSessionHasErrors('eligibilities');
 });

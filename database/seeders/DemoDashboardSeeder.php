@@ -7,7 +7,6 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveApplication;
 use App\Models\LeaveType;
-use App\Models\LoginActivity;
 use App\Models\Payroll;
 use App\Models\PayrollPeriod;
 use App\Models\Position;
@@ -77,7 +76,7 @@ class DemoDashboardSeeder extends Seeder
                     }
                 }
             }
-            foreach (['demo-employee@example.com' => 0, 'department-head@example.com' => 3] as $email => $index) {
+            foreach (['demo-employee@example.com' => 0, 'hr-office@example.com' => 3] as $email => $index) {
                 $user = User::where('email', $email)->first();
                 $employee = $employees[$index];
                 if ($user && ! $user->employee_id && ! $employee->user_id) {
@@ -96,14 +95,6 @@ class DemoDashboardSeeder extends Seeder
                             'employee_id' => $employee->id, 'payroll_period_id' => $period->id,
                             'gross_pay' => 26000 + ($index * 2500), 'net_pay' => 23000 + ($index * 2200),
                             'status' => ['draft', 'approved', 'paid'][$index % 3], 'created_at' => $month->addDays(10),
-                        ]);
-                    }
-                }
-                $demoUser = User::where('email', 'mis@example.com')->first();
-                if ($demoUser) {
-                    foreach (['success', 'failed'] as $status) {
-                        LoginActivity::firstOrCreate(['session_id' => 'demo-dashboard-'.$month->format('Y-m').'-'.$status], [
-                            'user_id' => $demoUser->id, 'login_at' => $month->addDays(8), 'status' => $status, 'user_agent' => 'Demo dashboard data',
                         ]);
                     }
                 }

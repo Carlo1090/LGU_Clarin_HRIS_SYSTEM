@@ -9,14 +9,13 @@ use App\Models\User;
 use App\Notifications\HrisAccountSetup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class AccountInvitationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_provisioned_hrmo_head_invites_an_employee_and_enrollment_is_required(): void
+    public function test_provisioned_hrmo_head_invites_an_hr_office_account_under_its_enrollment_policy(): void
     {
         $this->withoutVite();
         $this->seed();
@@ -32,7 +31,7 @@ class AccountInvitationTest extends TestCase
         $input = [
             'employee_number' => $employee->employee_number,
             'email' => 'employee@example.test',
-            'role' => 'Department Head',
+            'role' => 'HR Office',
             'approval_reference' => 'TEST-APPROVAL',
         ];
 
@@ -40,15 +39,15 @@ class AccountInvitationTest extends TestCase
             ->post(route('hris.invitations.store'), $input)->assertForbidden();
 
         $this->actingAs($actor)->get(route('hris.invitations.create'))
-            ->assertOk()->assertInertia(fn ($page) => $page->component('hris/invite-account')->has('roles', 9));
-        $this->post(route('hris.invitations.store'), array_replace($input, ['role' => 'HRMO Head']))
+            ->assertOk()->assertInertia(fn ($page) => $page->component('hris/invite-account')->has('roles', 3));
+        $this->post(route('hris.invitations.store'), array_replace($input, ['role' => 'Payroll Officer']))
             ->assertSessionHasErrors('role');
         $this->post(route('hris.invitations.store'), $input)->assertSessionHasNoErrors()->assertRedirect();
 
         $account = User::query()->where('email', $input['email'])->firstOrFail();
         Notification::assertSentTo($account, HrisAccountSetup::class);
         $this->assertSame($account->id, $employee->refresh()->user_id);
-        $this->assertSame('Department Head', $account->role->name);
+        $this->assertSame('HR Office', $account->role->name);
         $this->assertDatabaseHas('audit_logs', ['action' => 'account.invitation_created', 'model_id' => $account->id]);
         $token = Notification::sent($account, HrisAccountSetup::class)->sole()->token;
         auth()->logout();
@@ -62,18 +61,8 @@ class AccountInvitationTest extends TestCase
             'email' => $account->email,
             'password' => 'ApprovedTestPassword4!',
         ])->assertRedirect(route('dashboard', absolute: false));
-        $this->get(route('dashboard'))->assertRedirect(route('verification.notice'));
-
-        $this->get(URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), [
-            'id' => $account->id,
-            'hash' => sha1($account->email),
-        ]))->assertRedirect();
-        $account->refresh();
-        $this->get(route('dashboard'))->assertRedirect(route('security.edit'));
-
-        $account->forceFill(['two_factor_secret' => encrypt('test-secret'), 'two_factor_confirmed_at' => now()])->save();
-        $this->actingAs($account->refresh())->get(route('dashboard'))->assertOk()->assertInertia(fn ($page) => $page
-            ->where('role', 'Department Head')->where('office', 'Office of the Municipal Health Officer'));
+        $this->get(route('dashboard'))->assertOk()->assertInertia(fn ($page) => $page
+            ->where('role', 'HR Office')->where('office', 'Office of the Municipal Health Officer'));
     }
 
     public function test_first_head_bootstrap_requires_execution_and_only_creates_one_account(): void
@@ -95,7 +84,7 @@ class AccountInvitationTest extends TestCase
         $this->assertDatabaseCount('users', 1);
     }
 
-    public function test_employee_accounts_cannot_be_created_through_email_invitations(): void
+    public function test_hrmo_head_can_invite_employee_accounts_by_email(): void
     {
         $this->seed();
         $actor = User::factory()->create([
@@ -110,7 +99,7 @@ class AccountInvitationTest extends TestCase
             'email' => 'employee@example.com',
             'role' => 'Employee',
             'approval_reference' => 'TEST-APPROVAL',
-        ])->assertSessionHasErrors('role');
-        $this->assertDatabaseCount('users', 1);
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertDatabaseCount('users', 2);
     }
 }

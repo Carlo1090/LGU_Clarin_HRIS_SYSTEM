@@ -26,10 +26,6 @@ class DailyTimeRecordController extends Controller
             abort_unless($user->employee_id === $employee->id && $employee->user_id === $user->id, 403);
         } else {
             Gate::authorize('view-hris-resource', 'attendance');
-            if ($user->role?->name === 'Department Head') {
-                $departmentId = $user->employee?->department_id;
-                abort_unless($departmentId && $departmentId === $employee->department_id, 403);
-            }
         }
 
         $filters = $request->validate([

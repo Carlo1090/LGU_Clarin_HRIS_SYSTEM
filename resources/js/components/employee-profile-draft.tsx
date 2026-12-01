@@ -1,3 +1,4 @@
+import InputError from '@/components/input-error';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useForm } from '@inertiajs/react';
@@ -39,6 +40,13 @@ export type ReviewFields = Record<
     { status: string; reason: string | null }
 >;
 
+type PrivacyNotice = {
+    id: number | null;
+    version: number | null;
+    content: string | null;
+    isDevelopmentPlaceholder: boolean;
+};
+
 export default function EmployeeProfileDraft({
     draft,
     savedPrivateFields,
@@ -46,13 +54,15 @@ export default function EmployeeProfileDraft({
     eligibilities,
     naFields,
     privacyNotice,
+    privacyNoticeAcceptedAt,
 }: {
     draft: Record<string, string | null>;
     savedPrivateFields: string[];
     reviewFields: ReviewFields;
     eligibilities: string[];
     naFields: string[];
-    privacyNotice: string | null;
+    privacyNotice: PrivacyNotice | null;
+    privacyNoticeAcceptedAt: string | null;
 }) {
     const [values, setValues] = useState(draft);
     const committed = useRef({ ...draft });
@@ -61,7 +71,15 @@ export default function EmployeeProfileDraft({
     const [changes, setChanges] = useState<Record<string, boolean>>({});
     const [failed, setFailed] = useState<Record<string, boolean>>({});
     const failures = useRef<Record<string, boolean>>({});
-    const submission = useForm({});
+    const submission = useForm({
+        privacy_notice_version_id: privacyNotice?.id ?? null,
+    });
+    const acceptance = useForm({
+        privacy_notice_version_id: privacyNotice?.id ?? null,
+    });
+    const [noticeAccepted, setNoticeAccepted] = useState(
+        privacyNoticeAcceptedAt !== null,
+    );
 
     function save(field: string, value: string) {
         if ((committed.current[field] ?? '') === value) return;
@@ -103,8 +121,85 @@ export default function EmployeeProfileDraft({
     return (
         <section className="workspace-panel space-y-4 p-5">
             <h2 className="font-semibold">Profile draft</h2>
-            {privacyNotice && (
-                <p className="text-sm whitespace-pre-line">{privacyNotice}</p>
+            {privacyNotice?.content ? (
+                <div className="space-y-2 rounded-md border p-3">
+                    <h3 className="font-medium">
+                        Employee privacy notice
+                        {privacyNotice.version !== null
+                            ? ` · Version ${privacyNotice.version}`
+                            : ' · Unversioned'}
+                    </h3>
+                    {privacyNotice.isDevelopmentPlaceholder && (
+                        <p
+                            className="rounded border border-amber-500 p-2 text-sm"
+                            role="alert"
+                        >
+                            Development placeholder only. This is not
+                            DPO-approved wording and cannot be accepted outside
+                            local/test environments.
+                        </p>
+                    )}
+                    <p className="text-sm whitespace-pre-line">
+                        {privacyNotice.content}
+                    </p>
+                    {privacyNotice.version === null ? (
+                        <p className="text-sm text-destructive" role="alert">
+                            HRMO must publish this notice as a version before
+                            profile submission can continue.
+                        </p>
+                    ) : privacyNotice.id === null ? (
+                        <p className="text-sm text-destructive" role="alert">
+                            This notice is unavailable for acceptance in this
+                            environment.
+                        </p>
+                    ) : privacyNoticeAcceptedAt ? (
+                        <p className="text-xs text-muted-foreground">
+                            Accepted{' '}
+                            {new Date(privacyNoticeAcceptedAt).toLocaleString(
+                                'en-PH',
+                                { timeZone: 'Asia/Manila' },
+                            )}
+                        </p>
+                    ) : (
+                        <label className="flex items-start gap-2 text-sm">
+                            <input
+                                type="checkbox"
+                                checked={noticeAccepted}
+                                disabled={acceptance.processing}
+                                onChange={(event) => {
+                                    if (!event.target.checked) return;
+                                    acceptance.setData(
+                                        'privacy_notice_version_id',
+                                        privacyNotice.id,
+                                    );
+                                    setNoticeAccepted(true);
+                                    acceptance.post(
+                                        '/hris/my-profile/privacy-notice',
+                                        {
+                                            preserveScroll: true,
+                                            onError: () =>
+                                                setNoticeAccepted(false),
+                                        },
+                                    );
+                                }}
+                            />
+                            <span>
+                                I have read and accept this privacy notice.
+                            </span>
+                        </label>
+                    )}
+                    <InputError
+                        message={acceptance.errors.privacy_notice_version_id}
+                    />
+                </div>
+            ) : (
+                <p
+                    className="rounded-md border border-amber-500 p-3 text-sm"
+                    role="alert"
+                >
+                    A versioned employee privacy notice is not configured.
+                    Contact HRMO before submitting your profile.
+                </p>
             )}
             <p className="text-sm text-muted-foreground">
                 Draft fields save when you leave them. HR reviews submitted
@@ -239,11 +334,25 @@ export default function EmployeeProfileDraft({
             <Button
                 type="button"
                 disabled={
-                    submission.processing || Object.keys(failed).length > 0
+                    submission.processing ||
+                    Object.keys(failed).length > 0 ||
+                    privacyNotice?.id === null ||
+                    privacyNotice?.id === undefined ||
+                    !noticeAccepted
                 }
                 onClick={async () => {
                     await queue.current;
                     if (Object.keys(failures.current).length > 0) return;
+                    if (
+                        privacyNotice?.id === null ||
+                        privacyNotice?.id === undefined ||
+                        !noticeAccepted
+                    )
+                        return;
+                    submission.setData(
+                        'privacy_notice_version_id',
+                        privacyNotice.id,
+                    );
                     submission.post('/hris/my-profile/submit', {
                         preserveScroll: true,
                         onSuccess: () => {
@@ -255,7 +364,9 @@ export default function EmployeeProfileDraft({
                     });
                 }}
             >
-                Submit for review
+                {noticeAccepted
+                    ? 'Submit for review'
+                    : 'Accept notice and submit for review'}
             </Button>
         </section>
     );

@@ -175,7 +175,7 @@ class AttendanceLogImportController
             'batch' => $batch ? $batch->only(['id', 'file_name', 'status', 'error_message', 'total_lines', 'inserted_count', 'duplicate_count', 'invalid_count', 'recompute_summary'])
                 + ['invalid_lines' => $batch->invalid_lines ?? []] : null,
             'groups' => $groups,
-            'canLink' => in_array($request->user()->role?->name, ['HR Officer', 'HRMO Head'], true),
+            'canLink' => in_array($request->user()->role?->name, ['HR Office', 'HRMO Head'], true),
             'unassigned' => $unassigned,
             'assigned' => $assigned,
             'month' => $month,

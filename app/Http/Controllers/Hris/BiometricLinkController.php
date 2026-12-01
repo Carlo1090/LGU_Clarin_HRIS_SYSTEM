@@ -134,7 +134,7 @@ class BiometricLinkController
 
     public function setLock(Request $request, Employee $employee): RedirectResponse
     {
-        abort_unless(in_array($request->user()->role?->name, ['HR Officer', 'HRMO Head'], true), 403);
+        abort_unless(in_array($request->user()->role?->name, ['HR Office', 'HRMO Head'], true), 403);
         $data = $request->validate(['locked' => ['required', 'boolean']]);
         $locked = (bool) $data['locked'];
 

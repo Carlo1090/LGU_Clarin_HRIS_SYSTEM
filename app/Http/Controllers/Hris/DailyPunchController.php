@@ -105,16 +105,11 @@ class DailyPunchController
         }
 
         $attendance = app(AttendanceRecomputer::class);
-        $headDepartment = $user->role?->name === 'Department Head' ? $user->employee?->department_id : null;
-        $departmentUnavailable = $user->role?->name === 'Department Head' && $headDepartment === null;
-
         $owner = DB::raw(AttendancePunch::employeeIdSql());
         $query = AttendancePunch::query()->withEffectiveEmployee()
             ->with('effectiveEmployee.department')
-            ->when($departmentUnavailable, fn (Builder $builder) => $builder->whereRaw('1 = 0'))
             ->when(isset($input['employee']), fn (Builder $builder) => $builder->ownedBy((int) $input['employee']))
             ->when(isset($input['department']), fn (Builder $builder) => $builder->whereIn($owner, Employee::query()->select('id')->where('department_id', $input['department'])))
-            ->when($headDepartment !== null, fn (Builder $builder) => $builder->whereIn($owner, Employee::query()->select('id')->where('department_id', $headDepartment)))
             ->orderBy('machine_user_id')->orderBy('punched_at')->orderBy('id');
 
         $windows = [];
@@ -149,12 +144,10 @@ class DailyPunchController
         $calendar = $this->calendarContext($groups);
         $absent = AttendanceDaily::query()
             ->where(fn ($query) => $query->where('status', 'absent')->orWhereNotNull('flags->correction_slots'))
-            ->when($departmentUnavailable, fn (Builder $builder) => $builder->whereRaw('1 = 0'))
             ->whereBetween('work_date', [$startDate, $endDate])
             ->whereIn('employee_id', Employee::query()->select('id')
                 ->when(isset($input['employee']), fn ($query) => $query->whereKey($input['employee']))
-                ->when(isset($input['department']), fn ($query) => $query->where('department_id', $input['department']))
-                ->when($headDepartment !== null, fn ($query) => $query->where('department_id', $headDepartment)))
+                ->when(isset($input['department']), fn ($query) => $query->where('department_id', $input['department'])))
             ->get(['employee_id', 'work_date']);
         $employeesById = Employee::query()->with('department:id,name')->whereKey($absent->pluck('employee_id')->all())->get()->keyBy('id');
         $absentEmployees = [];
@@ -297,15 +290,11 @@ class DailyPunchController
         ];
 
         $departments = Department::query()
-            ->when($departmentUnavailable, fn (Builder $builder) => $builder->whereRaw('1 = 0'))
-            ->when($headDepartment !== null, fn (Builder $builder) => $builder->whereKey($headDepartment))
             ->orderBy('name')->get(['id', 'name'])->map(fn (Department $department): array => [
                 'id' => $department->id,
                 'name' => $department->name,
             ]);
         $employees = Employee::query()
-            ->when($departmentUnavailable, fn (Builder $builder) => $builder->whereRaw('1 = 0'))
-            ->when($headDepartment !== null, fn (Builder $builder) => $builder->where('department_id', $headDepartment))
             ->when(isset($input['department']), fn (Builder $builder) => $builder->where('department_id', $input['department']))
             ->orderBy('last_name')->orderBy('first_name')
             ->get(['id', 'employee_number', 'first_name', 'last_name'])
@@ -320,12 +309,12 @@ class DailyPunchController
                 'start_date' => $startDate,
                 'end_date' => $endDate,
                 'employee' => isset($input['employee']) ? (int) $input['employee'] : null,
-                'department' => isset($input['department']) ? (int) $input['department'] : $headDepartment,
+                'department' => isset($input['department']) ? (int) $input['department'] : null,
                 'flags_only' => isset($input['flags_only']) ? (string) $input['flags_only'] : null,
             ],
             'employees' => $employees,
             'departments' => $departments,
-            'departmentUnavailable' => $departmentUnavailable,
+            'departmentUnavailable' => false,
             'canManage' => $user->can('manage-hris-resource', 'attendance'),
             'timezone' => (string) config('attendance.timezone', 'Asia/Manila'),
         ];

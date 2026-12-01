@@ -354,7 +354,7 @@ export default function Dashboard({
         date: true,
         value: true,
     });
-    const isHrmo = ['HRMO Head', 'HR Officer'].includes(role);
+    const isHrmo = ['HRMO Head', 'HR Office'].includes(role);
     const title = isHrmo
         ? 'HRMO Dashboard'
         : role === 'Unassigned'
@@ -1491,9 +1491,8 @@ export default function Dashboard({
                                     Your workspace is being prepared
                                 </h2>
                                 <p className="mt-1 text-sm text-muted-foreground">
-                                    Contact HRMO or the MIS Administrator to
-                                    have the correct role assigned to your
-                                    account.
+                                    Contact HRMO or the HRMO Head to have the
+                                    correct role assigned to your account.
                                 </p>
                             </div>
                         </CardContent>

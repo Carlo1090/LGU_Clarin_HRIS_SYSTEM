@@ -4,7 +4,7 @@ namespace App\Jobs;
 
 use App\Models\AttendanceImport;
 use App\Models\User;
-use App\Services\AttendanceLogParser;
+use App\Attendance\Services\AttendanceLogParser;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;

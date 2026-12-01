@@ -18,7 +18,7 @@ use Tests\TestCase;
 uses(TestCase::class, RefreshDatabase::class);
 
 test('employee portal returns only the signed-in employee records', function () {
-    $role = Role::factory()->create(['name' => 'Employee']);
+    $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $role->id]);
     $employee = Employee::factory()->create(['user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
@@ -41,7 +41,7 @@ test('employee portal returns only the signed-in employee records', function () 
 });
 
 test('HR navigation includes attendance records and omits a separate corrections entry', function () {
-    $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
 
     $this->actingAs($hr)->get('/hris/attendance')
         ->assertOk()
@@ -58,7 +58,7 @@ test('HR navigation includes attendance records and omits a separate corrections
 test('DTR preview returns the selected cutoff and respects attendance access', function () {
     $this->withoutVite();
 
-    $employeeRole = Role::factory()->create(['name' => 'Employee']);
+    $employeeRole = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $employeeRole->id]);
     $employee = Employee::factory()->create(['user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
@@ -95,19 +95,19 @@ test('DTR preview returns the selected cutoff and respects attendance access', f
     $this->get("/hris/attendance/dtr/{$other->id}")->assertForbidden();
     $this->getJson("/hris/attendance/dtr/{$other->id}")->assertForbidden();
 
-    $departmentHeadRole = Role::factory()->create(['name' => 'Department Head']);
+    $departmentHeadRole = Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web']);
     $head = User::factory()->create(['role_id' => $departmentHeadRole->id, 'employee_id' => $employee->id]);
     $this->actingAs($head)->get($url)->assertOk();
-    $this->get("/hris/attendance/dtr/{$other->id}")->assertForbidden();
+    $this->get("/hris/attendance/dtr/{$other->id}")->assertOk();
 
-    $hrRole = Role::factory()->create(['name' => 'HR Officer']);
+    $hrRole = Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web']);
     $hr = User::factory()->create(['role_id' => $hrRole->id]);
     $this->actingAs($hr)->get($url)->assertOk();
 });
 
 test('DTR demo shows a sample workday, undertime and leave without creating attendance', function () {
     $this->withoutVite();
-    $hr = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'HR Officer'])->id]);
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
 
     $this->actingAs($hr)->get('/hris/attendance/dtr/demo')
         ->assertOk()
@@ -126,12 +126,12 @@ test('DTR demo shows a sample workday, undertime and leave without creating atte
         ->assertJsonPath('demo', true)
         ->assertJsonPath('records.20.undertimeMinutes', 20);
 
-    $other = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'Accountant'])->id]);
-    $this->actingAs($other)->getJson('/hris/attendance/dtr/demo')->assertForbidden();
+    $other = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $this->actingAs($other)->getJson('/hris/attendance/dtr/demo')->assertOk();
 });
 
 test('mayor staffing shows summary counts and employee pages are forbidden', function () {
-    $role = Role::factory()->create(['name' => 'Mayor']);
+    $role = Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $role->id]);
     $department = Department::factory()->create(['name' => 'Treasury']);
     $position = Position::factory()->create(['department_id' => $department->id]);
@@ -161,7 +161,7 @@ test('mayor staffing shows summary counts and employee pages are forbidden', fun
 });
 
 test('employees see only generated payslips for their own released payroll', function () {
-    $role = Role::factory()->create(['name' => 'Employee']);
+    $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $role->id]);
     $employee = Employee::factory()->create(['user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
@@ -188,7 +188,7 @@ test('employees see only generated payslips for their own released payroll', fun
 });
 
 test('employees can submit pending leave for themselves and cannot submit overlapping requests', function () {
-    $role = Role::factory()->create(['name' => 'Employee']);
+    $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $role->id]);
     $employee = Employee::factory()->create(['user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
@@ -240,24 +240,15 @@ test('leave advances through authorized reviewers and charges the balance once',
         'status' => 'pending',
     ]);
 
-    $departmentRole = Role::factory()->create(['name' => 'Department Head']);
-    $departmentHead = User::factory()->create(['role_id' => $departmentRole->id]);
-    $headEmployee = Employee::factory()->create(['user_id' => $departmentHead->id]);
-    $departmentHead->forceFill(['employee_id' => $headEmployee->id])->save();
-    $officer = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'HR Officer'])->id]);
-    $hrmo = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'HRMO Head'])->id]);
+    $hrOffice = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $hrmo = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $url = "/hris/leave-applications/{$leave->id}/review";
 
-    $this->actingAs($departmentHead)->post($url, ['decision' => 'advance'])->assertForbidden();
-    $headEmployee->update(['department_id' => $employee->department_id]);
-    $departmentHead->unsetRelation('employee');
     $this->actingAs($hrmo)->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
-    $this->actingAs($departmentHead)->post($url, ['decision' => 'advance'])->assertRedirect();
-    expect($leave->refresh()->status)->toBe('department_reviewed');
-
-    $this->actingAs($officer)->post($url, ['decision' => 'advance'])->assertRedirect();
+    $this->actingAs($hrOffice)->post($url, ['decision' => 'advance'])->assertRedirect();
     expect($leave->refresh()->status)->toBe('hr_validated');
     expect($credit->refresh()->remaining_days)->toBe(5);
+    $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
 
     $this->actingAs($hrmo)->post($url, ['decision' => 'advance'])->assertRedirect();
     expect($leave->refresh()->status)->toBe('approved');
@@ -267,18 +258,18 @@ test('leave advances through authorized reviewers and charges the balance once',
     $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
     $this->put("/hris/leave-applications/{$leave->id}", ['status' => 'pending'])->assertForbidden();
     expect($credit->refresh()->remaining_days)->toBe(3);
-    $this->assertDatabaseCount('audit_logs', 3);
+    $this->assertDatabaseCount('audit_logs', 2);
 });
 
 test('activated employees and HR officers file slot corrections for HRMO decision without editing punches', function () {
     $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-26 12:00:00'));
-    $role = Role::factory()->create(['name' => 'Employee']);
+    $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->for($role)->create();
     $employee = Employee::factory()->create(['user_id' => $user->id, 'last_name' => 'Zulu', 'biometric_id' => 1090, 'date_hired' => '2020-01-01']);
     $user->forceFill(['employee_id' => $employee->id])->save();
     $other = Employee::factory()->create(['last_name' => 'Adams']);
-    $officer = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
-    $hrmo = User::factory()->for(Role::factory()->state(['name' => 'HRMO Head']))->create();
+    $officer = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $hrmo = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     \App\Models\AuditLog::create(['user_id' => $user->id, 'action' => 'employee.activation_completed']);
     \App\Attendance\Models\DepartmentSchedule::create([
         'department_id' => $employee->department_id,

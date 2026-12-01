@@ -3,7 +3,7 @@
 return [
     'role_security' => [
         'HRMO Head' => [],
-        'HR Officer' => [],
+        'HR Office' => [],
         'Employee' => [],
     ],
     // shortcut: bundled common passphrases, expand from an approved offline corpus before deployment.

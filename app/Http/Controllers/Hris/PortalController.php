@@ -27,7 +27,7 @@ class PortalController extends Controller
             'my-leave-requests' => 'My leave requests',
             'my-payslips' => 'My payslips',
         ],
-        'Mayor' => [
+        'HRMO Head' => [
             'staffing' => 'Staffing overview',
             'plantilla-summary' => 'Plantilla overview',
         ],

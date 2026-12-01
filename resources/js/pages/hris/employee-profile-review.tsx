@@ -35,8 +35,18 @@ type Page<T> = {
 type Settings = {
     statuses: string[];
     eligibleFields: string[];
+    eligibilities: string[];
     na_fields: Record<string, string[]>;
     privacy_notice: string;
+    privacy_notice_version: number | null;
+    privacy_notice_is_placeholder: boolean;
+    privacy_notice_history: {
+        version: number;
+        content: string;
+        isDevelopmentPlaceholder: boolean;
+        createdBy: string | null;
+        createdAt: string | null;
+    }[];
 };
 
 function ReviewField({ record }: { record: ReviewRecord }) {
@@ -174,6 +184,8 @@ function ProfileSettings({ settings }: { settings: Settings }) {
     const form = useForm({
         na_fields: { ...settings.na_fields },
         privacy_notice: settings.privacy_notice,
+        privacy_notice_is_placeholder: settings.privacy_notice_is_placeholder,
+        eligibilities: [...settings.eligibilities],
     });
 
     return (
@@ -189,7 +201,12 @@ function ProfileSettings({ settings }: { settings: Settings }) {
                 }}
             >
                 <label className="block space-y-1 text-sm">
-                    <span>Employee privacy notice</span>
+                    <span>
+                        Employee privacy notice
+                        {settings.privacy_notice_version !== null
+                            ? ` · Current version ${settings.privacy_notice_version}`
+                            : ' · Not versioned'}
+                    </span>
                     <textarea
                         className="w-full rounded-md border bg-background p-2"
                         value={form.data.privacy_notice}
@@ -198,8 +215,91 @@ function ProfileSettings({ settings }: { settings: Settings }) {
                         }
                         maxLength={4000}
                     />
+                    <span className="block text-xs text-muted-foreground">
+                        Saving text creates a version. Save a legacy notice to
+                        create its first version. Use DPO-approved wording
+                        before release; any development placeholder must be
+                        clearly marked.
+                    </span>
                     <InputError message={form.errors.privacy_notice} />
                 </label>
+                <label className="flex items-start gap-2 text-sm">
+                    <input
+                        type="checkbox"
+                        checked={form.data.privacy_notice_is_placeholder}
+                        onChange={(event) =>
+                            form.setData(
+                                'privacy_notice_is_placeholder',
+                                event.target.checked,
+                            )
+                        }
+                    />
+                    <span>
+                        Mark this version as a development placeholder. It is
+                        blocked outside local/test environments and must be
+                        replaced with DPO-approved text before release.
+                    </span>
+                </label>
+                <InputError
+                    message={form.errors.privacy_notice_is_placeholder}
+                />
+                <label className="block space-y-1 text-sm">
+                    <span>Eligibility options (one per line)</span>
+                    <textarea
+                        className="min-h-40 w-full rounded-md border bg-background p-2"
+                        value={form.data.eligibilities.join('\n')}
+                        onChange={(event) =>
+                            form.setData(
+                                'eligibilities',
+                                event.target.value
+                                    .split(/\r?\n/)
+                                    .map((option) => option.trim())
+                                    .filter(Boolean),
+                            )
+                        }
+                    />
+                    <span className="block text-xs text-muted-foreground">
+                        Keep None and Other. The starting list is the current
+                        legacy-template configuration and still needs comparison
+                        with the original sheet.
+                    </span>
+                    <InputError message={form.errors.eligibilities} />
+                </label>
+                {settings.privacy_notice_history.length > 0 && (
+                    <details>
+                        <summary className="cursor-pointer text-sm font-medium">
+                            Privacy notice version history
+                        </summary>
+                        <div className="mt-3 space-y-3">
+                            {settings.privacy_notice_history.map((notice) => (
+                                <article
+                                    className="rounded-md border p-3"
+                                    key={notice.version}
+                                >
+                                    <h3 className="text-sm font-medium">
+                                        Version {notice.version}
+                                        {notice.isDevelopmentPlaceholder
+                                            ? ' · Development placeholder'
+                                            : ''}
+                                    </h3>
+                                    <p className="text-xs text-muted-foreground">
+                                        {notice.createdBy ?? 'Unknown'} ·{' '}
+                                        {notice.createdAt
+                                            ? new Date(
+                                                  notice.createdAt,
+                                              ).toLocaleString('en-PH', {
+                                                  timeZone: 'Asia/Manila',
+                                              })
+                                            : 'Time unavailable'}
+                                    </p>
+                                    <p className="mt-2 text-sm whitespace-pre-line">
+                                        {notice.content}
+                                    </p>
+                                </article>
+                            ))}
+                        </div>
+                    </details>
+                )}
                 <h3 className="text-sm font-semibold">
                     Fields that may be marked Not applicable
                 </h3>

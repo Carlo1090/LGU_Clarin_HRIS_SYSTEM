@@ -127,6 +127,31 @@ Entry format: Status, Context, Decision, Consequences.
 
 ---
 
+## D-011: Supported application roles
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Decision:** Restrict the application role set to `Employee`, `HR Office`,
+  and `HRMO Head`. Legacy department, payroll, accounting, treasury,
+  management, DPO, auditor, MIS, and administrator roles are removed or
+  remapped during migration.
+- **Consequences:** Existing Department Head and HR Officer accounts map to
+  `HR Office`. Accounts assigned to other removed roles are downgraded to
+  `Employee`; the migration never grants additional HRMO Head privileges.
+  Role definitions are controlled by migrations and seeders, not the UI.
+
+## D-012: Omit the MIS deactivation fallback
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** The staged HRIS specification describes an optional MIS
+  Administrator permission to deactivate employee accounts, but the approved
+  role set contains only Employee, HR Office and HRMO Head.
+- **Decision:** Do not restore or add an MIS Administrator role or fallback
+  permission. Employee-account deactivation remains HRMO Head-only.
+- **Consequences:** The MIS fallback is intentionally omitted. Reconsider it
+  only if the supported role set is explicitly changed.
+
 ## Follow-ups (open items from Step 0)
 
 - Raise the PHP requirement in `composer.json` from `^8.3` to `^8.4`.

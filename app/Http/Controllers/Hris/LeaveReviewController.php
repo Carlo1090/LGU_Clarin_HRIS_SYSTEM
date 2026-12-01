@@ -15,8 +15,7 @@ use Inertia\Inertia;
 class LeaveReviewController extends Controller
 {
     private const STAGES = [
-        'Department Head' => ['pending', 'department_reviewed', 'Forward to HRMO'],
-        'HR Officer' => ['department_reviewed', 'hr_validated', 'Validate leave'],
+        'HR Office' => ['pending', 'hr_validated', 'Validate leave'],
         'HRMO Head' => ['hr_validated', 'approved', 'Approve leave'],
     ];
 
@@ -37,10 +36,6 @@ class LeaveReviewController extends Controller
             $employee = $leave->employee()->lockForUpdate()->firstOrFail();
             $entry = LeaveApplication::query()->lockForUpdate()->findOrFail($leave->id);
             abort_if($employee->user_id === $user->id || (int) $user->employee_id === (int) $employee->id, 403);
-            if ($user->role?->name === 'Department Head') {
-                $head = $user->employee;
-                abort_unless($head && $head->user_id === $user->id && $head->department_id && $head->department_id === $employee->department_id, 403);
-            }
 
             [$previous, $next] = $stage;
             if ($entry->status !== $previous) {

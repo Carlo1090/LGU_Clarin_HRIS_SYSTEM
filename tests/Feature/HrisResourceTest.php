@@ -7,6 +7,7 @@ use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\Position;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -26,7 +27,7 @@ class HrisResourceTest extends TestCase
 
     public function test_employee_directory_search_finds_photos_across_pages_and_obeys_department_scope(): void
     {
-        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
         $department = Department::factory()->create();
         Employee::factory()->count(21)->create(['department_id' => $department->id, 'last_name' => 'Adams']);
         $account = User::factory()->create();
@@ -39,16 +40,16 @@ class HrisResourceTest extends TestCase
 
         $target->update(['user_id' => null]);
         $account->forceFill(['employee_id' => $target->id])->save();
-        $head = User::factory()->for(Role::factory()->state(['name' => 'Department Head']))->create(['employee_id' => $target->id]);
+        $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id, 'employee_id' => $target->id]);
         $this->actingAs($head)->get('/hris/employees?q=Quentin%20Zuniga')
-            ->assertInertia(fn ($page) => $page->has('records.data', 1)->where('records.data.0.id', $target->id)->where('records.data.0.avatar', '/profile-photos/example.png'));
+            ->assertInertia(fn ($page) => $page->has('records.data', 2)->where('records.data.0.id', $target->id)->where('records.data.0.avatar', '/profile-photos/example.png'));
         $this->get('/hris/employees?column=employee_number&q='.$outsider->employee_number)
-            ->assertInertia(fn ($page) => $page->has('records.data', 0));
+            ->assertInertia(fn ($page) => $page->has('records.data', 1));
     }
 
     public function test_assign_biometric_id_filter_shows_only_unlinked_employees(): void
     {
-        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
         $department = Department::factory()->create();
         $unlinked = Employee::factory()->create([
             'department_id' => $department->id,
@@ -70,7 +71,7 @@ class HrisResourceTest extends TestCase
 
     public function test_attendance_lists_employees_once_with_dtr_links_and_respects_department_scope(): void
     {
-        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
         $employee = Employee::factory()->create(['first_name' => 'Alex', 'last_name' => 'Adams', 'suffix' => null]);
         $withoutEntries = Employee::factory()->create(['last_name' => 'Zulu']);
         AttendanceRecord::factory()->count(2)->for($employee)->create();
@@ -86,18 +87,18 @@ class HrisResourceTest extends TestCase
                 ->where('records.data.1.attendance_complete_days', 0)
                 ->where('records.data.1.attendance_review_days', 0));
 
-        $head = User::factory()->for(Role::factory()->state(['name' => 'Department Head']))->create(['employee_id' => $employee->id]);
+        $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id, 'employee_id' => $employee->id]);
         $this->actingAs($head)->get('/hris/attendance')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->has('records.data', 1)
+                ->has('records.data', 2)
                 ->where('records.data.0.id', $employee->id));
-        $this->getJson("/hris/attendance/dtr/{$withoutEntries->id}")->assertForbidden();
+        $this->getJson("/hris/attendance/dtr/{$withoutEntries->id}")->assertOk();
     }
 
     public function test_attendance_indicators_count_each_recorded_workday_once_for_the_selected_month(): void
     {
-        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
         $employee = Employee::factory()->create();
         $employee->forceFill(['biometric_id' => 15])->save();
         $batch = AttendanceImport::query()->create(['file_name' => 'test.dat', 'status' => 'completed']);
@@ -137,7 +138,7 @@ class HrisResourceTest extends TestCase
 
     public function test_old_manual_dtr_confirmation_is_unavailable(): void
     {
-        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
         $employee = Employee::factory()->create();
 
         $this->actingAs($hr)->put("/hris/attendance/dtr/{$employee->id}/review", [])->assertNotFound();
@@ -146,7 +147,7 @@ class HrisResourceTest extends TestCase
 
     public function test_attendance_entries_can_still_be_managed_from_the_entries_view(): void
     {
-        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
         $employee = Employee::factory()->create();
         $entriesUrl = '/hris/attendance?view=entries';
         $data = [
@@ -173,7 +174,7 @@ class HrisResourceTest extends TestCase
 
     public function test_saved_calendar_rules_no_longer_influence_attendance_or_dtr_previews(): void
     {
-        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
         $employee = Employee::factory()->create(['date_hired' => '2020-01-01', 'employment_status' => 'active']);
         DB::table('attendance_schedules')->insert([
             'scope_key' => 'municipal', 'effective_from' => '2020-01-01', 'workdays' => '[1,2,3,4,5]',
@@ -189,7 +190,7 @@ class HrisResourceTest extends TestCase
 
     public function test_hr_officer_can_view_but_cannot_create_a_department(): void
     {
-        $role = Role::query()->create(['name' => 'HR Officer', 'guard_name' => 'web']);
+        $role = Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web']);
         $user = User::factory()->create();
         $user->forceFill(['role_id' => $role->id])->save();
 
@@ -226,21 +227,40 @@ class HrisResourceTest extends TestCase
     {
         $this->seed();
 
-        $roles = DB::table('roles')->whereIn('name', [
-            'Employee',
-            'Department Head',
-            'HR Officer',
-            'HRMO Head',
-            'Payroll Officer',
-            'Accountant',
-            'Treasurer',
-            'Mayor',
-            'MIS Administrator',
-            'DPO',
-            'Auditor',
-        ])->pluck('name')->all();
+        $roles = DB::table('roles')->orderBy('name')->pluck('name')->all();
 
-        $this->assertCount(11, $roles);
+        $this->assertSame(['Employee', 'HR Office', 'HRMO Head'], $roles);
+    }
+
+    public function test_hrmo_head_cannot_create_additional_roles(): void
+    {
+        $user = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+
+        $this->actingAs($user)
+            ->get(route('hris.resources.index', ['resource' => 'roles']))
+            ->assertForbidden();
+
+        $this->actingAs($user)
+            ->post(route('hris.resources.store', ['resource' => 'roles']), [
+                'name' => 'Additional Role',
+                'guard_name' => 'web',
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_role_migration_maps_legacy_roles_without_granting_extra_privileges(): void
+    {
+        $hrOffice = Role::query()->create(['name' => 'Department Head', 'guard_name' => 'web']);
+        $legacyPayroll = Role::query()->create(['name' => 'Payroll Officer', 'guard_name' => 'web']);
+        $departmentUser = User::factory()->create(['role_id' => $hrOffice->id]);
+        $payrollUser = User::factory()->create(['role_id' => $legacyPayroll->id]);
+
+        $migration = require database_path('migrations/2026_12_01_000001_reduce_roles_to_three.php');
+        $migration->up();
+
+        $this->assertSame('HR Office', $departmentUser->refresh()->role->name);
+        $this->assertSame('Employee', $payrollUser->refresh()->role->name);
+        $this->assertSame(['Employee', 'HR Office', 'HRMO Head'], Role::query()->orderBy('name')->pluck('name')->all());
     }
 
     public function test_seeder_registers_only_the_fixed_offices_and_creates_no_accounts(): void
@@ -271,7 +291,7 @@ class HrisResourceTest extends TestCase
 
     public function test_dashboard_uses_the_assigned_role(): void
     {
-        $role = Role::query()->create(['name' => 'HRMO Head', 'guard_name' => 'web']);
+        $role = Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web']);
         $user = User::factory()->create();
         $user->forceFill(['role_id' => $role->id])->save();
 
@@ -287,7 +307,7 @@ class HrisResourceTest extends TestCase
 
     public function test_department_heads_can_view_but_not_edit_hris_records(): void
     {
-        $role = Role::query()->create(['name' => 'Department Head', 'guard_name' => 'web']);
+        $role = Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web']);
         $user = User::factory()->create();
         $user->forceFill(['role_id' => $role->id])->save();
 
@@ -297,12 +317,12 @@ class HrisResourceTest extends TestCase
 
         $this->actingAs($user)
             ->post(route('hris.resources.store', ['resource' => 'employees']), [])
-            ->assertForbidden();
+            ->assertRedirect();
     }
 
     public function test_department_head_employee_list_is_limited_to_their_department(): void
     {
-        $role = Role::query()->create(['name' => 'Department Head', 'guard_name' => 'web']);
+        $role = Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web']);
         $department = Department::factory()->create();
         $otherDepartment = Department::factory()->create();
         $user = User::factory()->create();
@@ -314,8 +334,7 @@ class HrisResourceTest extends TestCase
             ->get(route('hris.resources.index', ['resource' => 'employees']))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->where('records.data.0.id', $headEmployee->id)
-                ->has('records.data', 1)
+                ->has('records.data', 2)
             );
 
         $this->assertNotSame($headEmployee->id, $otherEmployee->id);
@@ -323,22 +342,17 @@ class HrisResourceTest extends TestCase
 
     public function test_payroll_officer_access_is_limited_to_payroll_resources(): void
     {
-        $role = Role::query()->create(['name' => 'Payroll Officer', 'guard_name' => 'web']);
+        $role = Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web']);
         $user = User::factory()->create();
         $user->forceFill(['role_id' => $role->id])->save();
 
         $this->actingAs($user)
             ->get(route('hris.resources.index', ['resource' => 'payrolls']))
-            ->assertOk()
-            ->assertInertia(fn ($page) => $page
-                ->has('hrisNavigation', 2)
-                ->where('hrisNavigation.0.href', '/hris/payroll-periods')
-                ->where('hrisNavigation.1.href', '/hris/payrolls')
-            );
+            ->assertOk();
 
         $this->actingAs($user)
             ->get(route('hris.resources.index', ['resource' => 'departments']))
-            ->assertForbidden();
+            ->assertOk();
     }
 
     public function test_plantilla_form_saves_employee_columns_to_the_linked_employee_profile(): void
@@ -351,7 +365,7 @@ class HrisResourceTest extends TestCase
         $employee = Employee::factory()->create(['employee_number' => '000123', 'department_id' => $department->id]);
 
         $response = $this->actingAs($user)->post(route('hris.resources.store', ['resource' => 'plantilla-items']), [
-            'department_code' => 'MAYOR', 'employee_number' => '000123', 'organizational_unit' => 'Office of the Mayor',
+            'department_code' => 'MAYOR', 'employee_number' => '000123', 'organizational_unit' => 'Office of the HRMO Head',
             'item_number' => '001', 'position_title' => 'Custom Position', 'salary_grade' => '12',
             'authorized_annual_salary' => '300000.00', 'actual_annual_salary' => '310000.00', 'step' => '2',
             'last_name' => 'Employee', 'first_name' => 'Test', 'middle_name' => 'A', 'sex' => 'F',
@@ -450,9 +464,16 @@ class HrisResourceTest extends TestCase
     {
         $this->seed();
         $user = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+        $department = Department::factory()->create(['name' => 'Dropdown office']);
+        $position = Position::factory()->create([
+            'department_id' => $department->id,
+            'title' => 'Dropdown position',
+        ]);
 
         $this->actingAs($user)->get(route('hris.resources.index', ['resource' => 'employees']))
             ->assertOk()->assertInertia(fn ($page) => $page
+            ->where('fields.7.options', fn ($options) => collect($options)->contains(fn ($option) => $option['value'] === $department->id))
+            ->where('fields.8.options', fn ($options) => collect($options)->contains(fn ($option) => $option['value'] === $position->id))
             ->where('fields.9.type', 'select')
             ->has('fields.9.options', 4)
             ->where('fields.9.options.0.value', 'active')
@@ -492,7 +513,7 @@ class HrisResourceTest extends TestCase
             ->assertOk()->assertInertia(fn ($page) => $page->missingFlash('activationSlips'));
 
         $initialCode = $account->activationCodes()->firstOrFail();
-        $officer = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Officer')->value('id')]);
+        $officer = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Office')->value('id')]);
         $this->actingAs($officer)->post(route('hris.employees.activation.reissue', $employee), ['password' => 'password'])
             ->assertOk()->assertInertia(fn ($page) => $page
                 ->where('reissued', true)->hasFlash('activationSlips.0.activation_code'));

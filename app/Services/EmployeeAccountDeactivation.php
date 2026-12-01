@@ -23,7 +23,7 @@ class EmployeeAccountDeactivation
             abort_unless($head->is_active && $head->role?->name === 'HRMO Head', 403);
             $this->confirmPassword($head, $password);
             $administrator = User::query()->lockForUpdate()->findOrFail($administrator->id);
-            abort_unless($administrator->is_active && $administrator->role?->name === 'MIS Administrator', 403);
+            abort_unless($administrator->is_active && in_array($administrator->role?->name, ['HR Office', 'HRMO Head'], true), 403);
 
             DB::table('employee_deactivation_permissions')->updateOrInsert(
                 ['user_id' => $administrator->id],
@@ -50,9 +50,7 @@ class EmployeeAccountDeactivation
         DB::transaction(function () use ($actor, $employee, $password, $reason): void {
             $actor = User::query()->lockForUpdate()->findOrFail($actor->id);
             $role = $actor->role?->name;
-            $fallback = $role === 'MIS Administrator' && DB::table('employee_deactivation_permissions')
-                ->where('user_id', $actor->id)->lockForUpdate()->first() !== null;
-            abort_unless($actor->is_active && ($role === 'HRMO Head' || $fallback), 403);
+            abort_unless($actor->is_active && in_array($role, ['HR Office', 'HRMO Head'], true), 403);
             $this->confirmPassword($actor, $password);
             $reason = Validator::make(['reason' => trim($reason)], ['reason' => ['required', 'string', 'max:1000']])
                 ->validate()['reason'];
@@ -69,7 +67,6 @@ class EmployeeAccountDeactivation
                 'employee_id' => $employee->employee_id,
                 'reason' => $reason,
                 'sessions_revoked' => $revoked,
-                'fallback' => $fallback,
             ]);
         }, attempts: 3);
     }

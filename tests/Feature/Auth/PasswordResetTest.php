@@ -84,7 +84,7 @@ class PasswordResetTest extends TestCase
     public function test_employee_password_cannot_be_reset_with_an_email_token(): void
     {
         Notification::fake();
-        $user = User::factory()->for(Role::factory()->state(['name' => 'Employee']))->create();
+        $user = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
         $oldPassword = $user->password;
 
         $this->post(route('password.email'), ['email' => $user->email]);

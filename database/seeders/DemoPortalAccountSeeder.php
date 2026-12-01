@@ -11,16 +11,8 @@ class DemoPortalAccountSeeder extends Seeder
 {
     private const ACCOUNTS = [
         'demo-employee@example.com' => 'Employee',
-        'department-head@example.com' => 'Department Head',
-        'hr-officer@example.com' => 'HR Officer',
+        'hr-office@example.com' => 'HR Office',
         'hrmo-head@example.com' => 'HRMO Head',
-        'payroll@example.com' => 'Payroll Officer',
-        'accountant@example.com' => 'Accountant',
-        'treasurer@example.com' => 'Treasurer',
-        'mayor@example.com' => 'Mayor',
-        'mis@example.com' => 'MIS Administrator',
-        'dpo@example.com' => 'DPO',
-        'auditor@example.com' => 'Auditor',
     ];
 
     public function run(): void
