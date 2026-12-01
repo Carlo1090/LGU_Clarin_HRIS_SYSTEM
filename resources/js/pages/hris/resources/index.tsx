@@ -1,3 +1,4 @@
+import ScheduledHrReminders, { type ScheduledHrReminder } from '@/components/scheduled-hr-reminders';
 import {
     CredentialsAcknowledgment,
     useFeedback,
@@ -31,6 +32,7 @@ import { Button } from '@/components/ui/button';
 import WorkScheduleDialog from '@/components/work-schedule-dialog';
 
 type Props = {
+    scheduledReminders?: ScheduledHrReminder[];
     resource: string;
     title: string;
     fields: Field[];
@@ -139,6 +141,7 @@ export default function HrisResourceIndex(
 }
 
 function ResourceRecords({
+    scheduledReminders = [],
     resource,
     title,
     fields: serverFields,
@@ -466,6 +469,8 @@ function ResourceRecords({
                     </WorkspaceHeader>
                 )}
 
+                {resource === 'announcements' && <ScheduledHrReminders reminders={scheduledReminders} />}
+
                 {directory && (
                     <DirectoryOverview
                         resource={resource}
@@ -525,7 +530,7 @@ function ResourceRecords({
                             </div>
                         )}
                         <form
-                            onInput={(event) => {
+                            onChange={(event) => {
                                 const input = event.target;
                                 if (
                                     !(

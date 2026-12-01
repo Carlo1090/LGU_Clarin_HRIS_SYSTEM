@@ -127,6 +127,7 @@ class DashboardController extends Controller
             ->where(fn ($query) => $query->whereNull('ends_at')->orWhere('ends_at', '>', $now))
             ->select('id', 'title', 'content', 'ends_at')
             ->addSelect(['author_name' => \App\Models\User::select('name')->whereColumn('users.id', 'announcements.posted_by')->limit(1)])
+            ->addSelect(['author_avatar' => \App\Models\User::select('avatar')->whereColumn('users.id', 'announcements.posted_by')->limit(1)])
             ->selectRaw('CASE
                 WHEN starts_at > COALESCE(published_at, created_at) THEN starts_at
                 ELSE COALESCE(published_at, created_at, starts_at)
@@ -134,7 +135,6 @@ class DashboardController extends Controller
             ->withCasts(['visible_at' => 'immutable_datetime'])
             ->orderByDesc('visible_at')
             ->orderByDesc('id')
-            ->limit(5)
             ->get();
 
         $canManage = Gate::allows('manage-hris-resource', 'announcements');

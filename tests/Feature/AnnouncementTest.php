@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Announcement;
+use App\Models\PayrollPeriod;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,7 +49,7 @@ class AnnouncementTest extends TestCase
     {
         $this->withoutVite();
         $this->travelTo(Date::parse('2026-11-24 04:00:00 UTC'));
-        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create(['avatar' => '/profile-photos/hr.jpg']);
         $employee = User::factory()->for(Role::factory()->state(['name' => 'Employee']))->create();
         $store = route('hris.resources.store', ['resource' => 'announcements']);
         $data = [
@@ -72,7 +73,9 @@ class AnnouncementTest extends TestCase
         $this->assertTrue($notice->starts_at->equalTo(Date::parse('2026-11-24 05:00:00 UTC')));
 
         $this->get(route('hris.resources.index', ['resource' => 'announcements']))
-            ->assertInertia(fn ($page) => $page->where('records.data.0.starts_at', '2026-11-24T13:00'));
+            ->assertInertia(fn ($page) => $page->where('records.data.0.starts_at', '2026-11-24T13:00')
+                ->where('scheduledReminders.0.title', 'Office assembly')
+                ->where('scheduledReminders.0.deadline', '2026-11-24T07:00:00.000000Z'));
 
         $this->get(route('dashboard'))->assertInertia(fn ($page) => $page
             ->has('announcements', 0)->where('scheduledAnnouncements.0.id', $notice->id));
@@ -83,6 +86,68 @@ class AnnouncementTest extends TestCase
         $this->travel(1)->hour();
         $this->get(route('dashboard'))->assertInertia(fn ($page) => $page
             ->where('announcements.0.title', 'Office assembly')
+            ->where('announcements.0.author_avatar', '/profile-photos/hr.jpg')
             ->where('announcements.0.visible_at', '2026-11-24T05:00:00.000000Z'));
+    }
+
+    public function test_dashboard_includes_all_active_announcements_beyond_the_five_slides(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(Date::parse('2026-11-24 04:00:00 UTC'));
+        $employee = User::factory()->for(Role::factory()->state(['name' => 'Employee']))->create();
+        $notices = collect(range(1, 7))->map(fn ($number) => Announcement::create([
+            'title' => 'Notice '.$number, 'content' => 'Public message', 'is_published' => true,
+        ]));
+
+        $this->actingAs($employee)->get(route('dashboard'))
+            ->assertInertia(fn ($page) => $page->has('announcements', 7)
+                ->where('announcements.0.id', $notices->last()->id)
+                ->where('announcements.6.id', $notices->first()->id));
+    }
+
+    public function test_reminders_filter_deadlines_and_respect_payroll_permissions_in_manila_time(): void
+    {
+        $this->withoutVite();
+        // December 1 in Manila, while UTC is still November 30.
+        $this->travelTo(Date::parse('2026-11-30 16:30:00 UTC'));
+        $admin = User::factory()->for(Role::factory()->state(['name' => 'Administrator']))->create();
+        $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+        $employee = User::factory()->for(Role::factory()->state(['name' => 'Employee']))->create();
+
+        $notice = Announcement::create([
+            'title' => 'Assembly deadline', 'content' => 'Public message', 'is_published' => true,
+            'ends_at' => now()->addHour(),
+        ]);
+        $scheduled = Announcement::create([
+            'title' => 'Next assembly', 'content' => 'Public message', 'is_published' => true,
+            'starts_at' => now()->addHours(2), 'ends_at' => now()->addHours(3),
+        ]);
+        foreach ([
+            ['is_published' => false, 'ends_at' => now()->addDay()],
+            ['ends_at' => now()],
+            ['ends_at' => null],
+            ['audience' => 'HR Officer', 'ends_at' => now()->addDay()],
+        ] as $attributes) {
+            Announcement::create($attributes + [
+                'title' => 'Excluded deadline', 'content' => 'Hidden message', 'is_published' => true,
+            ]);
+        }
+
+        $period = PayrollPeriod::factory()->create(['end_date' => '2026-12-01']);
+        PayrollPeriod::factory()->create(['end_date' => '2026-11-30']);
+        PayrollPeriod::factory()->create(['end_date' => '2026-12-02', 'released_at' => now()]);
+        $url = route('hris.resources.index', ['resource' => 'announcements']);
+
+        $this->actingAs($admin)->get($url.'?q=no-match')
+            ->assertInertia(fn ($page) => $page->has('records.data', 0)->has('scheduledReminders', 3)
+                ->where('scheduledReminders.0.id', 'announcement-'.$notice->id)
+                ->where('scheduledReminders.1.id', 'announcement-'.$scheduled->id)
+                ->where('scheduledReminders.2.id', 'payroll-'.$period->id)
+                ->where('scheduledReminders.2.deadline', '2026-12-01T15:59:59.999999Z'));
+        $this->actingAs($hr)->get($url)
+            ->assertInertia(fn ($page) => $page->has('scheduledReminders', 2)
+                ->where('scheduledReminders.0.id', 'announcement-'.$notice->id)
+                ->where('scheduledReminders.1.id', 'announcement-'.$scheduled->id));
+        $this->actingAs($employee)->get($url)->assertForbidden();
     }
 }

@@ -526,6 +526,32 @@ class HrisResourceController extends Controller
                 ->map(fn ($status) => ['status' => $status->employment_status, 'total' => $status->total])->values()
             : [];
 
+        $reminders = collect();
+        if ($resource === 'announcements') {
+            $reminders = (clone $query)->where('is_published', true)->where('audience', 'all')
+                ->where('ends_at', '>', now())->get(['id', 'title', 'ends_at'])
+                ->map(fn (Announcement $notice) => [
+                    'id' => 'announcement-'.$notice->id,
+                    'title' => $notice->title,
+                    'category' => 'Announcement deadline',
+                    'deadline' => $notice->ends_at->toISOString(),
+                ]);
+
+            if (Gate::allows('view-hris-resource', 'payroll-periods')) {
+                $periods = PayrollPeriod::query()->whereNull('released_at')
+                    ->where('end_date', '>=', now(Announcement::TIMEZONE)->toDateString())
+                    ->get(['id', 'code', 'end_date']);
+                foreach ($periods as $period) {
+                    $reminders->push([
+                        'id' => 'payroll-'.$period->id,
+                        'title' => $period->code,
+                        'category' => 'Payroll period end',
+                        'deadline' => Date::parse($period->end_date, Announcement::TIMEZONE)->endOfDay()->toISOString(),
+                    ]);
+                }
+            }
+        }
+
         if ($term !== '') {
             $terms = $column === '' ? (preg_split('/\s+/u', $term) ?: [$term]) : [$term];
             foreach ($terms as $word) {
@@ -585,6 +611,7 @@ class HrisResourceController extends Controller
             'resource' => $resource,
             'title' => $config['title'],
             'canManage' => $canManage,
+            ...($resource === 'announcements' ? ['scheduledReminders' => $reminders->sortBy('deadline')->values()] : []),
             'leaveReviewStage' => $resource === 'leave-applications' ? LeaveReviewController::stage($request->user()) : null,
             'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',
             'canImport' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
