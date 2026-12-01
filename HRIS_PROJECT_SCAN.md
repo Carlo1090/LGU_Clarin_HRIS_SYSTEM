@@ -141,7 +141,7 @@ A change is **MAJOR** if it affects any of the following, even when the code dif
 
 - **Employee registration/201 files:** prepare → verify supporting documents → approve authorized activation; maintain change reasons and appointment history. Protect PDS, SALN, disciplinary, dependent, identification and medical/other sensitive fields with separate access checks where relevant.
 - **Organization/plantilla:** only approved positions/salary grades may feed payroll. Reassignment must use effective dates and prevent conflicting assignment/occupancy. Approval authority and local forms require validation with HRMO.
-- **Attendance/DTR:** Preserve device import provenance, import batches, source rows, timestamps, and timezone. Deduplicate imports and keep raw punches immutable. Employees or HR Officers file slot corrections. The HRMO Head decides, and approvals apply an override in the derived daily calculation.
+- **Attendance/DTR:** Preserve device import provenance, import batches, source rows, timestamps, and timezone. Deduplicate imports and keep raw punches immutable. Employees or HR Office staff file slot corrections. The HRMO Head decides, and approvals apply an override in the derived daily calculation.
 - **Leave:** draft → submitted → department review → HRMO credit/rule validation → authorized decision → ledger posting. Prevent double deductions, overlapping approved requests, unauthorized negative credit balances and duplicated approvals; define exceptions per approved CSC/municipal rules.
 - **Payroll:** prepare → validate approved HR/attendance/leave inputs → calculate with rule version/effective date → independent review/reconciliation → required approval → finalize/lock → authorized disbursement output. **Preparers cannot independently approve/release their own payroll.** Closed payroll changes become authorized adjustments or a versioned rerun, never in-place edits.
 - **Recruitment/performance:** limit applicant/evaluation access to the approved review panel and role; record scoring criteria, reviewer, status changes and decisions; document appointment transition to employee/201 file.
@@ -1343,7 +1343,7 @@ The system updates the leave record and status.
 
 #### C. Correcting attendance
 
-The employee can request a slot correction for incomplete punches, no punches on a scheduled workday, or no schedule. Schedule setup is handled separately. Each request includes a proposed date and time and a required reason. An evidence reference is required when the slot has no raw punch on record. An HR Officer can file for the employee with a required reason.
+The employee can request a slot correction for incomplete punches, no punches on a scheduled workday, or no schedule. Schedule setup is handled separately. Each request includes a proposed date and time and a required reason. An evidence reference is required when the slot has no raw punch on record. HR Office staff can file for the employee with a required reason.
 
 The HRMO Head sees the raw punches beside the proposal and chooses Approve, Return with comment, or Reject. The system blocks self-approval and logs filing, decisions, and withdrawals. Each slot can have one pending request per day. The filer can withdraw it while pending. Employees see outcomes in the app.
 
