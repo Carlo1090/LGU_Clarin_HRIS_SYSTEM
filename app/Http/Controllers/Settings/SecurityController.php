@@ -66,9 +66,10 @@ class SecurityController extends Controller
             'password' => $request->password,
             'must_change_password' => false,
         ])->save();
+        $request->session()->put('auth.password_confirmed_at', now()->timestamp);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Password updated.')]);
 
-        return back();
+        return redirect()->intended(route('security.edit'));
     }
 }

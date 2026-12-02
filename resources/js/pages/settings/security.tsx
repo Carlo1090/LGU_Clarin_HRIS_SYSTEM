@@ -98,6 +98,7 @@ export default function Security(props: Props) {
                                     autoComplete="new-password"
                                     placeholder="New password"
                                     passwordrules={props.passwordRules}
+                                    revealOnHold
                                 />
 
                                 <InputError message={errors.password} />
@@ -115,6 +116,7 @@ export default function Security(props: Props) {
                                     autoComplete="new-password"
                                     placeholder="Confirm password"
                                     passwordrules={props.passwordRules}
+                                    revealOnHold
                                 />
 
                                 <InputError
