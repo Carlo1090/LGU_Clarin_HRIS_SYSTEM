@@ -1,3 +1,6 @@
+import ScheduledHrReminders, {
+    type ScheduledHrReminder,
+} from '@/components/scheduled-hr-reminders';
 import { useFeedback } from '@/components/feedback-provider';
 import { DirectoryResults } from '@/components/directory-results';
 import { DirectorySearch } from '@/components/table-search';
@@ -14,7 +17,7 @@ import {
 import WorkspaceHeader from '@/components/workspace-header';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { Check, FileUp, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { FormEvent, useEffect, useId, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
 import EmployeeCodeReissue from '@/components/employee-code-reissue';
 import EmployeeAccountStatusAction from '@/components/employee-account-status-action';
@@ -36,9 +39,11 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import WorkScheduleDialog from '@/components/work-schedule-dialog';
+import ComboboxInput from '@/components/ui/combobox-input';
 import PasswordInput from '@/components/password-input';
 
 type Props = {
+    scheduledReminders?: ScheduledHrReminder[];
     resource: string;
     title: string;
     fields: Field[];
@@ -92,7 +97,7 @@ const statusSuggestions: Partial<Record<string, string[]>> = {
 };
 
 const emptyValue = (field: Field): string | number | boolean | null =>
-    field.type === 'checkbox' ? false : '';
+    field.type === 'checkbox' ? field.name === 'is_published' : '';
 
 /* ---------- Employee form field overrides ---------- */
 
@@ -128,22 +133,40 @@ const applyEmployeeFieldOverrides = (field: Field): Field => {
         return {
             ...field,
             label: 'Suffix (optional)',
-            type: 'select',
+            type: 'text',
             required: false,
             options: SUFFIX_OPTIONS,
         };
     }
 
-    if (isSexField(field.name)) {
+    if (field.name === 'gender' || field.name === 'sex') {
         return {
             ...field,
             label: 'Sex',
-            type: 'select',
+            type: 'text',
             options: SEX_OPTIONS,
         };
     }
 
     return field;
+};
+
+const textSuggestions = (
+    field: Field,
+    rows: HrisRow[],
+    availableStatuses?: string[],
+): string[] => {
+    const existingValues = rows
+        .map((row) => row[field.name])
+        .filter(
+            (value): value is string =>
+                typeof value === 'string' && value.trim() !== '',
+        );
+    const optionLabels = field.options?.map(({ label }) => label) ?? [];
+    const statusOptions =
+        field.name === 'status' ? (availableStatuses ?? []) : [];
+
+    return [...new Set([...optionLabels, ...statusOptions, ...existingValues])];
 };
 
 export default function HrisResourceIndex(
@@ -153,10 +176,11 @@ export default function HrisResourceIndex(
         return <AttendanceDirectory {...props} />;
     }
 
-    return <ResourceRecords {...props} />;
+    return <ResourceRecords key={props.resource} {...props} />;
 }
 
 function ResourceRecords({
+    scheduledReminders = [],
     resource,
     title,
     fields: serverFields,
@@ -174,8 +198,8 @@ function ResourceRecords({
     statusSummary = [],
     records,
 }: Props) {
-    const statusListId = useId();
     const availableStatuses = statusSuggestions[resource];
+    const feedback = useFeedback();
     const fields = useMemo(
         () =>
             resource === 'employees'
@@ -183,7 +207,6 @@ function ResourceRecords({
                 : serverFields,
         [resource, serverFields],
     );
-    const feedback = useFeedback();
     const [reviewing, setReviewing] = useState(false);
     const [reviewError, setReviewError] = useState('');
     const isAttendance = resource === 'attendance';
@@ -276,7 +299,7 @@ function ResourceRecords({
             form.put(`${url}/${editingId}`, {
                 onSuccess: () => {
                     setEditingId(null);
-                    form.reset();
+                    form.setData({ ...initialData });
                     setAccountEmail('');
                 },
             });
@@ -284,7 +307,7 @@ function ResourceRecords({
             form.post(url, {
                 onFinish: () => setConfirmationPassword(''),
                 onSuccess: () => {
-                    form.reset();
+                    form.setData({ ...initialData });
                     setAccountEmail('');
                 },
             });
@@ -322,7 +345,7 @@ function ResourceRecords({
     const cancelEdit = () => {
         setEditingId(null);
         setAccountEmail('');
-        form.reset();
+        form.setData({ ...initialData });
         form.clearErrors();
     };
 
@@ -532,6 +555,10 @@ function ResourceRecords({
                     </WorkspaceHeader>
                 )}
 
+                {resource === 'announcements' && (
+                    <ScheduledHrReminders reminders={scheduledReminders} />
+                )}
+
                 {directory && (
                     <DirectoryOverview
                         resource={resource}
@@ -596,7 +623,7 @@ function ResourceRecords({
                             </div>
                         )}
                         <form
-                            onInput={(event) => {
+                            onChange={(event) => {
                                 const input = event.target;
                                 if (
                                     !(
@@ -616,13 +643,6 @@ function ResourceRecords({
                             onSubmit={submit}
                             className="grid gap-4 @min-[34rem]/workspace:grid-cols-2 @min-[56rem]/workspace:grid-cols-3"
                         >
-                            {availableStatuses && (
-                                <datalist id={statusListId}>
-                                    {availableStatuses.map((status) => (
-                                        <option key={status} value={status} />
-                                    ))}
-                                </datalist>
-                            )}
                             {fields.map((field) => (
                                 <label
                                     key={field.name}
@@ -709,14 +729,13 @@ function ResourceRecords({
                                             className="ml-2 size-4 align-middle accent-primary"
                                         />
                                     ) : (
-                                        <input
+                                        <ComboboxInput
                                             type={field.type}
-                                            list={
-                                                field.name === 'status' &&
-                                                availableStatuses
-                                                    ? statusListId
-                                                    : undefined
-                                            }
+                                            options={textSuggestions(
+                                                field,
+                                                records.data,
+                                                availableStatuses,
+                                            )}
                                             placeholder={
                                                 field.name === 'status' &&
                                                 availableStatuses

@@ -427,3 +427,26 @@ test('an export with nine thousand punches is written in chunks', function () {
     $this->assertDatabaseHas('attendance_imports', ['inserted_count' => 9000, 'duplicate_count' => 0]);
     $this->assertDatabaseCount('attendance_punches', 9000);
 });
+
+test('the old delete endpoint cannot remove attendance imports or source punches', function () {
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $batch = AttendanceImport::query()->create([
+        'file_name' => 'remove.dat',
+        'uploaded_by' => $hr->id,
+        'status' => 'completed',
+    ]);
+    AttendancePunch::query()->create([
+        'attendance_import_id' => $batch->id,
+        'import_batch_id' => $batch->id,
+        'biometric_id' => 15,
+        'machine_user_id' => 15,
+        'punched_at' => '2026-10-19 08:00:00',
+        'created_at' => now(),
+    ]);
+
+    $this->actingAs($hr)->delete('/hris/attendance/logs/'.$batch->id)
+        ->assertNotFound();
+
+    $this->assertDatabaseHas('attendance_imports', ['id' => $batch->id]);
+    $this->assertDatabaseHas('attendance_punches', ['attendance_import_id' => $batch->id]);
+});

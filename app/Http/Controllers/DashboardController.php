@@ -52,17 +52,27 @@ class DashboardController extends Controller
             default => [],
         };
 
+        $now = now();
         $announcements = Announcement::query()
             ->visible()
             ->withVisibleAt()
+            ->addSelect('ends_at')
+            ->addSelect(['author_name' => User::select('name')->whereColumn('users.id', 'announcements.posted_by')->limit(1)])
+            ->addSelect(['author_avatar' => User::select('avatar')->whereColumn('users.id', 'announcements.posted_by')->limit(1)])
             ->orderByDesc('visible_at')
             ->orderByDesc('id')
-            ->limit(5)
             ->get();
 
+        $canManage = Gate::allows('manage-hris-resource', 'announcements');
+
         return Inertia::render('dashboard', [
+            'scheduledAnnouncements' => $canManage
+                ? Announcement::query()->where('audience', 'all')->where('is_published', true)
+                    ->where('starts_at', '>', $now)->orderBy('starts_at')->orderBy('id')
+                    ->limit(5)->get(['id', 'title', 'starts_at'])
+                : [],
             'announcements' => $announcements,
-            'canManageAnnouncements' => Gate::allows('manage-hris-resource', 'announcements'),
+            'canManageAnnouncements' => $canManage,
             'role' => $role ?? 'Unassigned',
             'office' => $employee?->department?->name,
             'cards' => $cards,

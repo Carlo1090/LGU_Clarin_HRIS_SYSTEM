@@ -3,8 +3,6 @@ import DashboardAnnouncements, {
 } from '@/components/dashboard-announcements';
 import GradientASCII from '@/components/GradientASCII';
 import TechText from '@/components/TechText';
-import AOS from 'aos';
-import 'aos/dist/aos.css';
 import SpotlightCard from '@/components/SpotlightCard';
 import { Head, Link, router, usePage, usePoll } from '@inertiajs/react';
 import {
@@ -27,7 +25,7 @@ import {
     Wallet,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
     Area,
@@ -95,6 +93,7 @@ type Props = {
         kind: string;
         expiresAt: string;
     }[];
+    scheduledAnnouncements: { id: number; title: string; starts_at: string }[];
     announcements: DashboardAnnouncement[];
     canManageAnnouncements: boolean;
 };
@@ -233,7 +232,6 @@ function AnalyticsCard({
 }) {
     return (
         <Card
-            data-aos="fade-up"
             className={cn(
                 'dashboard-panel min-w-0 gap-4 rounded-lg py-4 shadow-none',
                 className,
@@ -320,6 +318,7 @@ export default function Dashboard({
     employeeLockouts = [],
     announcements,
     canManageAnnouncements,
+    scheduledAnnouncements,
 }: Props) {
     usePoll(60_000, {
         only: ['announcements', 'notifications'],
@@ -328,23 +327,6 @@ export default function Dashboard({
 
     const { auth } = usePage().props;
 
-    useEffect(() => {
-        AOS.init({
-            duration: 700,
-            easing: 'ease-out-cubic',
-            once: true,
-            offset: 50,
-            disable: window.matchMedia('(prefers-reduced-motion: reduce)')
-                .matches,
-        });
-        const frame = requestAnimationFrame(() => AOS.refreshHard());
-        const refresh = () => AOS.refresh();
-        window.addEventListener('load', refresh);
-        return () => {
-            cancelAnimationFrame(frame);
-            window.removeEventListener('load', refresh);
-        };
-    }, [role, cards.length]);
     const [query, setQuery] = useState('');
     const [status, setStatus] = useState('all');
     const [page, setPage] = useState(1);
@@ -398,7 +380,11 @@ export default function Dashboard({
         currentPage * 5,
     );
     const statuses = [
-        ...new Set(analytics.records.data.map((row) => row.status)),
+        ...new Set(
+            analytics.records.data
+                .map((row) => row.status)
+                .filter((value) => value && value !== 'all'),
+        ),
     ].sort();
     const hasBars = analytics.bars.data.some((row) =>
         analytics.bars.series.some(
@@ -511,12 +497,8 @@ export default function Dashboard({
                         </ul>
                     </section>
                 )}
-                <DashboardAnnouncements
-                    announcements={announcements}
-                    canManage={canManageAnnouncements}
-                />
 
-                {cards.length ? (
+                {cards.length > 0 && (
                     <>
                         <nav
                             aria-label="Dashboard sections"
@@ -550,7 +532,6 @@ export default function Dashboard({
 
                         <section
                             className="dashboard-metrics-banner"
-                            data-aos="fade-up"
                             aria-label="Key information"
                         >
                             <div className="dashboard-banner-heading">
@@ -581,18 +562,13 @@ export default function Dashboard({
                                         : '@min-[62rem]/workspace:grid-cols-4',
                                 )}
                             >
-                                {cards.map((card, index) => {
+                                {cards.map((card) => {
                                     const Icon =
                                         cardIcons[card.label] ??
                                         LayoutDashboard;
                                     return (
                                         <Card
                                             key={card.label}
-                                            data-aos="fade-up"
-                                            data-aos-delay={Math.min(
-                                                index * 50,
-                                                200,
-                                            )}
                                             className="dashboard-metric gap-0 rounded-lg py-0 shadow-none"
                                         >
                                             <SpotlightCard
@@ -635,7 +611,17 @@ export default function Dashboard({
                                 })}
                             </div>
                         </section>
+                    </>
+                )}
 
+                <DashboardAnnouncements
+                    scheduled={scheduledAnnouncements}
+                    announcements={announcements}
+                    canManage={canManageAnnouncements}
+                />
+
+                {cards.length ? (
+                    <>
                         <section
                             id="dashboard-overview"
                             aria-label="Dashboard charts"
@@ -771,16 +757,28 @@ export default function Dashboard({
                                 description={analytics.scope}
                             >
                                 <div className="dashboard-snapshot-intro">
-                                    <div
-                                        className="dashboard-snapshot-art"
-                                        aria-hidden="true"
-                                    >
-                                        <img
-                                            src="/images/black_hero.png"
-                                            alt=""
-                                            loading="lazy"
-                                            decoding="async"
-                                        />
+                                    <div className="dashboard-snapshot-art">
+                                        <Avatar
+                                            className="size-full rounded-[inherit]"
+                                            role="img"
+                                            aria-label={`${auth.user.name}'s profile picture`}
+                                        >
+                                            <AvatarImage
+                                                src={auth.user.avatar}
+                                                alt={auth.user.name}
+                                                loading="lazy"
+                                                decoding="async"
+                                                className="object-cover"
+                                            />
+                                            <AvatarFallback className="rounded-none bg-transparent text-4xl font-semibold text-white">
+                                                {auth.user.name
+                                                    .split(/\s+/)
+                                                    .filter(Boolean)
+                                                    .slice(0, 2)
+                                                    .map((word) => word[0])
+                                                    .join('')}
+                                            </AvatarFallback>
+                                        </Avatar>
                                     </div>
                                     <p className="text-[32px] leading-none font-semibold tracking-tight tabular-nums">
                                         {number.format(distributionTotal)}
@@ -1169,7 +1167,6 @@ export default function Dashboard({
                         </section>
                         <Card
                             id="dashboard-records"
-                            data-aos="fade-up"
                             className="dashboard-panel min-w-0 scroll-mt-20 gap-0 rounded-lg py-0 shadow-none"
                         >
                             <CardHeader className="gap-1 px-4 pt-4 pb-4">
@@ -1498,10 +1495,7 @@ export default function Dashboard({
                         </CardContent>
                     </Card>
                 )}
-                <footer
-                    className="dashboard-footer pt-4 pb-8"
-                    data-aos="fade-up"
-                >
+                <footer className="dashboard-footer pt-4 pb-8">
                     <div className="relative overflow-hidden rounded-[3rem] border border-border/80 bg-muted px-6 pt-16 pb-12 text-foreground shadow-sm sm:px-10 lg:px-14">
                         {/* Top Info & Navigation Row */}
                         <div className="grid items-start gap-12 border-b border-border pb-16 @min-[38rem]/workspace:grid-cols-2 @min-[64rem]/workspace:grid-cols-[1.5fr_1fr_1fr_1.5fr]">

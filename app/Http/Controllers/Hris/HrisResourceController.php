@@ -329,7 +329,7 @@ class HrisResourceController extends Controller
                 ['name' => 'content', 'label' => 'Message', 'type' => 'textarea', 'required' => true],
                 ['name' => 'starts_at', 'label' => 'Starts at (Manila time)', 'type' => 'datetime-local'],
                 ['name' => 'ends_at', 'label' => 'Ends at (Manila time)', 'type' => 'datetime-local'],
-                ['name' => 'is_published', 'label' => 'Published', 'type' => 'checkbox'],
+                ['name' => 'is_published', 'label' => 'Publish on dashboard (leave start empty to show immediately)', 'type' => 'checkbox'],
             ],
             'rules' => ['title' => 'required|string|max:255', 'content' => 'required|string', 'starts_at' => 'nullable|date_format:Y-m-d\TH:i', 'ends_at' => 'nullable|date_format:Y-m-d\TH:i', 'is_published' => 'boolean'],
             'unique' => [],
@@ -545,6 +545,32 @@ class HrisResourceController extends Controller
                 ->map(fn ($status) => ['status' => $status->employment_status, 'total' => $status->total])->values()
             : [];
 
+        $reminders = collect();
+        if ($resource === 'announcements') {
+            $reminders = Announcement::query()->where('is_published', true)->where('audience', 'all')
+                ->where('ends_at', '>', now())->get(['id', 'title', 'ends_at'])
+                ->map(fn (Announcement $notice) => [
+                    'id' => 'announcement-'.$notice->id,
+                    'title' => $notice->title,
+                    'category' => 'Announcement deadline',
+                    'deadline' => Date::parse($notice->ends_at)->toISOString(),
+                ]);
+
+            if (Gate::allows('view-hris-resource', 'payroll-periods')) {
+                $periods = PayrollPeriod::query()->whereNull('released_at')
+                    ->where('end_date', '>=', now(Announcement::TIMEZONE)->toDateString())
+                    ->get(['id', 'code', 'end_date']);
+                foreach ($periods as $period) {
+                    $reminders->push([
+                        'id' => 'payroll-'.$period->id,
+                        'title' => $period->code,
+                        'category' => 'Payroll period end',
+                        'deadline' => Date::parse($period->end_date, Announcement::TIMEZONE)->endOfDay()->toISOString(),
+                    ]);
+                }
+            }
+        }
+
         if ($term !== '') {
             $terms = $column === '' ? (preg_split('/\s+/u', $term) ?: [$term]) : [$term];
             foreach ($terms as $word) {
@@ -606,6 +632,7 @@ class HrisResourceController extends Controller
             'title' => $config['title'],
             'canManage' => $canManage,
             'canReviewEmployeeProfiles' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
+            ...($resource === 'announcements' ? ['scheduledReminders' => $reminders->sortBy('deadline')->values()] : []),
             'leaveReviewStage' => $resource === 'leave-applications' ? LeaveReviewController::stage($request->user()) : null,
             'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',
             'canImport' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
