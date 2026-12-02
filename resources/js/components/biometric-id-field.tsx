@@ -18,6 +18,7 @@ export default function BiometricIdField({
     const form = useForm({
         biometric_id: savedId,
         previous_effective_to: '',
+        dated_change: false,
         password: '',
     });
     const lockForm = useForm({ locked: !link.locked });
@@ -26,6 +27,8 @@ export default function BiometricIdField({
     const dirty = form.data.biometric_id !== savedId;
     const canVerify = !dirty && link.id !== null && link.status === 'pending';
     const canSave = !link.locked && dirty;
+    const replacing = link.id !== null && form.data.biometric_id !== '';
+    const correcting = replacing && !form.data.dated_change;
     const error =
         form.errors.biometric_id ??
         form.errors.previous_effective_to ??
@@ -37,14 +40,22 @@ export default function BiometricIdField({
         event.preventDefault();
         if (!busy && (canSave || canVerify)) {
             form.transform((data) => ({
-                ...data,
-                effective_from: data.biometric_id
-                    ? data.previous_effective_to
-                    : '',
+                biometric_id: data.biometric_id,
+                password: data.password,
+                correct_existing_link: correcting && canSave,
+                previous_effective_to: correcting
+                    ? ''
+                    : data.previous_effective_to,
+                effective_from:
+                    data.biometric_id && !correcting
+                        ? data.previous_effective_to
+                        : '',
                 verify_only: canVerify,
             }));
             form.put(url, {
                 preserveScroll: true,
+                onSuccess: () =>
+                    form.reset('dated_change', 'previous_effective_to'),
                 onFinish: () => form.reset('password'),
             });
         }
@@ -134,7 +145,22 @@ export default function BiometricIdField({
                             />
                         </label>
                     )}
-                    {link.id !== null && (
+                    {replacing && (
+                        <label className="flex items-center gap-2">
+                            <input
+                                type="checkbox"
+                                checked={form.data.dated_change}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'dated_change',
+                                        event.target.checked,
+                                    )
+                                }
+                            />
+                            Keep the old ID's attendance before a cutoff
+                        </label>
+                    )}
+                    {link.id !== null && !correcting && (
                         <label className="block">
                             Change takes effect
                             <Input

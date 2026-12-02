@@ -281,6 +281,24 @@ test('HR can exclude and restore an import without deleting source punches or ma
     expect($employee->refresh()->biometric_status)->toBe('verified');
 });
 
+test('correcting a wrong Bio ID uses already imported punches under the corrected number', function () {
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+    $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
+    $url = "/hris/employees/{$employee->id}/biometric-id";
+    $this->actingAs($head)->put($url, ['biometric_id' => 15])->assertSessionHasNoErrors();
+    $this->post('/hris/attendance/logs', [
+        'file' => UploadedFile::fake()->createWithContent('correction.dat', "15\t2026-10-19 08:00:00\t1\t0\t1\t0\n16\t2026-10-19 08:05:00\t1\t0\t1\t0\n"),
+    ])->assertSessionHasNoErrors();
+
+    $this->put($url, ['biometric_id' => 16, 'correct_existing_link' => true])->assertSessionHasErrors('password');
+    $this->put($url, ['biometric_id' => 16, 'correct_existing_link' => true, 'password' => 'password'])->assertSessionHasNoErrors();
+    expect($employee->refresh()->biometric_id)->toBe(16)
+        ->and(AttendancePunch::query()->ownedBy($employee->id)->pluck('biometric_id')->all())->toBe([16])
+        ->and(AttendancePunch::query()->orderBy('biometric_id')->pluck('biometric_id')->all())->toBe([15, 16]);
+    $this->getJson("/hris/attendance/dtr/{$employee->id}?month=2026-10")->assertOk()
+        ->assertJsonPath('punchTimes.19', ['08:05:00']);
+});
+
 test('saving or correcting an employee biometric ID links historical and future punches without rewriting them', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);

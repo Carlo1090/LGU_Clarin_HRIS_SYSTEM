@@ -1,17 +1,17 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-02)
 
 ## Corpus Check
-- 394 files · ~487,015 words
+- 394 files · ~487,185 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 47 file(s) not represented in the graph (top: (none) 30, .css 10, .conf 2)
 
 ## Summary
-- 2889 nodes · 6917 edges · 171 communities (109 shown, 62 thin omitted)
+- 2890 nodes · 6918 edges · 170 communities (109 shown, 61 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 94 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `664112d8`
+- Built from commit: `d3d5bd84`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -80,7 +80,6 @@
 - 3. User roles and their functions
 - EmployeeIdentifier
 - DashboardInsights
-- Laravel\Fortify\Features
 - logging.php
 - 7. Common workflows in the system
 - Illuminate\Http\RedirectResponse
@@ -198,7 +197,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (171 total, 62 thin omitted)
+## Communities (170 total, 61 thin omitted)
 
 ### Community 0 - "Button"
 Cohesion: 0.08
@@ -257,12 +256,12 @@ Cohesion: 0.15
 Nodes (12): {closure#1}(), {closure#2}(), {closure#15}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#2}(), {closure#3}() (+4 more)
 
 ### Community 16 - "Role"
-Cohesion: 0.11
+Cohesion: 0.15
 Nodes (3): Role, RoleFactory, {closure#2}()
 
 ### Community 17 - "TestCase"
-Cohesion: 0.07
-Nodes (11): AttendanceScheduleSchemaTest, {closure#1}(), PasswordConfirmationTest, RegistrationTest, {closure#1}(), TwoFactorChallengeTest, DashboardTest, ExampleTest (+3 more)
+Cohesion: 0.06
+Nodes (12): AttendanceScheduleSchemaTest, AuthenticationTest, {closure#1}(), PasswordConfirmationTest, RegistrationTest, {closure#1}(), TwoFactorChallengeTest, DashboardTest (+4 more)
 
 ### Community 18 - "AuditLog"
 Cohesion: 0.10
@@ -321,7 +320,7 @@ Cohesion: 0.12
 Nodes (10): {closure#1}(), {closure#2}(), {closure#4}(), DashboardController, {closure#9}(), {closure#1}(), LeaveReviewController, AuditLog (+2 more)
 
 ### Community 32 - "BiometricAttendanceTest.php"
-Cohesion: 0.07
+Cohesion: 0.06
 Nodes (14): {closure#11}(), {closure#13}(), {closure#14}(), {closure#15}(), {closure#17}(), {closure#20}(), {closure#21}(), {closure#22}() (+6 more)
 
 ### Community 34 - "Illuminate\Http\RedirectResponse"
@@ -638,22 +637,22 @@ Nodes (11): ImportAttendanceLogs(), importSelectedFile(), Page, Paging(), Attend
 
 ## Knowledge Gaps
 - **20 isolated node(s):** `@types/react`, `@types/react-dom`, `concurrently`, `motion`, `react-dom` (+15 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1084 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **62 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1085 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **61 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Employee` connect `Employee` to `AttendanceRecomputer`, `HrisResourceController`, `AccountInvitationTest.php`, `Illuminate\Database\Eloquent\Factories\Factory`, `Button`, `AttendanceLogImportController.php`, `Role`, `TestCase`, `AuditLog`, `Department`, `Illuminate\Database\Eloquent\Model`, `EmployeeImportTemplate`, `Symfony\Component\HttpFoundation\Response`, `MonthlyAttendanceReportController.php`, `AuditLog`, `BiometricAttendanceTest.php`, `DailyPunchController.php`, `DashboardInsights.php`, `HrisResourceTest.php`, `ScheduleController.php`, `AttendanceDailyPunchTest.php`, `DashboardInsights`, `Illuminate\Http\RedirectResponse`, `EmployeeActivationTest.php`, `User`, `EmployeeProfileReviewTest.php`, `AttendanceCorrectionController.php`, `BiometricLinkController.php`, `AttendanceRecomputer.php`, `AttendancePunch`, `EmployeeAccountDeactivationTest.php`, `LeaveApplicationController.php`, `Department`, `AttendanceRecomputer`?**
-  _High betweenness centrality (0.101) - this node is a cross-community bridge._
+  _High betweenness centrality (0.100) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `Employee` (e.g. with `D-011: Supported application roles` and `A3. Architecture and Laravel code quality`) actually correct?**
   _`Employee` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `@types/react`, `@types/react-dom`, `concurrently` to the rest of the system?**
   _20 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Button` be split into smaller, more focused modules?**
   _Cohesion score 0.07667900581702802 - nodes in this community are weakly interconnected._
-- **Why does `User` connect `User` to `AttendanceRecomputer`, `AccountInvitationTest.php`, `Illuminate\Database\Eloquent\Factories\Factory`, `Button`, `AttendanceLogImportController.php`, `Role`, `TestCase`, `AuditLog`, `2026_11_25_000003_widen_employee_identifiers_for_encryption.php`, `Department`, `Symfony\Component\HttpFoundation\Response`, `ResetUserPassword.php`, `AuditLog`, `BiometricAttendanceTest.php`, `DashboardInsights.php`, `HrisResourceTest.php`, `HandleInertiaRequests.php`, `AttendanceImport`, `AttendanceDailyPunchTest.php`, `BootstrapHrmoHead.php`, `EmployeeIdentifier`, `DashboardInsights`, `Laravel\Fortify\Features`, `EmployeeActivationTest.php`, `EmployeeProfileReviewTest.php`, `AttendanceCorrectionController.php`, `BiometricLinkController.php`, `Illuminate\Http\Request`, `EmployeeAccountDeactivationTest.php`, `SecurityTest.php`, `EmailVerificationTest`, `.store`, `AppServiceProvider.php`, `LeaveApplicationController.php`, `Department`, `SecurityTest.php`?**
-  _High betweenness centrality (0.065) - this node is a cross-community bridge._
+- **Why does `User` connect `User` to `AttendanceRecomputer`, `AccountInvitationTest.php`, `Illuminate\Database\Eloquent\Factories\Factory`, `Button`, `AttendanceLogImportController.php`, `2026_11_25_000003_widen_employee_identifiers_for_encryption.php`, `TestCase`, `AuditLog`, `Role`, `Department`, `Symfony\Component\HttpFoundation\Response`, `ResetUserPassword.php`, `AuditLog`, `BiometricAttendanceTest.php`, `DashboardInsights.php`, `HrisResourceTest.php`, `HandleInertiaRequests.php`, `AttendanceImport`, `AttendanceDailyPunchTest.php`, `BootstrapHrmoHead.php`, `EmployeeIdentifier`, `DashboardInsights`, `EmployeeActivationTest.php`, `EmployeeProfileReviewTest.php`, `AttendanceCorrectionController.php`, `BiometricLinkController.php`, `Illuminate\Http\Request`, `EmployeeAccountDeactivationTest.php`, `SecurityTest.php`, `EmailVerificationTest`, `.store`, `AppServiceProvider.php`, `LeaveApplicationController.php`, `Department`, `SecurityTest.php`?**
+  _High betweenness centrality (0.067) - this node is a cross-community bridge._
 - **Should `security.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.11088709677419355 - nodes in this community are weakly interconnected._
 - **Why does `Part A — Mandatory production engineering rules` connect `Employee` to `Clarin Municipal HRIS — Production Implementation & Governance Guide`, `A14. Change Register — MUST be maintained in THIS file`, `Employee`, `User`?**
