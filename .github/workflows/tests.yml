@@ -43,6 +43,7 @@ jobs:
           npm run build
 
       - name: Frontend formatting and lint
+        shell: bash
         run: |
           if ! npm run check 2>&1 | tee "$RUNNER_TEMP/frontend-check.log"; then
             grep -E '^([.[:alnum:]_-]+/)*[.[:alnum:]_-]+ \([0-9]+ms\)$' "$RUNNER_TEMP/frontend-check.log" | while IFS= read -r file; do
