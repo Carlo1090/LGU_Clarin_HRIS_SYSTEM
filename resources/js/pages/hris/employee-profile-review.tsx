@@ -49,30 +49,7 @@ type Settings = {
     }[];
 };
 
-type ReviewDecision = {
-    revision_id: number;
-    decision: string;
-    reason: string;
-    version: string;
-};
-
-function ReviewField({
-    record,
-    decision,
-    reason,
-    decisionError,
-    reasonError,
-    onDecisionChange,
-    onReasonChange,
-}: {
-    record: ReviewRecord;
-    decision: string;
-    reason: string;
-    decisionError?: string;
-    reasonError?: string;
-    onDecisionChange: (decision: string) => void;
-    onReasonChange: (reason: string) => void;
-}) {
+function ReviewField({ record }: { record: ReviewRecord }) {
     const sensitive =
         record.field === 'tin' || record.field === 'gsis_bp_number'
             ? record.field
@@ -116,39 +93,6 @@ function ReviewField({
                         />
                     )}
                 </div>
-            )}
-            <label className="block space-y-1 text-sm">
-                <span>Decision</span>
-                <select
-                    className="block w-full rounded-md border bg-background px-2 py-1"
-                    value={decision}
-                    onChange={(event) => onDecisionChange(event.target.value)}
-                    required
-                >
-                    <option value="">Choose a decision</option>
-                    <option value="use_submitted">Use submitted</option>
-                    <option
-                        value="keep_existing"
-                        disabled={record.current === null}
-                    >
-                        Keep existing
-                    </option>
-                    <option value="return">Return for correction</option>
-                </select>
-            </label>
-            <InputError message={decisionError} />
-            {decision === 'return' && (
-                <label className="block space-y-1 text-sm">
-                    <span>Reason</span>
-                    <textarea
-                        className="w-full rounded-md border bg-background p-2"
-                        value={reason}
-                        onChange={(event) => onReasonChange(event.target.value)}
-                        required
-                        maxLength={1000}
-                    />
-                    <InputError message={reasonError} />
-                </label>
             )}
         </article>
     );
@@ -344,16 +288,18 @@ export default function EmployeeProfileReview({
     settings: Settings;
 }) {
     const form = useForm({
-        decisions: records.data.map((record): ReviewDecision => ({
+        decisions: records.data.map((record) => ({
             revision_id: record.id,
             decision: '',
             reason: '',
             version: record.version,
         })),
+        decision: '',
+        reason: '',
         password: '',
     });
-    const hasDecisions = form.data.decisions.some(
-        (decision) => decision.decision !== '',
+    const keepExistingUnavailable = records.data.some(
+        (record) => record.current === null,
     );
 
     return (
@@ -368,12 +314,12 @@ export default function EmployeeProfileReview({
                     onSubmit={(event) => {
                         event.preventDefault();
                         form.transform((data) => ({
-                            decisions: data.decisions
-                                .filter((decision) => decision.decision !== '')
-                                .map((decision) => ({
-                                    ...decision,
-                                    reason: decision.reason || null,
-                                })),
+                            decisions: records.data.map((record) => ({
+                                revision_id: record.id,
+                                decision: data.decision,
+                                reason: data.reason || null,
+                                version: record.version,
+                            })),
                             password: data.password,
                         }));
                         form.post('/hris/profile-review/batch', {
@@ -386,51 +332,84 @@ export default function EmployeeProfileReview({
                         });
                     }}
                 >
-                    {records.data.map((record, index) => {
-                        const decision = form.data.decisions[index];
-
-                        return (
-                            <ReviewField
-                                key={`${record.id}-${record.version}`}
-                                record={record}
-                                decision={decision.decision}
-                                reason={decision.reason}
-                                decisionError={
-                                    form.errors[`decisions.${index}.decision`]
-                                }
-                                reasonError={
-                                    form.errors[`decisions.${index}.reason`]
-                                }
-                                onDecisionChange={(value) =>
+                    <section className="workspace-panel space-y-4 p-4">
+                        <div>
+                            <h2 className="font-semibold">
+                                One decision for all {records.data.length}{' '}
+                                pending fields on this page
+                            </h2>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                The same decision will be applied to every
+                                listed employee field.
+                            </p>
+                        </div>
+                        <label className="block space-y-1 text-sm">
+                            <span>Decision for all fields</span>
+                            <select
+                                className="block h-9 w-full rounded-md border bg-background px-2"
+                                value={form.data.decision}
+                                onChange={(event) => {
                                     form.setData(
-                                        'decisions',
-                                        form.data.decisions.map((item, i) =>
-                                            i === index
-                                                ? {
-                                                      ...item,
-                                                      decision: value,
-                                                      reason:
-                                                          value === 'return'
-                                                              ? item.reason
-                                                              : '',
-                                                  }
-                                                : item,
-                                        ),
-                                    )
-                                }
-                                onReasonChange={(value) =>
-                                    form.setData(
-                                        'decisions',
-                                        form.data.decisions.map((item, i) =>
-                                            i === index
-                                                ? { ...item, reason: value }
-                                                : item,
-                                        ),
-                                    )
-                                }
-                            />
-                        );
-                    })}
+                                        'decision',
+                                        event.target.value,
+                                    );
+                                    if (event.target.value !== 'return') {
+                                        form.setData('reason', '');
+                                    }
+                                }}
+                                required
+                            >
+                                <option value="">Choose a decision</option>
+                                <option value="use_submitted">
+                                    Use all submitted values
+                                </option>
+                                <option
+                                    value="keep_existing"
+                                    disabled={keepExistingUnavailable}
+                                >
+                                    Keep all existing values
+                                </option>
+                                <option value="return">
+                                    Return all for correction
+                                </option>
+                            </select>
+                            {keepExistingUnavailable && (
+                                <span className="block text-xs text-muted-foreground">
+                                    “Keep existing” is unavailable because at
+                                    least one field has no current value.
+                                </span>
+                            )}
+                        </label>
+                        {form.data.decision === 'return' && (
+                            <label className="block space-y-1 text-sm">
+                                <span>Reason for returning all fields</span>
+                                <textarea
+                                    className="w-full rounded-md border bg-background p-2"
+                                    value={form.data.reason}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'reason',
+                                            event.target.value,
+                                        )
+                                    }
+                                    required
+                                    maxLength={1000}
+                                />
+                            </label>
+                        )}
+                        <InputError message={form.errors.decisions} />
+                        {Object.entries(form.errors)
+                            .filter(([key]) => key.startsWith('decisions.'))
+                            .map(([key, error]) => (
+                                <InputError key={key} message={error} />
+                            ))}
+                    </section>
+                    {records.data.map((record) => (
+                        <ReviewField
+                            key={`${record.id}-${record.version}`}
+                            record={record}
+                        />
+                    ))}
                     <section className="workspace-panel space-y-3 p-4">
                         <label className="block space-y-1 text-sm">
                             <span>
@@ -449,19 +428,15 @@ export default function EmployeeProfileReview({
                             type="submit"
                             disabled={
                                 form.processing ||
-                                !hasDecisions ||
-                                form.data.decisions.some(
-                                    (decision) =>
-                                        decision.decision === 'return' &&
-                                        decision.reason.trim() === '',
-                                )
+                                form.data.decision === '' ||
+                                (form.data.decision === 'return' &&
+                                    form.data.reason.trim() === '')
                             }
                         >
                             {form.processing
-                                ? 'Saving decisions...'
-                                : 'Save all decisions'}
+                                ? 'Applying decision...'
+                                : 'Apply decision to all fields'}
                         </Button>
-                        <InputError message={form.errors.decisions} />
                     </section>
                 </form>
             )}
