@@ -3,12 +3,18 @@
 namespace App\Attendance\Controllers;
 
 use App\Attendance\Contracts\EmployeeDirectory;
+use App\Attendance\Models\AttendanceDaily;
+use App\Attendance\Models\AttendanceScheduleDraft;
 use App\Attendance\Models\DepartmentSchedule;
 use App\Attendance\Models\EmployeeScheduleOverride;
 use App\Attendance\Services\AttendanceRecomputer;
 use App\Models\AuditLog;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -19,26 +25,34 @@ class ScheduleController
         private AttendanceRecomputer $attendance,
     ) {}
 
-    public function index(Request $request, string $kind, int $owner)
+    public function index(Request $request, string $kind, int $owner): JsonResponse
     {
-        return response()->json($this->schedules($kind, $owner)->latest('effective_from')->latest('id')->get());
+        return response()->json([
+            'published' => $this->schedules($kind, $owner)->latest('effective_from')->latest('id')->get(),
+            'drafts' => $this->drafts($kind, $owner)->where('status', 'pending')->latest('id')->get()
+                ->map(fn (AttendanceScheduleDraft $draft) => $draft->toArray() + [
+                    'can_publish' => $this->canPublish($request, $draft),
+                    'can_discard' => $draft->filed_by === $request->user()->id || $this->canPublish($request, $draft),
+                ]),
+        ]);
     }
 
-    public function store(Request $request, string $kind, int $owner)
+    public function store(Request $request, string $kind, int $owner): JsonResponse|RedirectResponse
     {
         return $this->save($request, $kind, $owner);
     }
 
-    public function update(Request $request, string $kind, int $owner, int $schedule)
+    public function update(Request $request, string $kind, int $owner, int $schedule): JsonResponse|RedirectResponse
     {
         return $this->save($request, $kind, $owner, $schedule);
     }
 
-    public function destroy(Request $request, string $kind, int $owner, int $schedule)
+    public function destroy(Request $request, string $kind, int $owner, int $schedule): JsonResponse|RedirectResponse
     {
         return $this->save($request, $kind, $owner, $schedule, delete: true);
     }
 
+    /** @return Builder<DepartmentSchedule>|Builder<EmployeeScheduleOverride> */
     private function schedules(string $kind, int $owner): Builder
     {
         if ($kind === 'department-schedules') {
@@ -52,48 +66,160 @@ class ScheduleController
         return EmployeeScheduleOverride::query()->withAttributes(['employee_id' => $owner]);
     }
 
-    private function save(Request $request, string $kind, int $owner, ?int $id = null, bool $delete = false)
+    private function save(Request $request, string $kind, int $owner, ?int $id = null, bool $delete = false): JsonResponse|RedirectResponse
     {
         $query = $this->schedules($kind, $owner);
-        $data = $delete ? [] : $this->validated($request, $kind === 'employee-overrides');
+        $data = $delete ? null : $this->validated($request, $kind === 'employee-overrides');
+        $draft = AttendanceScheduleDraft::query()->create([
+            'kind' => $kind,
+            'owner_id' => $owner,
+            'schedule_id' => $id,
+            'filed_by' => $request->user()->id,
+            'status' => 'pending',
+            'previous' => $id === null ? null : $query->findOrFail($id)->attributesToArray(),
+            'proposed' => $data,
+        ]);
 
-        $schedule = DB::transaction(function () use ($request, $query, $kind, $owner, $id, $delete, $data) {
+        return $request->expectsJson() ? response()->json($draft, 201) : back();
+    }
+
+    public function preview(Request $request, string $kind, int $owner, int $draft): JsonResponse
+    {
+        return response()->json($this->apply($request, $kind, $owner, $draft))->header('Cache-Control', 'no-store');
+    }
+
+    public function publish(Request $request, string $kind, int $owner, int $draft): Response|RedirectResponse
+    {
+        $data = $request->validate(['preview' => ['required', 'string', 'size:64']]);
+        $this->apply($request, $kind, $owner, $draft, $data['preview']);
+
+        return $request->expectsJson() ? response()->noContent() : back();
+    }
+
+    public function discard(Request $request, string $kind, int $owner, int $draft): Response|RedirectResponse
+    {
+        $entry = $this->drafts($kind, $owner)->findOrFail($draft);
+        abort_unless($entry->filed_by === $request->user()->id || $this->canPublish($request, $entry), 403);
+        abort_unless($this->drafts($kind, $owner)->whereKey($draft)->where('status', 'pending')->update(['status' => 'discarded']) === 1, 409);
+
+        return $request->expectsJson() ? response()->noContent() : back();
+    }
+
+    /** @return Builder<AttendanceScheduleDraft> */
+    private function drafts(string $kind, int $owner): Builder
+    {
+        return AttendanceScheduleDraft::query()->where('kind', $kind)->where('owner_id', $owner);
+    }
+
+    private function canPublish(Request $request, AttendanceScheduleDraft $draft): bool
+    {
+        return $request->user()->role?->name === 'HRMO Head' && $draft->filed_by !== $request->user()->id;
+    }
+
+    /** @return array<string, mixed> */
+    private function apply(Request $request, string $kind, int $owner, int $draft, ?string $preview = null): array
+    {
+        return DB::transaction(function () use ($request, $kind, $owner, $draft, $preview): array {
+            $entry = $this->drafts($kind, $owner)->lockForUpdate()->findOrFail($draft);
+            if ($preview !== null) {
+                abort_unless($this->canPublish($request, $entry), 403);
+            }
+            abort_unless($entry->status === 'pending', 409, 'This draft has already been resolved.');
+
+            $query = $this->schedules($kind, $owner);
+            if ($kind === 'department-schedules') {
+                abort_if(DB::table('departments')->where('id', $owner)->lockForUpdate()->first() === null, 404);
+            }
             $employees = $kind === 'department-schedules'
                 ? $this->employees->list(departmentId: $owner, forUpdate: true)
                 : array_filter([$this->employees->find($owner, forUpdate: true)]);
-            $schedule = $id === null ? $query->newModelInstance() : $query->lockForUpdate()->findOrFail($id);
-            $old = $schedule->exists ? $schedule->attributesToArray() : null;
-            $from = $schedule->effective_from?->toDateString() ?? $data['effective_from'];
+            $schedule = $entry->schedule_id === null
+                ? $query->newModelInstance()
+                : $query->lockForUpdate()->find($entry->schedule_id);
+            $previous = $schedule?->exists ? $schedule->attributesToArray() : null;
+            abort_if($schedule === null || $previous != $entry->previous, 409, 'The published schedule changed. Create a fresh draft.');
 
-            if ($delete) {
-                $schedule->delete();
-            } else {
-                $schedule->fill($data)->save();
-                $from = min($from, $data['effective_from']);
+            $from = Carbon::parse(min(array_filter([
+                $previous['effective_from'] ?? null,
+                $entry->proposed['effective_from'] ?? null,
+            ])))->subDay()->toDateString();
+            $employeeIds = array_column($employees, 'id');
+            sort($employeeIds);
+            $daily = AttendanceDaily::query()->whereIntegerInRaw('employee_id', $employeeIds)
+                ->where('work_date', '>=', $from)->orderBy('employee_id')->orderBy('work_date');
+            $snapshot = fn () => (clone $daily)->get([
+                'employee_id', 'work_date', 'status', 'schedule_source', 'am_in_at', 'am_out_at',
+                'pm_in_at', 'pm_out_at', 'late_minutes_am', 'late_minutes_pm', 'undertime_minutes',
+            ])->mapWithKeys(fn (AttendanceDaily $row) => [
+                $row->employee_id.'@'.$row->work_date->toDateString() => array_replace($row->attributesToArray(), [
+                    'am_in_at' => $row->am_in_at?->toDateTimeString(),
+                    'am_out_at' => $row->am_out_at?->toDateTimeString(),
+                    'pm_in_at' => $row->pm_in_at?->toDateTimeString(),
+                    'pm_out_at' => $row->pm_out_at?->toDateTimeString(),
+                ]),
+            ])->all();
+            $before = $snapshot();
+
+            // Preview runs the same calculation inside a savepoint, so its writes are rolled back.
+            if ($preview === null) {
+                DB::beginTransaction();
             }
+            try {
+                if ($entry->proposed === null) {
+                    $schedule->delete();
+                } else {
+                    $schedule->fill($entry->proposed)->save();
+                }
+                foreach ($employeeIds as $employeeId) {
+                    $this->attendance->recompute($employeeId, $from);
+                }
+                $after = $snapshot();
+                $changes = [];
+                foreach ($after as $key => $row) {
+                    if ($row !== ($before[$key] ?? null)) {
+                        $changes[$key] = ['before' => $before[$key] ?? null, 'after' => $row];
+                    }
+                }
+                $impact = [
+                    'employees_in_scope' => count($employeeIds),
+                    'days_changed' => count($changes),
+                    'from' => $from,
+                    'status_changes' => array_count_values(array_map(
+                        fn ($change) => ($change['before']['status'] ?? 'unrecorded').' to '.$change['after']['status'],
+                        array_values(array_filter($changes, fn ($change) => ($change['before']['status'] ?? null) !== $change['after']['status'])),
+                    )),
+                    'examples' => array_values(array_slice($changes, 0, 10)),
+                    'preview' => hash('sha256', json_encode([$entry->id, $employeeIds, $changes], JSON_THROW_ON_ERROR)),
+                ];
+                if ($preview === null) {
+                    return $impact;
+                }
+                abort_unless(hash_equals($impact['preview'], $preview), 409, 'Attendance impact changed. Preview again before publishing.');
+                $entry->update(['status' => 'published']);
+                AuditLog::query()->create([
+                    'user_id' => $request->user()->id,
+                    'action' => 'attendance.schedule.'.($entry->proposed === null ? 'deleted' : ($previous ? 'updated' : 'created')),
+                    'model_type' => $schedule::class,
+                    'model_id' => $schedule->id,
+                    'metadata' => json_encode([
+                        'draft_id' => $entry->id,
+                        'filed_by' => $entry->filed_by,
+                        'old' => $previous,
+                        'new' => $entry->proposed === null ? null : $schedule->refresh()->attributesToArray(),
+                        'days_changed' => $impact['days_changed'],
+                    ], JSON_THROW_ON_ERROR),
+                ]);
 
-            AuditLog::query()->create([
-                'user_id' => $request->user()->id,
-                'action' => 'attendance.schedule.'.($delete ? 'deleted' : ($old ? 'updated' : 'created')),
-                'model_type' => $schedule::class,
-                'model_id' => $schedule->id,
-                'metadata' => json_encode(['old' => $old, 'new' => $delete ? null : $schedule->refresh()->attributesToArray()], JSON_THROW_ON_ERROR),
-            ]);
-
-            foreach ($employees as $employee) {
-                $this->attendance->recompute($employee['id'], $from);
+                return $impact;
+            } finally {
+                if ($preview === null) {
+                    DB::rollBack();
+                }
             }
-
-            return $schedule;
         }, attempts: 3);
-
-        if (! $request->expectsJson()) {
-            return back();
-        }
-
-        return $delete ? response()->noContent() : response()->json($schedule, $id === null ? 201 : 200);
     }
 
+    /** @return array<string, mixed> */
     private function validated(Request $request, bool $override): array
     {
         $fields = ['am_in', 'am_out', 'pm_in', 'pm_out'];

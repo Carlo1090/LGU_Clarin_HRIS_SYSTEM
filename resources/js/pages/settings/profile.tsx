@@ -352,10 +352,14 @@ export default function Profile({
     details,
     mustVerifyEmail,
     status,
+    showLastLogin = false,
+    lastLoginAt = null,
 }: {
     details: Details;
     mustVerifyEmail: boolean;
     status?: string;
+    showLastLogin?: boolean;
+    lastLoginAt?: string | null;
 }) {
     const {
         auth: { user },
@@ -382,6 +386,16 @@ export default function Profile({
                         </p>
                     </div>
                 </header>
+                {showLastLogin && (
+                    <p className="text-sm text-muted-foreground">
+                        Last sign-in{' '}
+                        {lastLoginAt
+                            ? new Date(lastLoginAt).toLocaleString('en-PH', {
+                                  timeZone: 'Asia/Manila',
+                              })
+                            : 'not recorded'}
+                    </p>
+                )}
                 <ProfilePhoto name={user.name} avatar={user.avatar} />
                 {sections.map((section) => (
                     <ProfileCard

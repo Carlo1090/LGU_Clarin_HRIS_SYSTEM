@@ -1,3 +1,5 @@
+import { useFeedback } from '@/components/feedback-provider';
+import { DirectoryResults } from '@/components/directory-results';
 import { DirectorySearch } from '@/components/table-search';
 import TableAction from '@/components/table-action';
 import PersonAvatar from '@/components/person-avatar';
@@ -14,6 +16,8 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { Check, FileUp, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
+import EmployeeCodeReissue from '@/components/employee-code-reissue';
+import EmployeeAccountStatusAction from '@/components/employee-account-status-action';
 import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import LeaveFormPreviewDialog from '@/components/leave-form-preview-dialog';
 import AttendanceDirectory, {
@@ -23,8 +27,17 @@ import RecordPagination, {
     type RecordPageLink,
 } from '@/components/record-pagination';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import WorkScheduleDialog from '@/components/work-schedule-dialog';
 import ComboboxInput from '@/components/ui/combobox-input';
+import PasswordInput from '@/components/password-input';
 
 type Props = {
     resource: string;
@@ -34,6 +47,7 @@ type Props = {
     leaveReviewStage?: [string, string, string] | null;
     canCreateLeaveOnBehalf?: boolean;
     canImport?: boolean;
+    canReviewEmployeeProfiles?: boolean;
     officeDirectory?: boolean;
     attendanceDirectory?: false;
     attendanceMonth?: string;
@@ -42,15 +56,6 @@ type Props = {
     canLinkBiometricIds?: boolean;
     assignBiometricId?: number | null;
     statusSummary?: { status: string; total: number }[];
-    createdAccountCredentials?: {
-        employee_number: string;
-        reference_code: string;
-        username: string;
-        name: string;
-        temporary_password: string;
-        email: string | null;
-    } | null;
-    accountSetupEmailSent?: boolean | null;
     records: {
         data: HrisRow[];
         links: RecordPageLink[];
@@ -71,7 +76,14 @@ type FormData = Record<string, string | number | boolean | null>;
 
 const statusSuggestions: Partial<Record<string, string[]>> = {
     vacancies: ['open', 'closed', 'filled', 'on hold'],
-    applicants: ['pending', 'shortlisted', 'interviewed', 'hired', 'rejected', 'withdrawn'],
+    applicants: [
+        'pending',
+        'shortlisted',
+        'interviewed',
+        'hired',
+        'rejected',
+        'withdrawn',
+    ],
     attendance: ['present', 'late', 'absent', 'incomplete'],
     'payroll-periods': ['draft', 'approved', 'closed'],
     payrolls: ['draft', 'approved', 'paid', 'error'],
@@ -171,6 +183,7 @@ function ResourceRecords({
     leaveReviewStage,
     canCreateLeaveOnBehalf = false,
     canImport = false,
+    canReviewEmployeeProfiles = false,
     officeDirectory = false,
     attendanceMonth,
     canManageAttendance = false,
@@ -178,8 +191,6 @@ function ResourceRecords({
     canLinkBiometricIds = false,
     assignBiometricId = null,
     statusSummary = [],
-    createdAccountCredentials = null,
-    accountSetupEmailSent = null,
     records,
 }: Props) {
     const availableStatuses = statusSuggestions[resource];
@@ -190,18 +201,23 @@ function ResourceRecords({
                 : serverFields,
         [resource, serverFields],
     );
+    const feedback = useFeedback();
     const [reviewing, setReviewing] = useState(false);
     const [reviewError, setReviewError] = useState('');
     const isAttendance = resource === 'attendance';
-    const hasActions = canManage || canManageSchedules || Boolean(leaveReviewStage) || isAttendance;
+    const hasActions =
+        canManage ||
+        canManageSchedules ||
+        Boolean(leaveReviewStage) ||
+        isAttendance;
 
-    function reviewLeave(id: number, decision: 'advance' | 'reject') {
+    async function reviewLeave(id: number, decision: 'advance' | 'reject') {
         if (
-            !window.confirm(
+            !(await feedback.confirm(
                 decision === 'reject'
                     ? 'Reject this leave request?'
                     : 'Confirm this leave decision?',
-            )
+            ))
         )
             return;
 
@@ -232,20 +248,46 @@ function ResourceRecords({
     );
     const form = useForm<FormData>(initialData);
     const [accountEmail, setAccountEmail] = useState<string | null>('');
+    const [bioId, setBioId] = useState('');
+    const [confirmationPassword, setConfirmationPassword] = useState('');
 
     useEffect(() => {
         form.setData(initialData);
         setEditingId(null);
         setAccountEmail('');
+        setBioId('');
+        setConfirmationPassword('');
     }, [resource]);
 
-    const submit = (event: FormEvent<HTMLFormElement>) => {
+    const submit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        if (
+            resource === 'employees' &&
+            editingId &&
+            String(form.data.employment_status).toLowerCase() ===
+                'terminated' &&
+            String(
+                records.data.find((row) => row.id === editingId)
+                    ?.employment_status,
+            ).toLowerCase() !== 'terminated' &&
+            !(await feedback.confirm(
+                `Mark ${[form.data.first_name, form.data.last_name].filter(Boolean).join(' ') || 'employee #' + editingId} as terminated?`,
+                'Terminate employee',
+            ))
+        )
+            return;
         const url = `/hris/${resource}`;
 
         form.transform((data) =>
             resource === 'employees' && accountEmail !== null
-                ? { ...data, account_email: accountEmail || null }
+                ? {
+                      ...data,
+                      account_email: accountEmail || null,
+                      ...(!editingId && {
+                          biometric_id: bioId || null,
+                          password: confirmationPassword,
+                      }),
+                  }
                 : data,
         );
         if (editingId) {
@@ -258,6 +300,7 @@ function ResourceRecords({
             });
         } else {
             form.post(url, {
+                onFinish: () => setConfirmationPassword(''),
                 onSuccess: () => {
                     form.reset();
                     setAccountEmail('');
@@ -301,15 +344,36 @@ function ResourceRecords({
         form.clearErrors();
     };
 
-    const remove = (row: HrisRow) => {
-        if (window.confirm(`Delete this ${title.toLowerCase()} record?`)) {
+    const remove = async (row: HrisRow) => {
+        const employee = [row.first_name, row.last_name]
+            .filter(Boolean)
+            .join(' ');
+        const target =
+            resource === 'employees' && employee
+                ? employee + ' (#' + row.id + ')'
+                : title.toLowerCase() + ' record #' + row.id;
+        if (
+            await feedback.confirm(
+                `Permanently delete ${target}? This record cannot be recovered.`,
+                ['employees', 'payrolls', 'payroll-periods', 'roles'].includes(
+                    resource,
+                )
+                    ? resource === 'employees'
+                        ? 'Delete employee'
+                        : 'Delete record'
+                    : undefined,
+            )
+        ) {
             router.delete(`/hris/${resource}/${row.id}`);
         }
     };
 
     const displayValue = (field: Field, value: HrisValue | undefined) => {
         if (value === null || value === undefined || value === '') return '—';
-        if (['leave-applications', 'vacancies'].includes(resource) && field.name === 'status') {
+        if (
+            ['leave-applications', 'vacancies'].includes(resource) &&
+            field.name === 'status'
+        ) {
             return String(value).replaceAll('_', ' ');
         }
         if (resource === 'employees' && isSexField(field.name)) {
@@ -350,7 +414,12 @@ function ResourceRecords({
                 {canManageSchedules && typeof row.id === 'number' && (
                     <WorkScheduleDialog
                         id={row.id}
-                        name={String(row.name ?? [row.first_name, row.last_name].filter(Boolean).join(' '))}
+                        name={String(
+                            row.name ??
+                                [row.first_name, row.last_name]
+                                    .filter(Boolean)
+                                    .join(' '),
+                        )}
                         override={resource === 'employees'}
                     />
                 )}
@@ -388,6 +457,22 @@ function ResourceRecords({
                         />
                     </span>
                 )}
+                {resource === 'employees' &&
+                    row.can_reissue_activation === true && (
+                        <EmployeeCodeReissue
+                            employeeId={Number(row.id)}
+                            canRevokeNow={
+                                row.can_revoke_activation_sessions === true
+                            }
+                        />
+                    )}
+                {resource === 'employees' &&
+                    row.can_deactivate_account === true && (
+                        <EmployeeAccountStatusAction
+                            employeeId={Number(row.id)}
+                            action="deactivate"
+                        />
+                    )}
                 {canManage && row.canManage !== false && (
                     <>
                         <TableAction
@@ -431,6 +516,13 @@ function ResourceRecords({
                             'Manage HRIS records and their linked data.'
                         }
                     >
+                        {canReviewEmployeeProfiles && (
+                            <Button asChild variant="outline">
+                                <Link href="/hris/profile-review">
+                                    Profile review
+                                </Link>
+                            </Button>
+                        )}
                         {resource === 'employees' && canImport && (
                             <Button asChild className="dashboard-action">
                                 <Link href="/hris/employees/import">
@@ -493,9 +585,9 @@ function ResourceRecords({
                         {resource === 'announcements' && (
                             <p className="mb-4 text-sm text-muted-foreground">
                                 Check Published to show this announcement on all
-                                dashboards. Leave the start time blank to publish
-                                immediately, or set a Manila date and time to
-                                schedule it.
+                                dashboards. Leave the start time blank to
+                                publish immediately, or set a Manila date and
+                                time to schedule it.
                             </p>
                         )}
                         {resource === 'employees' && (
@@ -503,8 +595,9 @@ function ResourceRecords({
                                 <p>
                                     Creating this record also creates a login
                                     account. The employee number is the
-                                    username. The temporary password is shown
-                                    once after saving.
+                                    username. A one-time activation code is
+                                    shown after saving so the employee can set
+                                    their own password.
                                 </p>
                                 {canImport && (
                                     <p className="mt-1">
@@ -521,12 +614,30 @@ function ResourceRecords({
                             </div>
                         )}
                         <form
+                            onInput={(event) => {
+                                const input = event.target;
+                                if (
+                                    !(
+                                        input instanceof HTMLInputElement ||
+                                        input instanceof HTMLSelectElement ||
+                                        input instanceof HTMLTextAreaElement
+                                    )
+                                )
+                                    return;
+                                const key =
+                                    input.closest('label')?.dataset.field;
+                                if (!key) return;
+                                if (!input.validity.valid)
+                                    form.setError(key, input.validationMessage);
+                                else form.clearErrors(key);
+                            }}
                             onSubmit={submit}
                             className="grid gap-4 @min-[34rem]/workspace:grid-cols-2 @min-[56rem]/workspace:grid-cols-3"
                         >
                             {fields.map((field) => (
                                 <label
                                     key={field.name}
+                                    data-field={field.name}
                                     className={`space-y-1 text-sm ${field.type === 'textarea' ? '@min-[34rem]/workspace:col-span-2 @min-[56rem]/workspace:col-span-3' : ''}`}
                                 >
                                     <span>
@@ -534,7 +645,7 @@ function ResourceRecords({
                                         {field.required ? ' *' : ''}
                                     </span>
                                     {field.type === 'select' ? (
-                                        <select
+                                        <Select
                                             value={
                                                 form.data[field.name] == null
                                                     ? ''
@@ -542,31 +653,44 @@ function ResourceRecords({
                                                           form.data[field.name],
                                                       )
                                             }
-                                            onChange={(event) =>
+                                            onValueChange={(value) => {
                                                 form.setData(
                                                     field.name,
                                                     field.options?.find(
                                                         (option) =>
                                                             String(
                                                                 option.value,
-                                                            ) ===
-                                                            event.target.value,
+                                                            ) === value,
                                                     )?.value ?? null,
-                                                )
-                                            }
+                                                );
+                                                form.clearErrors(field.name);
+                                            }}
                                             required={field.required}
-                                            className="w-full rounded-xl border border-input bg-background px-3 py-2 focus-visible:outline-2 focus-visible:outline-ring"
                                         >
-                                            <option value="">Select…</option>
-                                            {field.options?.map((option) => (
-                                                <option
-                                                    key={option.value}
-                                                    value={option.value}
-                                                >
-                                                    {option.label}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            <SelectTrigger
+                                                aria-label={field.label}
+                                                aria-invalid={Boolean(
+                                                    form.errors[field.name],
+                                                )}
+                                                className="w-full rounded-xl"
+                                            >
+                                                <SelectValue placeholder="Select…" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {field.options?.map(
+                                                    (option) => (
+                                                        <SelectItem
+                                                            key={option.value}
+                                                            value={String(
+                                                                option.value,
+                                                            )}
+                                                        >
+                                                            {option.label}
+                                                        </SelectItem>
+                                                    ),
+                                                )}
+                                            </SelectContent>
+                                        </Select>
                                     ) : field.type === 'textarea' ? (
                                         <textarea
                                             value={String(
@@ -653,10 +777,16 @@ function ResourceRecords({
                             ))}
                             {resource === 'employees' &&
                                 accountEmail !== null && (
-                                    <label className="space-y-1 text-sm">
+                                    <label
+                                        data-field="account_email"
+                                        className="space-y-1 text-sm"
+                                    >
                                         <span>Email (optional)</span>
                                         <input
+                                            id="account_email"
+                                            name="account_email"
                                             type="email"
+                                            autoComplete="email"
                                             value={accountEmail}
                                             onChange={(event) =>
                                                 setAccountEmail(
@@ -672,6 +802,52 @@ function ResourceRecords({
                                         )}
                                     </label>
                                 )}
+                            {resource === 'employees' && !editingId && (
+                                <label className="space-y-1 text-sm">
+                                    <span className="block">
+                                        Bio ID (optional)
+                                    </span>
+                                    <Input
+                                        id="biometric_id"
+                                        name="biometric_id"
+                                        inputMode="numeric"
+                                        pattern="[0-9]*"
+                                        autoComplete="off"
+                                        value={bioId}
+                                        onChange={(event) =>
+                                            setBioId(event.target.value)
+                                        }
+                                    />
+                                    {form.errors.biometric_id && (
+                                        <span className="block text-sm text-destructive">
+                                            {form.errors.biometric_id}
+                                        </span>
+                                    )}
+                                </label>
+                            )}
+                            {resource === 'employees' && !editingId && (
+                                <label className="space-y-1 text-sm">
+                                    <span>
+                                        Your current password, if you have not
+                                        confirmed it in the last five minutes
+                                    </span>
+                                    <PasswordInput
+                                        name="password"
+                                        autoComplete="current-password"
+                                        value={confirmationPassword}
+                                        onChange={(event) =>
+                                            setConfirmationPassword(
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+                                    {form.errors.password && (
+                                        <span className="block text-destructive">
+                                            {form.errors.password}
+                                        </span>
+                                    )}
+                                </label>
+                            )}
                             <div className="flex items-center gap-2 @min-[34rem]/workspace:col-span-2 @min-[56rem]/workspace:col-span-3">
                                 <Button
                                     type="submit"
@@ -703,52 +879,6 @@ function ResourceRecords({
                     </Editor>
                 )}
 
-                {resource === 'employees' && createdAccountCredentials && (
-                    <section className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/5 p-5">
-                        <h2 className="font-semibold">
-                            Employee account created
-                        </h2>
-                        <p>Name: {createdAccountCredentials.name}</p>
-                        <p>
-                            Employee number:{' '}
-                            <span className="font-mono">
-                                {createdAccountCredentials.employee_number}
-                            </span>
-                        </p>
-                        <p>
-                            Reference code:{' '}
-                            <span className="font-mono">
-                                {createdAccountCredentials.reference_code}
-                            </span>
-                        </p>
-                        <p>
-                            Username:{' '}
-                            <span className="font-mono">
-                                {createdAccountCredentials.username}
-                            </span>
-                        </p>
-                        <p>
-                            Temporary password:{' '}
-                            <span className="font-mono">
-                                {createdAccountCredentials.temporary_password}
-                            </span>
-                        </p>
-                        {createdAccountCredentials.email && (
-                            <p>
-                                {accountSetupEmailSent
-                                    ? 'Setup link sent to'
-                                    : 'Setup link could not be sent to'}{' '}
-                                {createdAccountCredentials.email}.
-                            </p>
-                        )}
-                        <p className="text-sm text-muted-foreground">
-                            Share these credentials privately. The employee must
-                            change the temporary password and enroll in
-                            two-factor authentication.
-                        </p>
-                    </section>
-                )}
-
                 {officeDirectory && (
                     <p className="text-sm text-muted-foreground">
                         Fixed municipal offices from the approved 2025
@@ -777,7 +907,9 @@ function ResourceRecords({
                             </p>
                         </div>
                         <Button asChild size="sm" variant="outline">
-                            <Link href="/hris/employees">Clear assignment filter</Link>
+                            <Link href="/hris/employees">
+                                Clear assignment filter
+                            </Link>
                         </Button>
                     </section>
                 )}
@@ -796,7 +928,10 @@ function ResourceRecords({
                             id="records-heading"
                             className="text-lg font-semibold tracking-tight"
                         >
-                            {directory?.title ?? (resource === 'vacancies' ? 'Vacancy listings' : 'Records')}
+                            {directory?.title ??
+                                (resource === 'vacancies'
+                                    ? 'Vacancy listings'
+                                    : 'Records')}
                         </h2>
                         <span className="text-sm text-muted-foreground">
                             {records.data.length} on this page
@@ -806,118 +941,140 @@ function ResourceRecords({
                         columns={[{ name: 'id', label: 'ID' }, ...fields]}
                         label={`Search ${title.toLowerCase()}`}
                     />
-                    {directory ? (
-                        <ResourceDirectory
-                            layout={directory}
-                            rows={records.data}
-                            fields={resource === 'employees' ? [...fields, { name: 'work_schedule', label: 'Schedule', type: 'text' }] : fields}
-                            canLinkBiometricIds={canLinkBiometricIds}
-                            renderValue={displayValue}
-                            renderActions={hasActions ? rowActions : undefined}
-                        />
-                    ) : (
-                        <div
-                            role="region"
-                            aria-labelledby="records-heading"
-                            tabIndex={0}
-                            className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                        >
-                            <table className="w-full text-left text-sm">
-                                <thead className="workspace-table-head whitespace-nowrap">
-                                    <tr>
-                                        <th scope="col" className="px-3 py-3 font-medium">
-                                            ID
-                                        </th>
-                                        {fields.map((field) => (
+                    <DirectoryResults>
+                        {directory ? (
+                            <ResourceDirectory
+                                layout={directory}
+                                rows={records.data}
+                                fields={
+                                    resource === 'employees'
+                                        ? [
+                                              ...fields,
+                                              {
+                                                  name: 'work_schedule',
+                                                  label: 'Schedule',
+                                                  type: 'text',
+                                              },
+                                          ]
+                                        : fields
+                                }
+                                canLinkBiometricIds={canLinkBiometricIds}
+                                renderValue={displayValue}
+                                renderActions={
+                                    hasActions ? rowActions : undefined
+                                }
+                            />
+                        ) : (
+                            <div
+                                role="region"
+                                aria-labelledby="records-heading"
+                                tabIndex={0}
+                                className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                            >
+                                <table className="w-full text-left text-sm">
+                                    <thead className="workspace-table-head whitespace-nowrap">
+                                        <tr>
                                             <th
-                                                key={field.name}
                                                 scope="col"
                                                 className="px-3 py-3 font-medium"
                                             >
-                                                {field.label}
+                                                ID
                                             </th>
-                                        ))}
-                                        {hasActions && (
-                                            <th scope="col" className="px-3 py-3 font-medium">
-                                                Actions
-                                            </th>
-                                        )}
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {records.data.map((row) => (
-                                        <tr
-                                            key={row.id}
-                                            className="border-t transition-colors hover:bg-muted/60"
-                                        >
-                                            <td className="px-3 py-3">
-                                                {row.id}
-                                            </td>
                                             {fields.map((field) => (
-                                                <td
+                                                <th
                                                     key={field.name}
-                                                    className={
-                                                        resource === 'vacancies'
-                                                            ? 'max-w-64 px-3 py-3 [overflow-wrap:break-word]'
-                                                            : 'max-w-64 truncate px-3 py-3'
-                                                    }
+                                                    scope="col"
+                                                    className="px-3 py-3 font-medium"
                                                 >
-                                                    {(field.name ===
-                                                        'employee_id' ||
-                                                        field.account) &&
-                                                        row[field.name] !=
-                                                            null && (
-                                                            <PersonAvatar
-                                                                name={String(
-                                                                    displayValue(
-                                                                        field,
-                                                                        row[
-                                                                            field
-                                                                                .name
-                                                                        ],
-                                                                    ),
-                                                                )}
-                                                                src={String(
-                                                                    (field.account
-                                                                        ? row[
-                                                                              `${field.name}_avatar`
-                                                                          ]
-                                                                        : row.avatar) ??
-                                                                        '',
-                                                                )}
-                                                            />
-                                                        )}{' '}
-                                                    {displayValue(
-                                                        field,
-                                                        row[field.name],
-                                                    )}
-                                                </td>
+                                                    {field.label}
+                                                </th>
                                             ))}
                                             {hasActions && (
-                                                <td className="px-3 py-3 whitespace-nowrap">
-                                                    {rowActions(row)}
-                                                </td>
+                                                <th
+                                                    scope="col"
+                                                    className="px-3 py-3 font-medium"
+                                                >
+                                                    Actions
+                                                </th>
                                             )}
                                         </tr>
-                                    ))}
-                                    {records.data.length === 0 && (
-                                        <tr>
-                                            <td
-                                                colSpan={
-                                                    fields.length +
-                                                    1 +
-                                                    Number(hasActions)
-                                                }
-                                                className="px-3 py-8 text-center text-muted-foreground"
+                                    </thead>
+                                    <tbody>
+                                        {records.data.map((row) => (
+                                            <tr
+                                                key={row.id}
+                                                className="border-t transition-colors hover:bg-muted/60"
                                             >
-                                                No records found.
-                                            </td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
+                                                <td className="px-3 py-3">
+                                                    {row.id}
+                                                </td>
+                                                {fields.map((field) => (
+                                                    <td
+                                                        key={field.name}
+                                                        className={
+                                                            resource ===
+                                                            'vacancies'
+                                                                ? 'max-w-64 px-3 py-3 [overflow-wrap:break-word]'
+                                                                : 'max-w-64 truncate px-3 py-3'
+                                                        }
+                                                    >
+                                                        {(field.name ===
+                                                            'employee_id' ||
+                                                            field.account) &&
+                                                            row[field.name] !=
+                                                                null && (
+                                                                <PersonAvatar
+                                                                    name={String(
+                                                                        displayValue(
+                                                                            field,
+                                                                            row[
+                                                                                field
+                                                                                    .name
+                                                                            ],
+                                                                        ),
+                                                                    )}
+                                                                    src={String(
+                                                                        (field.account
+                                                                            ? row[
+                                                                                  `${field.name}_avatar`
+                                                                              ]
+                                                                            : row.avatar) ??
+                                                                            '',
+                                                                    )}
+                                                                />
+                                                            )}{' '}
+                                                        {displayValue(
+                                                            field,
+                                                            row[field.name],
+                                                        )}
+                                                    </td>
+                                                ))}
+                                                {hasActions && (
+                                                    <td className="px-3 py-3 whitespace-nowrap">
+                                                        {rowActions(row)}
+                                                    </td>
+                                                )}
+                                            </tr>
+                                        ))}
+                                        {records.data.length === 0 && (
+                                            <tr>
+                                                <td
+                                                    colSpan={
+                                                        fields.length +
+                                                        1 +
+                                                        Number(hasActions)
+                                                    }
+                                                    className="px-3 py-8 text-center text-muted-foreground"
+                                                >
+                                                    No records found.
+                                                </td>
+                                            </tr>
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </DirectoryResults>
                     <RecordPagination links={records.links} />
                 </section>
             </div>

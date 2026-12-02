@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Hris;
 
+use App\Attendance\Services\AttendanceRecomputer;
+use App\Attendance\Services\PunchClassifier;
+use App\Attendance\Services\ScheduleResolver;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceCorrection;
 use App\Models\AuditLog;
@@ -11,170 +14,255 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class AttendanceCorrectionController extends Controller
 {
-    private const ROLES = ['Employee', 'Department Head', 'HR Officer', 'HRMO Head'];
+    public const OPEN_STATUSES = ['pending', 'department_reviewed'];
 
     public static function available(User $user): bool
     {
-        return $user->is_active && in_array($user->role?->name, self::ROLES, true);
+        return $user->is_active && in_array($user->role?->name, ['Employee', 'HR Office', 'HRMO Head'], true);
     }
 
-    public function index(Request $request): Response
+    public function index(Request $request, AttendanceRecomputer $attendance): Response
     {
         $user = $request->user();
         abort_unless(self::available($user), 403);
-        $role = $user->role?->name;
-        $employee = $user->employee;
-        $linked = $employee && $employee->user_id === $user->id;
-        $query = AttendanceCorrection::query()->with(['attendanceRecord', 'employee' => fn ($query) => $query->addSelect(['avatar' => Employee::accountAvatarQuery()])]);
+        $filters = $request->validate([
+            'employee' => ['nullable', 'integer', 'min:1'],
+            'request' => ['sometimes', 'required', 'integer', 'min:1'],
+            'month' => ['nullable', 'date_format:Y-m', 'regex:/^[1-9][0-9]{3}-/'],
+        ]);
 
-        if ($role === 'Employee') {
-            $query->where('employee_id', $linked ? $employee->id : 0);
-        } elseif ($role === 'Department Head') {
-            $query->whereHas('employee', fn ($owner) => $owner->where('department_id', $linked ? ($employee->department_id ?? 0) : 0));
+        $self = $user->role?->name === 'Employee';
+        $employee = $self ? $this->linkedEmployee($user)
+            : (isset($filters['employee']) ? Employee::findOrFail($filters['employee']) : null);
+        if ($self && isset($filters['employee'])) {
+            abort_unless($employee->id === (int) $filters['employee'], 403);
+        }
+
+        $month = $filters['month'] ?? now('Asia/Manila')->format('Y-m');
+        $from = $month.'-01';
+        $to = Carbon::parse($from)->endOfMonth()->toDateString();
+        $query = AttendanceCorrection::query()->with(['attendanceRecord', 'employee', 'filer'])
+            ->when($employee, fn ($query) => $query->where('employee_id', $employee->id));
+        $selected = isset($filters['request']) ? (clone $query)->findOrFail($filters['request']) : null;
+        if ($employee || isset($filters['month'])) {
+            $query->forWorkDates($from, $to);
+        }
+        $flagged = $employee ? $attendance->reviewSummary($employee, $from, $to)['flagged'] : [];
+        $punches = [];
+        $rawSlots = [];
+        $canFile = $employee !== null && ($self || $user->role?->name === 'HR Office');
+        if ($canFile) {
+            $dates = $self ? array_unique([...array_keys($flagged), ...$attendance->recordedWorkDates($employee->id, $from, $to)]) : array_keys($flagged);
+            foreach ($dates as $date) {
+                $raw = $attendance->employeeDay($employee->id, $date)['punches'];
+                $rawSlots[$date] = array_values(array_unique(array_filter(array_column($raw, 'slot'))));
+                if ($self) {
+                    $punches[$date] = array_column($raw, 'punched_at');
+                }
+            }
+        }
+
+        $details = null;
+        if ($selected) {
+            $details = $this->row($selected, $user);
+            $raw = $details['date'] ? $attendance->employeeDay($selected->employee_id, $details['date'])['punches'] : [];
+            $details['punches'] = array_column($raw, 'punched_at');
+            $details['hasRawSlot'] = $selected->slot && collect($raw)->contains('slot', $selected->slot);
         }
 
         return Inertia::render('hris/attendance-corrections', [
-            'records' => $query->latest('id')->simplePaginate(20)->through(fn (AttendanceCorrection $row) => [
-                'id' => $row->id,
-                'date' => $row->attendanceRecord->attendance_date ?? ($row->proposed_time_in ? substr($row->proposed_time_in, 0, 10) : null),
-                'missingDay' => $row->correction_type === 'missing_day',
-                'employee' => $row->employee?->employee_number,
-                'avatar' => $row->employee?->avatar,
-                'timeIn' => $row->proposed_time_in,
-                'timeOut' => $row->proposed_time_out,
-                'reason' => $row->reason,
-                'status' => $row->status,
-                'canReview' => $row->employee_id !== $user->employee_id && match ($role) {
-                    'Department Head' => $row->status === 'pending',
-                    'HR Officer', 'HRMO Head' => $row->status === 'department_reviewed',
-                    default => false,
-                },
-            ]),
-            'logs' => $role === 'Employee' && $linked
-                ? $employee->attendanceRecords()->orderByDesc('attendance_date')->latest('id')->limit(60)->get(['id', 'attendance_date', 'time_in', 'time_out'])
-                : null,
-            'advanceLabel' => $role === 'Department Head' ? 'Forward to HRMO' : 'Validate and apply',
+            'records' => $query->orderByRaw("CASE WHEN status IN ('pending', 'department_reviewed') THEN 0 ELSE 1 END")
+                ->latest('id')->simplePaginate(20)->withQueryString()->through(fn ($row) => $this->row($row, $user)),
+            'selected' => $details,
+            'employeeId' => $employee?->id,
+            'employeeNumber' => $employee?->employee_number,
+            'employeeView' => $self,
+            'employees' => $self ? [] : Employee::query()
+                ->orderBy('last_name')->orderBy('first_name')->orderBy('id')
+                ->get(['id', 'employee_number', 'first_name', 'last_name', 'suffix'])
+                ->map(fn (Employee $option) => [
+                    'id' => $option->id,
+                    'label' => trim("{$option->last_name}, {$option->first_name} {$option->suffix}").' · '.$option->employee_number,
+                ]),
+            'month' => $month,
+            'queueMonth' => $employee ? $month : ($filters['month'] ?? null),
+            'flagged' => (object) $flagged,
+            'punches' => (object) $punches,
+            'canFile' => $canFile,
+            'rawSlots' => (object) $rawSlots,
+            'canManageAttendance' => $user->can('manage-hris-resource', 'attendance'),
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, AttendanceRecomputer $attendance): RedirectResponse
     {
         $user = $request->user();
-        $employee = $user->employee;
-        abort_unless(self::available($user) && $user->role?->name === 'Employee' && $employee && $employee->user_id === $user->id, 403);
+        abort_unless(self::available($user) && $user->role?->name !== 'HRMO Head', 403);
+        $self = $user->role?->name === 'Employee';
         $data = $request->validate([
-            'attendance_record_id' => ['nullable', 'integer'],
-            'time_in' => ['required', 'date_format:Y-m-d\TH:i'],
-            'time_out' => ['required', 'date_format:Y-m-d\TH:i', 'after:time_in'],
+            'employee' => [$self ? 'nullable' : 'required', 'integer', 'min:1'],
+            'work_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'slot' => ['required', Rule::in(AttendanceCorrection::SLOTS)],
+            'proposed_at' => ['required', 'date_format:Y-m-d\TH:i', 'before_or_equal:now'],
             'reason' => ['required', 'string', 'max:2000'],
+            'evidence' => ['nullable', 'string', 'max:2000'],
         ]);
-
-        DB::transaction(function () use ($employee, $data): void {
-            $owner = Employee::query()->lockForUpdate()->findOrFail($employee->id);
-            abort_unless($owner->user_id === $employee->user_id, 403);
-
-            $log = isset($data['attendance_record_id'])
-                ? $owner->attendanceRecords()->lockForUpdate()->findOrFail((int) $data['attendance_record_id'])
-                : null;
-            $start = Carbon::parse($data['time_in']);
-            $end = Carbon::parse($data['time_out']);
-            $date = $start->toDateString();
-            if (($log && $date !== $log->attendance_date) || $start->diffInHours($end) > 24 || $end->isFuture()) {
-                throw ValidationException::withMessages(['time_in' => 'Use the correct attendance date and a completed shift of at most 24 hours.']);
+        $employeeId = $self ? $this->linkedEmployee($user)->id : (int) $data['employee'];
+        abort_if($self && isset($data['employee']) && (int) $data['employee'] !== $employeeId, 403);
+        $date = $data['work_date'];
+        $proposed = Carbon::parse($data['proposed_at']);
+        DB::transaction(function () use ($employeeId, $data, $date, $proposed, $user, $attendance, $self): void {
+            $owner = Employee::query()->lockForUpdate()->findOrFail($employeeId);
+            abort_if($self && $owner->user_id !== $user->id, 403);
+            if ($proposed->toDateString() !== $date) {
+                $schedule = app(ScheduleResolver::class)->resolve($employeeId, $date);
+                $window = $schedule ? app(PunchClassifier::class)->boundaries($date, $schedule) : null;
+                if (! $window || ! $proposed->betweenIncluded($window['am_in_window_start'], $window['pm_out_window_end'])) {
+                    throw ValidationException::withMessages(['proposed_at' => 'Use the work date or a time within the scheduled shift window.']);
+                }
             }
-
-            if (! $log && $owner->attendanceRecords()->where('attendance_date', $date)->exists()) {
-                throw ValidationException::withMessages(['attendance_record_id' => 'An attendance record already exists for this day. Select it to request a correction.']);
+            if (! isset($attendance->reviewSummary($owner, $date, $date)['flagged'][$date])) {
+                throw ValidationException::withMessages(['work_date' => 'Choose a flagged attendance day.']);
             }
-
-            $pending = $owner->attendanceCorrections()->whereIn('status', ['pending', 'department_reviewed']);
-            if ($log) {
-                $pending->where('attendance_record_id', $log->id);
-            } else {
-                $pending->whereNull('attendance_record_id')->whereDate('proposed_time_in', $date);
+            if ($owner->attendanceCorrections()->where('work_date', $date)->where('slot', $data['slot'])
+                ->whereIn('status', self::OPEN_STATUSES)->exists()) {
+                throw ValidationException::withMessages(['slot' => 'This slot already has a pending request.']);
             }
-
-            if ($pending->exists()) {
-                throw ValidationException::withMessages(['attendance_record_id' => 'There is already a correction under review for this record or day.']);
+            $raw = $attendance->employeeDay($owner->id, $date)['punches'];
+            if (! collect($raw)->contains('slot', $data['slot']) && blank($data['evidence'] ?? null)) {
+                throw ValidationException::withMessages(['evidence' => 'No raw punch on record for this slot. Enter an evidence or memo reference.']);
             }
-
-            $owner->attendanceCorrections()->create([
-                'attendance_record_id' => $log?->id,
-                'correction_type' => $log ? 'time_log' : 'missing_day',
-                'proposed_time_in' => $start->toDateTimeString(),
-                'proposed_time_out' => $end->toDateTimeString(),
+            $entry = $owner->attendanceCorrections()->create([
+                'correction_type' => 'slot_override',
+                'work_date' => $date,
+                'slot' => $data['slot'],
+                'proposed_at' => $proposed->toDateTimeString(),
                 'reason' => $data['reason'],
+                'evidence' => $data['evidence'] ?? null,
+                'filed_by' => $user->id,
+                'status' => 'pending',
             ]);
+            $this->audit($user, $entry, 'filed', null);
         });
 
-        return to_route('hris.attendance-corrections.index');
+        return to_route('hris.attendance-corrections.index', [
+            'month' => substr($date, 0, 7),
+            ...($self ? [] : ['employee' => $employeeId]),
+        ]);
     }
 
-    public function review(Request $request, AttendanceCorrection $correction): RedirectResponse
+    public function review(Request $request, AttendanceCorrection $correction, AttendanceRecomputer $attendance): RedirectResponse
     {
         $user = $request->user();
-        $role = $user->role?->name;
-        abort_unless(self::available($user) && $role !== 'Employee', 403);
-        $data = $request->validate(['decision' => ['required', 'in:advance,reject']]);
-
-        DB::transaction(function () use ($user, $role, $data, $correction): void {
+        abort_unless($user->is_active && $user->role?->name === 'HRMO Head', 403);
+        $data = $request->validate([
+            'decision' => ['required', 'in:approve,return,reject'],
+            'comment' => ['required_if:decision,return', 'nullable', 'string', 'max:2000'],
+        ]);
+        DB::transaction(function () use ($user, $data, $correction, $attendance): void {
             $owner = $correction->employee()->lockForUpdate()->firstOrFail();
             $entry = AttendanceCorrection::query()->lockForUpdate()->findOrFail($correction->id);
-
-            abort_if($owner->user_id === $user->id || $owner->id === $user->employee_id, 403);
-
-            if ($role === 'Department Head') {
-                $head = $user->employee;
-                abort_unless($head && $head->user_id === $user->id && $head->department_id && $head->department_id === $owner->department_id, 403);
+            abort_if($entry->filed_by === $user->id || $owner->user_id === $user->id || $owner->id === $user->employee_id, 403);
+            if (! in_array($entry->status, self::OPEN_STATUSES, true)) {
+                throw ValidationException::withMessages(['decision' => 'This request has already been decided.']);
             }
-
-            $expected = $role === 'Department Head' ? 'pending' : 'department_reviewed';
-            if ($entry->status !== $expected || ! $entry->proposed_time_in || ! $entry->proposed_time_out) {
-                throw ValidationException::withMessages(['decision' => 'This request is no longer available for this decision.']);
+            $status = match ($data['decision']) {
+                'approve' => 'approved',
+                'return' => 'returned',
+                'reject' => 'rejected',
+            };
+            if ($status === 'approved' && (! $entry->slot || ! $entry->proposed_at || ! $entry->work_date)) {
+                throw ValidationException::withMessages(['decision' => 'Return this older request and have it filed for a specific slot.']);
             }
-
-            $next = $data['decision'] === 'reject' ? 'rejected' : ($role === 'Department Head' ? 'department_reviewed' : 'approved');
-            if ($next === 'approved') {
-                $times = [
-                    'time_in' => $entry->proposed_time_in,
-                    'time_out' => $entry->proposed_time_out,
-                    'total_hours' => round(Carbon::parse($entry->proposed_time_in)->diffInHours(Carbon::parse($entry->proposed_time_out)), 2),
-                ];
-                if ($entry->attendance_record_id) {
-                    $log = $owner->attendanceRecords()->lockForUpdate()->findOrFail($entry->attendance_record_id);
-                    $log->update($times);
-                } else {
-                    $date = substr($entry->proposed_time_in, 0, 10);
-                    if ($owner->attendanceRecords()->where('attendance_date', $date)->exists()) {
-                        throw ValidationException::withMessages(['decision' => 'A record now exists for this day. Reject this request and have the employee request a correction to that record.']);
-                    }
-                    $log = $owner->attendanceRecords()->create($times + [
-                        'attendance_date' => $date,
-                        'source' => 'approved_correction',
-                        'status' => 'present',
-                    ]);
-                    $entry->attendance_record_id = $log->id;
-                }
-                $entry->approvedBy()->associate($user);
-                $entry->approved_at = now();
+            if ($status === 'approved' && blank($entry->evidence)
+                && ! collect($attendance->employeeDay($owner->id, $entry->work_date)['punches'])->contains('slot', $entry->slot)) {
+                throw ValidationException::withMessages(['decision' => 'No raw punch on record for this slot. Return the request for evidence.']);
             }
-
-            $entry->status = $next;
-            $entry->save();
-            AuditLog::create([
-                'user_id' => $user->id,
-                'action' => 'attendance_correction.'.$next,
-                'model_type' => AttendanceCorrection::class,
-                'model_id' => $entry->id,
+            $entry->update([
+                'status' => $status,
+                'decision_comment' => $data['comment'] ?? null,
+                ...($status === 'approved' ? ['approved_by' => $user->id, 'approved_at' => now()] : []),
             ]);
+            if ($status === 'approved') {
+                $day = $attendance->recomputeEmployeeDay($owner->id, $entry->work_date);
+                $times = array_values(array_filter([$day->am_in_at, $day->am_out_at, $day->pm_in_at, $day->pm_out_at]));
+                for ($i = 1; $i < count($times); $i++) {
+                    if ($times[$i]->lt($times[$i - 1])) {
+                        throw ValidationException::withMessages(['decision' => 'The proposed time puts the calculated slots out of order.']);
+                    }
+                }
+            }
+            $this->audit($user, $entry, $status, $entry->decision_comment);
         });
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Attendance correction decision saved.']);
 
         return back();
+    }
+
+    public function withdraw(Request $request, AttendanceCorrection $correction): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless(self::available($user) && $correction->filed_by === $user->id, 403);
+        DB::transaction(function () use ($user, $correction): void {
+            $owner = $correction->employee()->lockForUpdate()->firstOrFail();
+            $entry = AttendanceCorrection::query()->lockForUpdate()->findOrFail($correction->id);
+            abort_unless($entry->filed_by === $user->id, 403);
+            abort_if($user->role?->name === 'Employee' && ($owner->id !== $user->employee_id || $owner->user_id !== $user->id), 403);
+            if (! in_array($entry->status, self::OPEN_STATUSES, true)) {
+                throw ValidationException::withMessages(['withdraw' => 'Only a pending request can be withdrawn.']);
+            }
+            $entry->update(['status' => 'withdrawn']);
+            $this->audit($user, $entry, 'withdrawn', null);
+        });
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Attendance correction withdrawn.']);
+
+        return back();
+    }
+
+    private function linkedEmployee(User $user): Employee
+    {
+        $employee = $user->employee;
+        abort_unless($employee && $employee->user_id === $user->id, 403);
+
+        return $employee;
+    }
+
+    private function row(AttendanceCorrection $row, User $user): array
+    {
+        return [
+            'id' => $row->id,
+            'date' => $row->work_date ?? $row->attendanceRecord?->attendance_date ?? substr($row->proposed_time_in ?? '', 0, 10),
+            'employee' => $row->employee?->employee_number,
+            'slot' => $row->slot,
+            'proposedAt' => $row->proposed_at,
+            'legacyTimes' => array_values(array_filter([$row->proposed_time_in, $row->proposed_time_out])),
+            'reason' => $row->reason,
+            'evidence' => $row->evidence,
+            'filer' => $row->filer?->name,
+            'status' => $row->status,
+            'comment' => $row->decision_comment,
+            'canWithdraw' => $row->filed_by === $user->id && in_array($row->status, self::OPEN_STATUSES, true),
+            'canReview' => $user->role?->name === 'HRMO Head' && $row->filed_by !== $user->id
+                && $row->employee_id !== $user->employee_id && $row->employee?->user_id !== $user->id
+                && in_array($row->status, self::OPEN_STATUSES, true),
+        ];
+    }
+
+    private function audit(User $user, AttendanceCorrection $entry, string $action, ?string $comment): void
+    {
+        AuditLog::create([
+            'user_id' => $user->id,
+            'action' => 'attendance_correction.'.$action,
+            'model_type' => AttendanceCorrection::class,
+            'model_id' => $entry->id,
+            'metadata' => json_encode(['employee_id' => $entry->employee_id, 'work_date' => $entry->work_date, 'slot' => $entry->slot, 'status' => $entry->status, 'comment' => $comment], JSON_THROW_ON_ERROR),
+        ]);
     }
 }

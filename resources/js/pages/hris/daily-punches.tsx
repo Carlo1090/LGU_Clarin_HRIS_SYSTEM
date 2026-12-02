@@ -3,6 +3,7 @@ import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
 import { Button } from '@/components/ui/button';
 import type { DailyPunchRow } from '@/types/attendance';
+import { attendanceStatusLabel } from '@/lib/attendance-status';
 
 type Props = {
     rows: {
@@ -63,7 +64,8 @@ export default function DailyPunches({
             {departmentUnavailable && (
                 <p role="status" className="workspace-panel p-5 text-sm">
                     Your account has no assigned department. Contact HR to link
-                    your employee record and department so you can view its punches.
+                    your employee record and department so you can view its
+                    punches.
                 </p>
             )}
 
@@ -75,12 +77,15 @@ export default function DailyPunches({
                         </h2>
                         <p className="text-sm text-muted-foreground">
                             Device times are shown as recorded in {timezone}.
-                            Slots are assigned using the effective work schedule.
+                            Slots are assigned using the effective work
+                            schedule.
                         </p>
                     </div>
                     {!departmentUnavailable && (
                         <Button asChild variant="outline">
-                            <a href={exportHref(filters)}>Export Excel workbook</a>
+                            <a href={exportHref(filters)}>
+                                Export Excel workbook
+                            </a>
                         </Button>
                     )}
                 </div>
@@ -235,19 +240,51 @@ export default function DailyPunches({
                                                         : undefined
                                                 }
                                             >
-                                                {punches[0]?.time ?? (missing ? 'Missing' : '—')}
+                                                {row.correction_times[key] ? (
+                                                    <>
+                                                        {
+                                                            row
+                                                                .correction_times[
+                                                                key
+                                                            ]
+                                                        }
+                                                        <span className="block text-xs text-muted-foreground">
+                                                            Approved correction
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    (punches[0]?.time ??
+                                                    (missing ? 'Missing' : '—'))
+                                                )}
                                             </td>
                                         );
                                     })}
                                     <td className="min-w-44 space-y-1 p-3 text-xs">
                                         {row.status && (
-                                            <p className="font-semibold capitalize">{row.status.replaceAll('_', ' ')}</p>
+                                            <p className="font-semibold capitalize">
+                                                {attendanceStatusLabel(
+                                                    row.status,
+                                                )}
+                                            </p>
                                         )}
                                         {row.schedule_id !== null && (
                                             <>
-                                                <p>{row.schedule_source === 'department' ? 'Department' : 'Override'} schedule #{row.schedule_id}</p>
-                                                <p>Late {row.late_minutes_am} min AM / {row.late_minutes_pm} min PM</p>
-                                                <p>Undertime {row.undertime_minutes} min</p>
+                                                <p>
+                                                    {row.schedule_source ===
+                                                    'department'
+                                                        ? 'Department'
+                                                        : 'Override'}{' '}
+                                                    schedule #{row.schedule_id}
+                                                </p>
+                                                <p>
+                                                    Late {row.late_minutes_am}{' '}
+                                                    min AM /{' '}
+                                                    {row.late_minutes_pm} min PM
+                                                </p>
+                                                <p>
+                                                    Undertime{' '}
+                                                    {row.undertime_minutes} min
+                                                </p>
                                             </>
                                         )}
                                     </td>
@@ -266,12 +303,26 @@ export default function DailyPunches({
                                         <ol className="grid gap-2 text-xs">
                                             {row.punches.map((punch) => (
                                                 <li key={punch.id}>
-                                                    <span className="font-medium tabular-nums">{punch.punched_at}</span>
+                                                    <span className="font-medium tabular-nums">
+                                                        {punch.punched_at}
+                                                    </span>
                                                     <span className="ml-2">
-                                                        {slots.find(({ key }) => key === punch.derived_slot)?.label ?? (punch.is_duplicate ? 'Merged duplicate' : 'Unassigned')}
+                                                        {slots.find(
+                                                            ({ key }) =>
+                                                                key ===
+                                                                punch.derived_slot,
+                                                        )?.label ??
+                                                            (punch.is_duplicate
+                                                                ? 'Merged duplicate'
+                                                                : 'Unassigned')}
                                                     </span>
                                                     <span className="block text-muted-foreground">
-                                                        Device status {punch.punch_state ?? 'unknown'} · {punch.verify_label} · Device {punch.device_id ?? '—'}
+                                                        Device status{' '}
+                                                        {punch.punch_state ??
+                                                            'unknown'}{' '}
+                                                        · {punch.verify_label} ·
+                                                        Device{' '}
+                                                        {punch.device_id ?? '—'}
                                                     </span>
                                                 </li>
                                             ))}
@@ -291,7 +342,12 @@ export default function DailyPunches({
                                             <Link
                                                 className="mt-2 block font-medium text-foreground underline underline-offset-4"
                                                 href="/hris/attendance/logs"
-                                                data={{ month: filters.start_date.slice(0, 7) }}
+                                                data={{
+                                                    month: filters.start_date.slice(
+                                                        0,
+                                                        7,
+                                                    ),
+                                                }}
                                             >
                                                 Open biometric log imports
                                             </Link>

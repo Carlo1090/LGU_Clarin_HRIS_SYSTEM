@@ -19,7 +19,7 @@ beforeEach(function () {
 });
 
 test('employee dashboard charts and records contain only their own data', function () {
-    $user = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'Employee'])->id]);
+    $user = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
     $other = Employee::factory()->create(['first_name' => 'Private other employee']);
@@ -45,8 +45,8 @@ test('employee dashboard charts and records contain only their own data', functi
         ->where('analytics.records.data.0.href', '/hris/portal/my-leave-requests'));
 });
 
-test('department dashboard charts are scoped to the linked head department', function () {
-    $user = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'Department Head'])->id]);
+test('HR Office dashboard charts summarize the municipal workforce', function () {
+    $user = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $office = Department::factory()->create();
     $head = Employee::factory()->create(['user_id' => $user->id, 'department_id' => $office->id]);
     $user->forceFill(['employee_id' => $head->id])->save();
@@ -54,19 +54,20 @@ test('department dashboard charts are scoped to the linked head department', fun
     AttendanceRecord::factory()->create(['employee_id' => $staff->id, 'attendance_date' => '2026-11-02', 'status' => 'present']);
     AttendanceRecord::factory()->create(['attendance_date' => '2026-11-02', 'status' => 'absent']);
     $leave = LeaveApplication::factory()->create(['employee_id' => $staff->id, 'start_date' => '2026-11-20', 'end_date' => '2026-11-21']);
-    LeaveApplication::factory()->create(['start_date' => '2026-11-20', 'end_date' => '2026-11-21']);
+    $otherLeave = LeaveApplication::factory()->create(['start_date' => '2026-11-20', 'end_date' => '2026-11-21']);
 
     $this->actingAs($user)->get('/dashboard')->assertInertia(fn (Assert $page) => $page
-        ->where('analytics.scope', $office->name)
-        ->where('analytics.distribution.data.0.value', 2)
+        ->where('analytics.scope', 'Municipal workforce')
+        ->where('analytics.distribution.data.0.value', 4)
         ->where('analytics.bars.data.5.primary', 1)
-        ->where('analytics.bars.data.5.tertiary', 0)
-        ->has('analytics.records.data', 1)
-        ->where('analytics.records.data.0.id', 'leave-'.$leave->id));
+        ->where('analytics.bars.data.5.tertiary', 1)
+        ->has('analytics.records.data', 2)
+        ->where('analytics.records.data.0.id', 'leave-'.$otherLeave->id)
+        ->where('analytics.records.data.1.id', 'leave-'.$leave->id));
 });
 
-test('a mismatched employee link cannot expose department or personal charts', function () {
-    $user = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'Department Head'])->id]);
+test('a mismatched employee link cannot expose personal charts to an employee', function () {
+    $user = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $otherUser = User::factory()->create();
     $other = Employee::factory()->create(['user_id' => $otherUser->id]);
     $user->forceFill(['employee_id' => $other->id])->save();
@@ -81,20 +82,18 @@ test('a mismatched employee link cannot expose department or personal charts', f
 });
 
 test('reporting periods are validated and supported periods build complete month series', function () {
-    $user = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'HRMO Head'])->id]);
+    $user = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $this->actingAs($user)->get('/dashboard?months=12')->assertInertia(fn (Assert $page) => $page
         ->where('analytics.period.months', 12)->has('analytics.bars.data', 12)->has('analytics.activity.data', 12));
     $this->get('/dashboard?months=99')->assertSessionHasErrors('months');
 });
 
-test('mis dashboard reports system activity without personnel records', function () {
-    $user = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'MIS Administrator'])->id]);
+test('HRMO Head dashboard uses HR analytics rather than removed MIS role analytics', function () {
+    $user = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     LeaveApplication::factory()->create(['start_date' => '2026-11-20', 'end_date' => '2026-11-21']);
     $this->actingAs($user)->get('/dashboard')->assertInertia(fn (Assert $page) => $page
-        ->where('analytics.scope', 'System administration')
-        ->where('analytics.distribution.title', 'Account status')
-        ->where('analytics.records.title', 'Recent sign-in activity')
-        ->where('analytics.records.data', []));
+        ->where('analytics.scope', 'Municipal workforce')
+        ->where('analytics.distribution.title', 'Workforce status'));
 });
 
 test('notifications are private and only their owner can mark them as read', function () {

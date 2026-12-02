@@ -8,7 +8,6 @@ import {
     UsersRound,
 } from 'lucide-react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
-import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import RecordPagination, {
     type RecordPageLink,
 } from '@/components/record-pagination';
@@ -16,6 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import PersonAvatar from '@/components/person-avatar';
+import { attendanceStatusLabel } from '@/lib/attendance-status';
 
 type EmployeeAttendance = {
     id: number;
@@ -25,7 +25,8 @@ type EmployeeAttendance = {
     department: string | null;
     attendance_complete_days: number;
     attendance_review_days: number;
-    dtr_url: string;
+    requests_pending: number;
+    review_days: { date: string; finding: string | null; state: string }[];
 };
 
 export type AttendanceDirectoryProps = {
@@ -50,7 +51,7 @@ const statuses = {
         badge: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
     },
     review: {
-        label: 'Needs review',
+        label: 'Employees with flagged days',
         icon: CalendarClock,
         badge: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
     },
@@ -74,7 +75,8 @@ export default function AttendanceDirectory({
     unlinkedMachineIds,
     records,
 }: AttendanceDirectoryProps) {
-    const search = new URL(usePage().url, 'http://localhost').searchParams;
+    const { url } = usePage();
+    const search = new URL(url, 'http://localhost').searchParams;
     const totals = { complete: 0, review: 0, empty: 0 };
     for (const employee of records.data) totals[statusFor(employee)]++;
     const monthLabel = new Intl.DateTimeFormat('en-PH', {
@@ -90,7 +92,7 @@ export default function AttendanceDirectory({
         },
         ...(['complete', 'review', 'empty'] as const).map((key) => ({
             ...statuses[key],
-            count: totals[key] + (key === 'review' ? unlinkedMachineIds : 0),
+            count: totals[key],
         })),
     ];
 
@@ -122,7 +124,9 @@ export default function AttendanceDirectory({
                                 className="text-sm underline"
                                 href={`/hris/attendance/logs?month=${attendanceMonth}&unassigned=1`}
                             >
-                                {unlinkedMachineIds} unlinked machine {unlinkedMachineIds === 1 ? 'ID' : 'IDs'} this month
+                                {unlinkedMachineIds} unlinked machine{' '}
+                                {unlinkedMachineIds === 1 ? 'ID' : 'IDs'} this
+                                month
                             </Link>
                         )}
                     </div>
@@ -187,7 +191,6 @@ export default function AttendanceDirectory({
                 {records.data.length > 0 ? (
                     <ul className="divide-y border-t">
                         {records.data.map((employee) => {
-                            const status = statuses[statusFor(employee)];
                             return (
                                 <li
                                     key={employee.id}
@@ -209,38 +212,70 @@ export default function AttendanceDirectory({
                                             </p>
                                         </div>
                                     </div>
-                                    <div>
-                                        <Badge className={status.badge}>
-                                            {status.label}
+                                    <div className="flex flex-wrap gap-1">
+                                        <Badge
+                                            className={
+                                                employee.attendance_review_days
+                                                    ? statuses.review.badge
+                                                    : statuses.empty.badge
+                                            }
+                                        >
+                                            Flagged days ·{' '}
+                                            {employee.attendance_review_days}
                                         </Badge>
-                                        {employee.attendance_complete_days +
-                                            employee.attendance_review_days >
-                                            0 && (
-                                            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                                                {
-                                                    employee.attendance_complete_days
-                                                }{' '}
-                                                complete ·{' '}
-                                                {
-                                                    employee.attendance_review_days
-                                                }{' '}
-                                                to review
-                                            </p>
-                                        )}
+                                        <Badge variant="outline">
+                                            Requests pending ·{' '}
+                                            {employee.requests_pending}
+                                        </Badge>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <Button asChild variant="outline" size="sm">
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                        >
                                             <Link
                                                 href="/hris/attendance/daily-punches"
-                                                data={{ month: attendanceMonth, employee: employee.id }}
+                                                data={{
+                                                    month: attendanceMonth,
+                                                    employee: employee.id,
+                                                }}
                                             >
                                                 Daily punches
                                             </Link>
                                         </Button>
-                                        <DailyTimeRecordDialog
-                                            url={employee.dtr_url}
-                                        />
                                     </div>
+                                    {employee.review_days.length > 0 && (
+                                        <details className="text-sm sm:col-span-full">
+                                            <summary className="cursor-pointer">
+                                                Day details
+                                            </summary>
+                                            <ul className="mt-2 divide-y rounded-md border px-3">
+                                                {employee.review_days.map(
+                                                    ({
+                                                        date,
+                                                        finding,
+                                                        state,
+                                                    }) => (
+                                                        <li
+                                                            key={date}
+                                                            className="grid gap-1 py-2 sm:grid-cols-3"
+                                                        >
+                                                            <span>{date}</span>
+                                                            <span>
+                                                                {finding
+                                                                    ? attendanceStatusLabel(
+                                                                          finding,
+                                                                      )
+                                                                    : 'Resolved'}
+                                                            </span>
+                                                            <span>{state}</span>
+                                                        </li>
+                                                    ),
+                                                )}
+                                            </ul>
+                                        </details>
+                                    )}
                                 </li>
                             );
                         })}

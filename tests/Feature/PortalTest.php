@@ -1,6 +1,10 @@
 <?php
 
+use App\Attendance\Models\DepartmentSchedule;
+use App\Models\AttendanceImport;
+use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
+use App\Models\AuditLog;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveType;
@@ -12,13 +16,14 @@ use App\Models\Position;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
 
 test('employee portal returns only the signed-in employee records', function () {
-    $role = Role::factory()->create(['name' => 'Employee']);
+    $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $role->id]);
     $employee = Employee::factory()->create(['user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
@@ -40,8 +45,8 @@ test('employee portal returns only the signed-in employee records', function () 
     $this->get('/hris/portal/staffing')->assertForbidden();
 });
 
-test('HR navigation puts daily work before attendance corrections', function () {
-    $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+test('HR navigation includes attendance records and omits a separate corrections entry', function () {
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
 
     $this->actingAs($hr)->get('/hris/attendance')
         ->assertOk()
@@ -49,13 +54,16 @@ test('HR navigation puts daily work before attendance corrections', function () 
             ->where('hrisNavigation.0.href', '/hris/attendance')
             ->where('hrisNavigation.1.href', '/hris/employees')
             ->where('hrisNavigation.2.href', '/hris/leave-applications')
-            ->where('hrisNavigation.3.href', '/hris/attendance-corrections'));
+            ->where('canViewAttendanceCorrections', true)
+            ->where('hrisNavigation', fn ($items) => ! collect($items)->contains('title', 'Attendance corrections')));
+
+    $this->get('/hris/attendance-corrections')->assertRedirect('/hris/attendance/corrections');
 });
 
 test('DTR preview returns the selected cutoff and respects attendance access', function () {
     $this->withoutVite();
 
-    $employeeRole = Role::factory()->create(['name' => 'Employee']);
+    $employeeRole = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $employeeRole->id]);
     $employee = Employee::factory()->create(['user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
@@ -92,19 +100,19 @@ test('DTR preview returns the selected cutoff and respects attendance access', f
     $this->get("/hris/attendance/dtr/{$other->id}")->assertForbidden();
     $this->getJson("/hris/attendance/dtr/{$other->id}")->assertForbidden();
 
-    $departmentHeadRole = Role::factory()->create(['name' => 'Department Head']);
+    $departmentHeadRole = Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web']);
     $head = User::factory()->create(['role_id' => $departmentHeadRole->id, 'employee_id' => $employee->id]);
     $this->actingAs($head)->get($url)->assertOk();
-    $this->get("/hris/attendance/dtr/{$other->id}")->assertForbidden();
+    $this->get("/hris/attendance/dtr/{$other->id}")->assertOk();
 
-    $hrRole = Role::factory()->create(['name' => 'HR Officer']);
+    $hrRole = Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web']);
     $hr = User::factory()->create(['role_id' => $hrRole->id]);
     $this->actingAs($hr)->get($url)->assertOk();
 });
 
 test('DTR demo shows a sample workday, undertime and leave without creating attendance', function () {
     $this->withoutVite();
-    $hr = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'HR Officer'])->id]);
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
 
     $this->actingAs($hr)->get('/hris/attendance/dtr/demo')
         ->assertOk()
@@ -123,12 +131,12 @@ test('DTR demo shows a sample workday, undertime and leave without creating atte
         ->assertJsonPath('demo', true)
         ->assertJsonPath('records.20.undertimeMinutes', 20);
 
-    $other = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'Accountant'])->id]);
-    $this->actingAs($other)->getJson('/hris/attendance/dtr/demo')->assertForbidden();
+    $other = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $this->actingAs($other)->getJson('/hris/attendance/dtr/demo')->assertOk();
 });
 
 test('mayor staffing shows summary counts and employee pages are forbidden', function () {
-    $role = Role::factory()->create(['name' => 'Mayor']);
+    $role = Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $role->id]);
     $department = Department::factory()->create(['name' => 'Treasury']);
     $position = Position::factory()->create(['department_id' => $department->id]);
@@ -158,7 +166,7 @@ test('mayor staffing shows summary counts and employee pages are forbidden', fun
 });
 
 test('employees see only generated payslips for their own released payroll', function () {
-    $role = Role::factory()->create(['name' => 'Employee']);
+    $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $role->id]);
     $employee = Employee::factory()->create(['user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
@@ -185,7 +193,7 @@ test('employees see only generated payslips for their own released payroll', fun
 });
 
 test('employees can submit pending leave for themselves and cannot submit overlapping requests', function () {
-    $role = Role::factory()->create(['name' => 'Employee']);
+    $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $role->id]);
     $employee = Employee::factory()->create(['user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
@@ -237,24 +245,15 @@ test('leave advances through authorized reviewers and charges the balance once',
         'status' => 'pending',
     ]);
 
-    $departmentRole = Role::factory()->create(['name' => 'Department Head']);
-    $departmentHead = User::factory()->create(['role_id' => $departmentRole->id]);
-    $headEmployee = Employee::factory()->create(['user_id' => $departmentHead->id]);
-    $departmentHead->forceFill(['employee_id' => $headEmployee->id])->save();
-    $officer = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'HR Officer'])->id]);
-    $hrmo = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'HRMO Head'])->id]);
+    $hrOffice = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $hrmo = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $url = "/hris/leave-applications/{$leave->id}/review";
 
-    $this->actingAs($departmentHead)->post($url, ['decision' => 'advance'])->assertForbidden();
-    $headEmployee->update(['department_id' => $employee->department_id]);
-    $departmentHead->unsetRelation('employee');
     $this->actingAs($hrmo)->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
-    $this->actingAs($departmentHead)->post($url, ['decision' => 'advance'])->assertRedirect();
-    expect($leave->refresh()->status)->toBe('department_reviewed');
-
-    $this->actingAs($officer)->post($url, ['decision' => 'advance'])->assertRedirect();
+    $this->actingAs($hrOffice)->post($url, ['decision' => 'advance'])->assertRedirect();
     expect($leave->refresh()->status)->toBe('hr_validated');
     expect($credit->refresh()->remaining_days)->toBe(5);
+    $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
 
     $this->actingAs($hrmo)->post($url, ['decision' => 'advance'])->assertRedirect();
     expect($leave->refresh()->status)->toBe('approved');
@@ -264,62 +263,129 @@ test('leave advances through authorized reviewers and charges the balance once',
     $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
     $this->put("/hris/leave-applications/{$leave->id}", ['status' => 'pending'])->assertForbidden();
     expect($credit->refresh()->remaining_days)->toBe(3);
-    $this->assertDatabaseCount('audit_logs', 3);
+    $this->assertDatabaseCount('audit_logs', 2);
 });
 
-test('attendance corrections update the time record only after department and HR review', function () {
-    $user = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'Employee'])->id]);
-    $employee = Employee::factory()->create(['user_id' => $user->id]);
+test('activated employees and HR officers file slot corrections for HRMO decision without editing punches', function () {
+    $this->travelTo(Carbon::parse('2026-11-26 12:00:00'));
+    $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
+    $user = User::factory()->for($role)->create();
+    $employee = Employee::factory()->create(['user_id' => $user->id, 'last_name' => 'Zulu', 'biometric_id' => 1090, 'date_hired' => '2020-01-01']);
     $user->forceFill(['employee_id' => $employee->id])->save();
-    $log = AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'attendance_date' => '2026-11-01', 'time_out' => null]);
-    $otherLog = AttendanceRecord::factory()->create(['attendance_date' => '2026-11-01']);
-    $path = '/hris/attendance-corrections';
+    $other = Employee::factory()->create(['last_name' => 'Adams']);
+    $officer = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $hrmo = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+    AuditLog::create(['user_id' => $user->id, 'action' => 'employee.activation_completed']);
+    DepartmentSchedule::create([
+        'department_id' => $employee->department_id,
+        'am_in' => '08:00', 'am_out' => '12:00', 'pm_in' => '13:00', 'pm_out' => '17:00',
+        'effective_from' => '2026-11-01',
+    ]);
+    $batch = AttendanceImport::create(['file_name' => 'test.dat', 'status' => 'completed']);
+    foreach (['08:00:00', '12:00:00', '17:00:00'] as $time) {
+        AttendancePunch::create([
+            'attendance_import_id' => $batch->id, 'import_batch_id' => $batch->id,
+            'biometric_id' => 1090, 'machine_user_id' => 1090, 'device_id' => 1,
+            'punched_at' => '2026-11-18 '.$time, 'created_at' => now(),
+        ]);
+    }
+    $raw = AttendancePunch::orderBy('id')->get()->toArray();
+    $path = '/hris/attendance/corrections';
     $data = [
-        'attendance_record_id' => $log->id,
-        'time_in' => '2026-11-01T08:00',
-        'time_out' => '2026-11-01T16:00',
-        'reason' => 'Missing time out',
+        'work_date' => '2026-11-18',
+        'slot' => 'pm_in',
+        'proposed_at' => '2026-11-18T13:05',
+        'reason' => 'Missed lunch return punch',
+        'evidence' => 'Memo 18',
     ];
 
-    $this->actingAs($user)->post($path, array_replace($data, ['attendance_record_id' => $otherLog->id]))->assertNotFound();
-    $this->post($path, $data)->assertRedirect($path);
-    $this->post($path, $data)->assertSessionHasErrors('attendance_record_id');
-    $entry = $log->corrections()->sole();
+    $this->actingAs($user)->get('/hris/portal/my-leave-credits')->assertRedirect('/hris/my-profile');
+    $this->get('/hris/portal/my-attendance')->assertInertia(fn (Assert $page) => $page->where('correctionsUrl', $path));
+    $this->get($path."?employee={$other->id}")->assertForbidden();
+    $this->get($path)->assertInertia(fn (Assert $page) => $page
+        ->where('employeeId', $employee->id)
+        ->has('employees', 0)
+        ->where('flagged.2026-11-18', 'incomplete')
+        ->has('punches.2026-11-18', 3));
+    $this->post($path, $data + ['employee' => $other->id])->assertForbidden();
+    $this->post($path, array_replace($data, ['reason' => '']))->assertSessionHasErrors('reason');
+    $this->post($path, array_replace($data, ['evidence' => '']))->assertSessionHasErrors('evidence');
+    $this->post($path, array_replace($data, ['work_date' => '2026-11-19', 'proposed_at' => '2026-11-19T13:05']))
+        ->assertSessionHasErrors('work_date');
+    $this->post($path, $data)->assertRedirect($path.'?month=2026-11');
+    $this->post($path, $data)->assertSessionHasErrors('slot');
+    $withdrawn = $employee->attendanceCorrections()->sole();
+    $withdrawUrl = "{$path}/{$withdrawn->id}/withdraw";
+    $this->actingAs($officer)->post($withdrawUrl)->assertForbidden();
+    $this->actingAs($user)->post($withdrawUrl)->assertRedirect();
+    $this->post($withdrawUrl)->assertSessionHasErrors('withdraw');
+    $this->assertDatabaseHas('audit_logs', ['action' => 'attendance_correction.withdrawn', 'user_id' => $user->id, 'model_id' => $withdrawn->id]);
+    $this->post($path, $data)->assertRedirect();
+    $original = $employee->attendanceCorrections()->where('status', 'pending')->sole();
+    $review = "{$path}/{$original->id}/review";
+    $this->post($review, ['decision' => 'approve'])->assertRedirect('/hris/my-profile');
+    $this->actingAs($officer)->post($review, ['decision' => 'approve'])->assertForbidden();
+    $this->get($path.'?employee=&month=2026-11')->assertInertia(fn (Assert $page) => $page
+        ->where('employeeId', null)
+        ->where('employees.0.id', $other->id)
+        ->where('employees.1.id', $employee->id)
+        ->where('records.data.0.id', $original->id));
+    $this->get($path.'?month=2026-10')->assertInertia(fn (Assert $page) => $page
+        ->has('records.data', 0));
 
-    $head = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'Department Head'])->id]);
-    $headEmployee = Employee::factory()->create(['user_id' => $head->id, 'department_id' => $employee->department_id]);
-    $head->forceFill(['employee_id' => $headEmployee->id])->save();
-    $hr = User::factory()->create(['role_id' => Role::factory()->create(['name' => 'HR Officer'])->id]);
-    $review = "{$path}/{$entry->id}/review";
+    $this->actingAs($hrmo)->post($path, $data + ['employee' => $employee->id])->assertForbidden();
+    $this->get($path.'?request='.$original->id)->assertInertia(fn (Assert $page) => $page
+        ->where('selected.canReview', true)->where('selected.evidence', 'Memo 18')
+        ->where('selected.hasRawSlot', false)->has('selected.punches', 3));
+    $this->post($review, ['decision' => 'return'])->assertSessionHasErrors('comment');
+    $this->post($review, ['decision' => 'return', 'comment' => 'Please confirm the return time.'])->assertRedirect();
+    $this->actingAs($user)->get($path.'?request='.$original->id)->assertInertia(fn (Assert $page) => $page
+        ->where('selected.status', 'returned')->where('selected.comment', 'Please confirm the return time.'));
 
-    $this->actingAs($hr)->post($review, ['decision' => 'advance'])->assertSessionHasErrors('decision');
-    $this->actingAs($head)->post($review, ['decision' => 'advance'])->assertRedirect();
-    expect($entry->refresh()->status)->toBe('department_reviewed');
-    expect($log->refresh()->time_out)->toBeNull();
-    $this->actingAs($hr)->post($review, ['decision' => 'advance'])->assertRedirect();
-    expect($entry->refresh()->status)->toBe('approved');
-    expect($log->refresh()->time_out)->toBe('2026-11-01 16:00:00');
-    expect((float) $log->total_hours)->toBe(8.0);
-    $this->assertDatabaseCount('audit_logs', 2);
+    $this->post($path, array_replace($data, ['slot' => 'am_in', 'proposed_at' => '2026-11-18T08:05', 'evidence' => '']))->assertRedirect();
+    $rejected = $employee->attendanceCorrections()->where('status', 'pending')->sole();
+    $this->actingAs($hrmo)->post("{$path}/{$rejected->id}/review", ['decision' => 'reject'])->assertRedirect();
+    $this->assertDatabaseHas('audit_logs', ['action' => 'attendance_correction.rejected', 'user_id' => $hrmo->id, 'model_id' => $rejected->id]);
 
-    $missing = array_replace($data, [
-        'attendance_record_id' => null,
-        'time_in' => '2026-11-02T08:00',
-        'time_out' => '2026-11-02T16:00',
+    $officerData = $data + ['employee' => $employee->id];
+    $this->actingAs($officer)->post($path, $officerData)->assertRedirect();
+    $entry = $employee->attendanceCorrections()->where('status', 'pending')->sole();
+    $this->assertSame($officer->id, $entry->filed_by);
+    $attendanceUrl = '/hris/attendance?month=2026-11&q='.$employee->employee_number;
+    $this->actingAs($hrmo)->get($attendanceUrl)
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('records.data.0.requests_pending', 1)
+            ->where('records.data.0.review_days.0.state', 'Requested'));
+    $entry->update(['filed_by' => $hrmo->id]);
+    $this->post("{$path}/{$entry->id}/review", ['decision' => 'approve'])->assertForbidden();
+    $entry->update(['filed_by' => $officer->id, 'proposed_at' => '2026-11-18 18:00:00']);
+    $this->post("{$path}/{$entry->id}/review", ['decision' => 'approve'])->assertSessionHasErrors('decision');
+    expect($entry->refresh()->status)->toBe('pending');
+    $entry->update(['proposed_at' => '2026-11-18 13:05:00']);
+    $this->post("{$path}/{$entry->id}/review", ['decision' => 'approve'])->assertRedirect();
+    $this->post("{$path}/{$entry->id}/review", ['decision' => 'approve'])->assertSessionHasErrors('decision');
+    $this->assertDatabaseHas('attendance_daily', [
+        'employee_id' => $employee->id, 'work_date' => '2026-11-18',
+        'status' => 'complete', 'pm_in_at' => '2026-11-18 13:05:00', 'late_minutes_pm' => 5,
     ]);
-    $this->actingAs($user)->post($path, $missing)->assertRedirect($path);
-    $this->post($path, $missing)->assertSessionHasErrors('attendance_record_id');
-    $request = $employee->attendanceCorrections()->whereNull('attendance_record_id')->sole();
-    $missingReview = "{$path}/{$request->id}/review";
-    expect($employee->attendanceRecords()->where('attendance_date', '2026-11-02')->exists())->toBeFalse();
+    $this->assertDatabaseCount('attendance_records', 0);
+    $this->assertSame($raw, AttendancePunch::orderBy('id')->get()->toArray());
+    $this->assertDatabaseHas('audit_logs', ['action' => 'attendance_correction.filed', 'user_id' => $officer->id, 'model_id' => $entry->id]);
+    $this->assertDatabaseHas('audit_logs', ['action' => 'attendance_correction.returned', 'user_id' => $hrmo->id, 'model_id' => $original->id]);
+    $this->assertDatabaseHas('audit_logs', ['action' => 'attendance_correction.approved', 'user_id' => $hrmo->id, 'model_id' => $entry->id]);
 
-    $this->actingAs($head)->post($missingReview, ['decision' => 'advance'])->assertRedirect();
-    expect($request->refresh()->attendance_record_id)->toBeNull();
+    $this->get($attendanceUrl)->assertInertia(fn (Assert $page) => $page
+        ->where('records.data.0.attendance_review_days', 0)
+        ->where('records.data.0.requests_pending', 0)
+        ->where('records.data.0.review_days.0.state', 'Approved'));
+    $this->get('/hris/attendance/daily-punches?start_date=2026-11-18&end_date=2026-11-18&employee='.$employee->id)
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('rows.data.0.correction_times.PM_IN', '13:05:00')->has('rows.data.0.punches', 3));
 
-    $this->actingAs($hr)->post($missingReview, ['decision' => 'advance'])->assertRedirect();
-    $newLog = $employee->attendanceRecords()->where('attendance_date', '2026-11-02')->sole();
-    expect($request->refresh()->attendance_record_id)->toBe($newLog->id);
-    expect($newLog->source)->toBe('approved_correction');
-    $this->post($missingReview, ['decision' => 'advance'])->assertSessionHasErrors('decision');
-
+    $this->actingAs($user)->get($path.'?request='.$entry->id)
+        ->assertInertia(fn (Assert $page) => $page->where('selected.status', 'approved'));
+    $this->getJson("/hris/attendance/dtr/{$employee->id}?month=2026-11")
+        ->assertOk()
+        ->assertJsonPath('records.18.pmIn', '13:05')
+        ->assertJsonPath('records.18.correctionNotes.pm_in', "PM in 13:05 corrected by {$hrmo->name} on 2026-11-26");
 });

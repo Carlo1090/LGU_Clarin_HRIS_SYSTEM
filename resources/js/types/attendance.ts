@@ -9,6 +9,7 @@ export type ImportBatchSummary = {
     id: number;
     file_name: string;
     status: 'pending' | 'processing' | 'completed' | 'failed';
+    excluded_at: string | null;
     error_message?: string | null;
     total_lines: number;
     inserted_count: number;
@@ -38,6 +39,8 @@ export type BiometricPunchGroup = {
     employee_number: string | null;
     first_name: string | null;
     last_name: string | null;
+    multiple_owners: boolean;
+    unlinked_count: number;
     punch_count: number;
     first_punch: string;
     last_punch: string;
@@ -73,6 +76,7 @@ export type DailyPunchRow = {
     employee_number: string | null;
     department_name: string | null;
     slots: Record<string, DailyPunchSlot[]>;
+    correction_times: Partial<Record<string, string>>;
     punches: DailyPunch[];
     flags: {
         missing: boolean;

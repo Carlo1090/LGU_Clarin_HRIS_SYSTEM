@@ -26,7 +26,7 @@ test('demo dashboard seeding is local only, repeatable, and populates HR analyti
         expect([Employee::count(), AttendanceRecord::count(), LeaveApplication::count(), Payroll::count(), PrivacyRequest::count()])->toBe($counts);
         expect($counts[0])->toBe(12)->and($counts[1])->toBeGreaterThan(0)->and($counts[2])->toBeGreaterThan(0)->and($counts[3])->toBeGreaterThan(0)->and($counts[4])->toBeGreaterThan(0);
 
-        $officer = User::where('email', 'hr-officer@example.com')->firstOrFail();
+        $officer = User::where('email', 'hr-office@example.com')->firstOrFail();
         $this->withoutVite()->actingAs($officer)->get('/dashboard')->assertInertia(fn (Assert $page) => $page
             ->where('analytics.scope', 'Municipal workforce')
             ->has('analytics.records.data')

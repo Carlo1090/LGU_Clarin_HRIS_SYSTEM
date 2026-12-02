@@ -1,3 +1,4 @@
+import { useFeedback } from '@/components/feedback-provider';
 import { useTableSearch } from '@/components/table-search';
 import PersonAvatar from '@/components/person-avatar';
 import { Head, Link, router, useForm } from '@inertiajs/react';
@@ -45,7 +46,9 @@ function Paging({
 
 export default function ImportAttendanceLogs({
     batch,
+    completedBatches,
     groups,
+    canLink,
     unassigned,
     assigned,
     month,
@@ -53,7 +56,12 @@ export default function ImportAttendanceLogs({
     punches,
 }: {
     batch: ImportBatchSummary | null;
+    completedBatches: Pick<
+        ImportBatchSummary,
+        'id' | 'file_name' | 'excluded_at'
+    >[];
     groups: Page<BiometricPunchGroup>;
+    canLink: boolean;
     unassigned: boolean;
     assigned: boolean;
     month: string | null;
@@ -91,6 +99,7 @@ export default function ImportAttendanceLogs({
             g.last_punch,
         ],
     );
+    const feedback = useFeedback();
     const inputRef = useRef<HTMLInputElement>(null);
     const form = useForm<{ file: File | null }>({
         file: null,
@@ -98,9 +107,26 @@ export default function ImportAttendanceLogs({
     const monthFilter = month ? { month } : {};
 
     function importSelectedFile(file: File) {
+        if (!navigator.onLine) return;
+        const notification = feedback.progress('Submitting attendance log...');
+        const failed = () =>
+            notification.error(
+                'Attendance import could not be submitted. Check your connection and try again.',
+                () => importSelectedFile(file),
+            );
         form.transform(() => ({ file, confirm: true }));
         form.post(logsUrl, {
+            onCancel: notification.cancel,
+            onError: notification.cancel,
+            onHttpException: () => {
+                failed();
+            },
+            onNetworkError: () => {
+                notification.cancel();
+                // The connection listener explains the uncertain result; the server may have received the file.
+            },
             onSuccess: () => {
+                notification.success('Attendance log submitted.');
                 form.reset();
                 if (inputRef.current) {
                     inputRef.current.value = '';
@@ -109,13 +135,27 @@ export default function ImportAttendanceLogs({
         });
     }
 
-    function deleteImport() {
+    async function updateExclusion() {
         if (!batch) return;
-        if (!window.confirm(`Delete imported logs from "${batch.file_name}"?`)) return;
+        const excluded = !batch.excluded_at;
+        const action = excluded ? 'Exclude' : 'Restore';
 
-        router.delete(`/hris/attendance/logs/${batch.id}`, {
-            preserveScroll: true,
-        });
+        if (
+            !(await feedback.confirm(
+                `${action} imported logs from "${batch.file_name}"?`,
+                action,
+            ))
+        ) {
+            return;
+        }
+
+        router.patch(
+            `${logsUrl}/${batch.id}/exclusion`,
+            { excluded },
+            {
+                preserveScroll: true,
+            },
+        );
     }
 
     function confirmAndShowAll() {
@@ -175,11 +215,37 @@ export default function ImportAttendanceLogs({
                         >
                             {form.progress && form.progress.percentage !== 100
                                 ? `Uploading ${form.progress.percentage ?? 0}%`
-                                : 'Processing attendance log…'}
+                                : 'Processing attendance logâ€¦'}
                         </p>
                     )}
                 </div>
             </div>
+
+            {completedBatches.length > 0 && (
+                <label className="flex flex-col gap-1 text-sm">
+                    Completed imports
+                    <select
+                        className="rounded-md border bg-background p-2"
+                        value={batch?.status === 'completed' ? batch.id : ''}
+                        onChange={(event) =>
+                            router.get(
+                                logsUrl,
+                                event.target.value
+                                    ? { batch: event.target.value }
+                                    : {},
+                            )
+                        }
+                    >
+                        <option value="">Select an import</option>
+                        {completedBatches.map((item) => (
+                            <option key={item.id} value={item.id}>
+                                #{item.id} {item.file_name}
+                                {item.excluded_at && ' (excluded)'}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
 
             {batch && (
                 <section
@@ -203,27 +269,38 @@ export default function ImportAttendanceLogs({
                                     Confirm and show all IDs
                                 </Button>
                             )}
-                            <Button
-                                type="button"
-                                variant="destructive"
-                                size="sm"
-                                onClick={deleteImport}
-                            >
-                                Delete imported logs
-                            </Button>
+                            {batch.status === 'completed' && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={updateExclusion}
+                                >
+                                    {batch.excluded_at
+                                        ? 'Restore imported logs'
+                                        : 'Exclude imported logs'}
+                                </Button>
+                            )}
                         </div>
                     </div>
                     <p className="text-sm break-all text-muted-foreground">
                         {batch.file_name}
+                        {batch.excluded_at && ' (excluded)'}
                     </p>
                     {batch.status === 'processing' && (
-                        <p className="text-sm text-blue-700 dark:text-blue-300" role="status">
+                        <p
+                            className="text-sm text-blue-700 dark:text-blue-300"
+                            role="status"
+                        >
                             Import is processing in the background.
                         </p>
                     )}
                     {batch.status === 'failed' && (
                         <p className="text-sm text-destructive" role="alert">
-                            Import failed{batch.error_message ? `: ${batch.error_message}` : '.'}
+                            Import failed
+                            {batch.error_message
+                                ? `: ${batch.error_message}`
+                                : '.'}
                         </p>
                     )}
                     <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -269,7 +346,7 @@ export default function ImportAttendanceLogs({
                             <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto">
                                 {batch.invalid_lines.map(({ line, reason }) => (
                                     <li key={line}>
-                                        Line {line} — {reason}
+                                        Line {line} â€” {reason}
                                     </li>
                                 ))}
                             </ul>
@@ -290,15 +367,18 @@ export default function ImportAttendanceLogs({
                         <ol className="grid gap-2 text-sm tabular-nums sm:grid-cols-2 lg:grid-cols-3">
                             {punches.data.map((punch) => (
                                 <li key={punch.id}>
-                                    {punch.punched_at} · state{' '}
-                                    {punch.raw_status ?? punch.punch_state ?? 'unknown'} · verify{' '}
+                                    {punch.punched_at} Â· state{' '}
+                                    {punch.raw_status ??
+                                        punch.punch_state ??
+                                        'unknown'}{' '}
+                                    Â· verify{' '}
                                     {punch.verify_mode === 1
                                         ? 'fingerprint'
                                         : punch.verify_mode === 0
                                           ? 'PIN'
                                           : (punch.verify_mode ??
                                             'unknown')}{' '}
-                                    · device {punch.device_id ?? '—'}
+                                    Â· device {punch.device_id ?? 'â€”'}
                                 </li>
                             ))}
                         </ol>
@@ -318,13 +398,15 @@ export default function ImportAttendanceLogs({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 id="biometric-groups" className="text-lg font-semibold">
                         Imported punches by Biometric ID
-                        {month ? ` · ${month}` : ''}
+                        {month ? ` Â· ${month}` : ''}
                     </h2>
                     <div className="flex flex-wrap items-center gap-2">
                         <Button
                             asChild
                             size="sm"
-                            variant={!unassigned && !assigned ? 'default' : 'outline'}
+                            variant={
+                                !unassigned && !assigned ? 'default' : 'outline'
+                            }
                         >
                             <Link href={logsUrl} data={monthFilter}>
                                 Show all IDs
@@ -396,9 +478,24 @@ export default function ImportAttendanceLogs({
                                                 />
                                                 {`${group.last_name}, ${group.first_name} (${group.employee_number})`}
                                             </span>
+                                        ) : group.multiple_owners ? (
+                                            'Multiple holders'
                                         ) : (
                                             'Unassigned'
                                         )}
+                                        {canLink &&
+                                            group.unlinked_count > 0 && (
+                                                <Link
+                                                    href="/hris/employees"
+                                                    data={{
+                                                        assign_biometric_id:
+                                                            group.biometric_id,
+                                                    }}
+                                                    className="mt-1 block underline"
+                                                >
+                                                    Link to employee
+                                                </Link>
+                                            )}
                                     </td>
                                     <td className="p-3 tabular-nums">
                                         {group.punch_count}

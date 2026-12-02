@@ -5,6 +5,7 @@ namespace App\Actions\Fortify;
 use App\Concerns\PasswordValidationRules;
 use App\Models\User;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
 
 class ResetUserPassword implements ResetsUserPasswords
@@ -18,6 +19,10 @@ class ResetUserPassword implements ResetsUserPasswords
      */
     public function reset(User $user, array $input): void
     {
+        if ($user->password === null || $user->role?->name === 'Employee') {
+            throw ValidationException::withMessages(['email' => 'Contact HR for an employee activation code.']);
+        }
+
         Validator::make($input, [
             'password' => $this->passwordRules(),
         ])->validate();

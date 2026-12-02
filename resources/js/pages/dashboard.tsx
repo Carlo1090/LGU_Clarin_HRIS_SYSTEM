@@ -89,6 +89,12 @@ type Props = {
     office: string | null;
     cards: DashboardMetric[];
     analytics: DashboardAnalytics;
+    employeeLockouts?: {
+        employeeNumber: string;
+        name: string;
+        kind: string;
+        expiresAt: string;
+    }[];
     announcements: DashboardAnnouncement[];
     canManageAnnouncements: boolean;
 };
@@ -311,10 +317,14 @@ export default function Dashboard({
     office,
     cards,
     analytics,
+    employeeLockouts = [],
     announcements,
     canManageAnnouncements,
 }: Props) {
-    usePoll(60_000, { only: ['announcements', 'notifications'] });
+    usePoll(60_000, {
+        only: ['announcements', 'notifications'],
+        headers: { 'X-HRIS-Background-Poll': '1' },
+    });
 
     const { auth } = usePage().props;
 
@@ -344,7 +354,7 @@ export default function Dashboard({
         date: true,
         value: true,
     });
-    const isHrmo = ['HRMO Head', 'HR Officer'].includes(role);
+    const isHrmo = ['HRMO Head', 'HR Office'].includes(role);
     const title = isHrmo
         ? 'HRMO Dashboard'
         : role === 'Unassigned'
@@ -480,6 +490,27 @@ export default function Dashboard({
                     </div>
                 </header>
 
+                {employeeLockouts.length > 0 && (
+                    <section className="rounded-lg border bg-card p-4">
+                        <h2 className="font-semibold">
+                            Employee account lockouts
+                        </h2>
+                        <ul className="mt-2 space-y-1 text-sm">
+                            {employeeLockouts.map((lockout) => (
+                                <li
+                                    key={`${lockout.employeeNumber}-${lockout.kind}`}
+                                >
+                                    {lockout.name} ({lockout.employeeNumber}) ·{' '}
+                                    {lockout.kind} · Until{' '}
+                                    {new Date(lockout.expiresAt).toLocaleString(
+                                        'en-PH',
+                                        { timeZone: 'Asia/Manila' },
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
                 <DashboardAnnouncements
                     announcements={announcements}
                     canManage={canManageAnnouncements}
@@ -649,7 +680,7 @@ export default function Dashboard({
                                 <div className="relative">
                                     <ChartContainer
                                         config={activityConfig}
-                                        className="aspect-auto h-[230px] min-h-[230px] w-full"
+                                        className="aspect-auto h-[14.375rem] min-h-[14.375rem] w-full"
                                     >
                                         <AreaChart
                                             accessibilityLayer
@@ -914,7 +945,7 @@ export default function Dashboard({
                                 <div className="relative">
                                     <ChartContainer
                                         config={barsConfig}
-                                        className="aspect-auto h-[185px] min-h-[185px] w-full"
+                                        className="aspect-auto h-[11.5625rem] min-h-[11.5625rem] w-full"
                                     >
                                         <BarChart
                                             accessibilityLayer
@@ -1016,7 +1047,7 @@ export default function Dashboard({
                             >
                                 <ChartContainer
                                     config={distributionConfig}
-                                    className="mx-auto aspect-auto h-[180px] min-h-[180px] w-full max-w-[240px]"
+                                    className="mx-auto aspect-auto h-[11.25rem] min-h-[11.25rem] w-full max-w-[15.0rem]"
                                 >
                                     <PieChart accessibilityLayer>
                                         {distributionTotal > 0 && (
@@ -1472,9 +1503,8 @@ export default function Dashboard({
                                     Your workspace is being prepared
                                 </h2>
                                 <p className="mt-1 text-sm text-muted-foreground">
-                                    Contact HRMO or the MIS Administrator to
-                                    have the correct role assigned to your
-                                    account.
+                                    Contact HRMO or the HRMO Head to have the
+                                    correct role assigned to your account.
                                 </p>
                             </div>
                         </CardContent>

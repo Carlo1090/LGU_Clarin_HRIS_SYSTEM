@@ -1,14 +1,13 @@
 <?php
 
-namespace App\Services;
+namespace App\Attendance\Services;
 
 use App\Attendance\Contracts\EmployeeDirectory;
-use App\Attendance\Services\AttendanceRecomputer;
 use App\Models\AttendanceImport;
 use App\Models\AttendancePunch;
 use App\Models\AuditLog;
-use App\Models\Employee;
 use App\Models\User;
+use App\Services\BiometricLinkVerifier;
 use DateTimeImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -42,8 +41,13 @@ class AttendanceLogParser
         $ids = array_values(array_unique(array_column($rows, 'machine_user_id')));
         sort($ids);
 
-        $linkedIds = Employee::query()->whereIn('biometric_id', $ids)->pluck('biometric_id')
-            ->map(static fn ($id): int => (int) $id)->all();
+        $linkedIds = $ids === [] ? [] : array_values(array_unique(array_map(
+            static fn (array $employee): int => (int) $employee['biometric_id'],
+            array_filter(
+                $this->employees->list($ids),
+                static fn (array $employee): bool => $employee['biometric_id'] !== null,
+            ),
+        )));
         $unlinkedIds = array_values(array_diff($ids, $linkedIds));
 
         return [
