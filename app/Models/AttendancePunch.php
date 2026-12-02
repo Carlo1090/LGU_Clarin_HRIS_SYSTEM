@@ -73,6 +73,13 @@ class AttendancePunch extends Model
     }
 
     /** @param Builder<AttendancePunch> $query */
+    public function scopeForImport(Builder $query, int $batchId): void
+    {
+        $query->where(fn ($punches) => $punches->where('attendance_import_id', $batchId)
+            ->orWhere('import_batch_id', $batchId));
+    }
+
+    /** @param Builder<AttendancePunch> $query */
     public function scopeIncluded(Builder $query): void
     {
         $query->whereNotExists(fn ($imports) => $imports->selectRaw('1')

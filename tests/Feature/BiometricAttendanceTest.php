@@ -229,7 +229,12 @@ test('HR can exclude and restore an import without deleting source punches or ma
     $this->actingAs($hr)->post($url, ['file' => UploadedFile::fake()->createWithContent('first.dat', $file), 'confirm' => true])->assertSessionHasNoErrors();
     $batch = AttendanceImport::query()->sole();
     $this->post($url, ['file' => UploadedFile::fake()->createWithContent('second.dat', "16\t2026-10-20 08:00:00\t1\t0\t1\t0\n"), 'confirm' => true])->assertSessionHasNoErrors();
-    $this->get($url.'?batch='.$batch->id)->assertInertia(fn (Assert $page) => $page->where('batch.id', $batch->id));
+    $this->get($url.'?batch='.$batch->id)->assertInertia(fn (Assert $page) => $page
+        ->where('batch.id', $batch->id)
+        ->where('month', null)
+        ->has('groups.data', 3)
+        ->where('groups.data.1.punch_count', 1));
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('groups.data.1.punch_count', 2));
     expect($employee->refresh()->biometric_status)->toBe('verified');
 
     $day = fn () => AttendanceDaily::query()
@@ -256,7 +261,10 @@ test('HR can exclude and restore an import without deleting source punches or ma
     $this->get($summaryUrl)->assertInertia(fn (Assert $page) => $page
         ->where('completedBatches.1.id', $batch->id)
         ->where('completedBatches.1.excluded_at', $batch->excluded_at)
+        ->has('groups.data', 3)
         ->where('groups.data.0.punch_count', 1));
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->has('groups.data', 1)->where('groups.data.0.biometric_id', 16));
     $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.logs_excluded', 'model_id' => $batch->id]);
 
     $this->patch($exclusionUrl, ['excluded' => false])->assertSessionHasErrors('reason');

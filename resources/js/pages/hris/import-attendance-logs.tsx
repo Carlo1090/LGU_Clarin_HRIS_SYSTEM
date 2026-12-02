@@ -129,6 +129,15 @@ export default function ImportAttendanceLogs({
     const needsAcknowledgement =
         batch?.status === 'completed' && !batch.acknowledged_at;
     const [actionError, setActionError] = useState('');
+    const [fileSearch, setFileSearch] = useState('');
+    const [changingExclusion, setChangingExclusion] = useState(false);
+    const matchingFiles = completedBatches.filter(
+        (item) =>
+            String(item.id) === selectedBatch ||
+            item.file_name
+                .toLowerCase()
+                .includes(fileSearch.trim().toLowerCase()),
+    );
 
     useEffect(() => {
         if (!needsAcknowledgement) return;
@@ -192,7 +201,7 @@ export default function ImportAttendanceLogs({
     }
 
     async function updateExclusion() {
-        if (!batch) return;
+        if (!batch || changingExclusion) return;
         const excluded = !batch.excluded_at;
         const action = excluded ? 'Exclude' : 'Restore';
 
@@ -207,12 +216,24 @@ export default function ImportAttendanceLogs({
             return;
         }
 
+        if (
+            excluded &&
+            !(await feedback.confirm(
+                `Remove "${batch.file_name}" from attendance calculations? Its original punches will stay in import history and can be restored.`,
+                'Remove from attendance',
+            ))
+        ) {
+            return;
+        }
+
         setActionError('');
         router.patch(
             `${logsUrl}/${batch.id}/exclusion`,
             { ...currentFilters, excluded, reason },
             {
                 preserveScroll: true,
+                onStart: () => setChangingExclusion(true),
+                onFinish: () => setChangingExclusion(false),
                 onError: (errors) =>
                     setActionError(
                         errors.reason ||
@@ -290,27 +311,43 @@ export default function ImportAttendanceLogs({
             </div>
 
             {completedBatches.length > 0 && (
-                <label className="flex flex-col gap-1 text-sm">
-                    Completed imports
-                    <select
-                        className="rounded-md border bg-background p-2"
-                        value={batch?.status === 'completed' ? batch.id : ''}
-                        onChange={(event) =>
-                            router.get(logsUrl, {
-                                ...currentFilters,
-                                batch: event.target.value || undefined,
-                            })
-                        }
-                    >
-                        <option value="">Select an import</option>
-                        {completedBatches.map((item) => (
-                            <option key={item.id} value={item.id}>
-                                #{item.id} {item.file_name}
-                                {item.excluded_at && ' (excluded)'}
-                            </option>
-                        ))}
-                    </select>
-                </label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1 text-sm">
+                        Search imported files
+                        <Input
+                            type="search"
+                            value={fileSearch}
+                            onChange={(event) =>
+                                setFileSearch(event.target.value)
+                            }
+                            placeholder="Search by filename"
+                        />
+                    </label>
+                    <label className="flex flex-col gap-1 text-sm">
+                        Imported files
+                        <select
+                            className="rounded-md border bg-background p-2"
+                            value={selectedBatch ?? ''}
+                            onChange={(event) => {
+                                setActionError('');
+                                router.get(
+                                    logsUrl,
+                                    event.target.value
+                                        ? { batch: event.target.value }
+                                        : {},
+                                );
+                            }}
+                        >
+                            <option value="">All included files</option>
+                            {matchingFiles.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                    #{item.id} {item.file_name}
+                                    {item.excluded_at && ' (excluded)'}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
             )}
 
             {batch && (
@@ -341,10 +378,11 @@ export default function ImportAttendanceLogs({
                                     variant="outline"
                                     size="sm"
                                     onClick={updateExclusion}
+                                    disabled={changingExclusion}
                                 >
                                     {batch.excluded_at
                                         ? 'Restore imported logs'
-                                        : 'Exclude imported logs'}
+                                        : 'Remove from attendance'}
                                 </Button>
                             )}
                         </div>
@@ -465,13 +503,22 @@ export default function ImportAttendanceLogs({
                 </section>
             )}
 
+            {selectedBatch && batch?.excluded_at && (
+                <p className="text-sm text-muted-foreground">
+                    This file is excluded from attendance. Its stored punches
+                    are shown for review.
+                </p>
+            )}
+
             <section
                 className="workspace-panel space-y-3 p-5"
                 aria-labelledby="biometric-groups"
             >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 id="biometric-groups" className="text-lg font-semibold">
-                        Imported punches by Biometric ID
+                        {selectedBatch && batch
+                            ? `Punches in ${batch.file_name}`
+                            : 'Imported punches by Biometric ID'}
                         {month ? ` Â· ${month}` : ''}
                     </h2>
                     <div className="flex flex-wrap items-center gap-2">

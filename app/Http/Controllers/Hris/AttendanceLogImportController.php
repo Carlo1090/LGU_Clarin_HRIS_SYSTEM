@@ -95,9 +95,7 @@ class AttendanceLogImportController
             $batch->excluded_at = $excluded ? now() : null;
             $batch->save();
 
-            AttendancePunch::query()
-                ->where(fn ($query) => $query->where('attendance_import_id', $batch->id)
-                    ->orWhere('import_batch_id', $batch->id))
+            AttendancePunch::query()->forImport($batch->id)
                 ->select(['id', 'machine_user_id', 'punched_at'])
                 ->chunkById(1000, fn ($punches) => $attendance->recomputeImport(array_values($punches
                     ->map(fn (AttendancePunch $punch): array => [
@@ -135,7 +133,8 @@ class AttendanceLogImportController
         $id = isset($filters['biometric_id']) ? (int) $filters['biometric_id'] : null;
         $unassigned = isset($filters['unassigned']);
         $assigned = isset($filters['assigned']);
-        $latestPunch = isset($filters['month']) ? null : AttendancePunch::query()->included()->max('punched_at');
+        $importId = isset($filters['batch']) ? (int) $filters['batch'] : null;
+        $latestPunch = isset($filters['month']) || $importId !== null ? null : AttendancePunch::query()->included()->max('punched_at');
         $month = $filters['month'] ?? ($latestPunch === null ? null : substr($latestPunch, 0, 7));
         AttendanceImport::query()
             ->where('status', 'processing')
@@ -145,9 +144,9 @@ class AttendanceLogImportController
                 'error_message' => 'Import processing stopped unexpectedly. Please retry the file.',
             ]);
         $batches = AttendanceImport::query();
-        $batch = isset($filters['batch']) ? $batches->findOrFail($filters['batch']) : $batches->latest('id')->first();
+        $batch = $importId !== null ? $batches->findOrFail($importId) : $batches->latest('id')->first();
 
-        $punchQuery = AttendancePunch::query()->included()
+        $punchQuery = ($importId === null ? AttendancePunch::query()->included() : AttendancePunch::query()->forImport($importId))
             ->when($unassigned, fn ($query) => $query->unassigned())
             ->when($assigned, fn ($query) => $query->whereNot(fn ($unlinked) => $unlinked->unassigned()))
             ->when($month !== null, fn ($query) => $query->whereBetween('punched_at', [
