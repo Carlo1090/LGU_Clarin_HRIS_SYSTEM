@@ -44,7 +44,7 @@ class MonthlyAttendanceReportController
             'sort' => $sort,
             'direction' => $direction,
             'summary' => fn () => $this->summary(clone $daily, $month, $sort, $direction),
-            'unlinkedIds' => fn () => AttendancePunch::query()->unassigned()
+            'unlinkedIds' => fn () => AttendancePunch::query()->included()->unassigned()
                 ->whereBetween('punched_at', $range)->distinct()->count('biometric_id'),
             'detail' => fn () => isset($filters['employee'])
                 ? $this->employeeDetail((int) $filters['employee'], clone $daily, $lastDay)

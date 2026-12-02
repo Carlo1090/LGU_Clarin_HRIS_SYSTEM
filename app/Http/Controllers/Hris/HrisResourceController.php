@@ -438,7 +438,7 @@ class HrisResourceController extends Controller
                 ->whereIn('employee_id', $records->getCollection()->modelKeys())
                 ->forWorkDates($startDate, $endDate)->with('attendanceRecord:id,attendance_date')
                 ->latest('id')->get(['id', 'employee_id', 'attendance_record_id', 'work_date', 'proposed_time_in', 'status'])->groupBy('employee_id');
-            $unlinkedMachineIds = AttendancePunch::query()->unassigned()
+            $unlinkedMachineIds = AttendancePunch::query()->included()->unassigned()
                 ->whereBetween('punched_at', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
                 ->distinct()->count('machine_user_id');
             $records->through(function (Employee $employee) use ($daily, $corrections, $attendance, $startDate, $endDate): array {

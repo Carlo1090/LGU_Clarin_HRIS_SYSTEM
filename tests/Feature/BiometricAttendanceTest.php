@@ -190,7 +190,7 @@ test('HR can exclude and restore an import without deleting source punches or ma
     ]);
     $manual = AttendanceRecord::factory()->for($employee)->create();
     $url = '/hris/attendance/logs';
-    $file = "15\t2026-10-19 08:00:00\t1\t0\t1\t0\n16\t2026-10-19 08:00:00\t1\t0\t1\t0\n";
+    $file = "15\t2026-10-19 08:00:00\t1\t0\t1\t0\n16\t2026-10-19 08:00:00\t1\t0\t1\t0\n99\t2026-10-19 08:00:00\t1\t0\t1\t0\n";
 
     $this->actingAs($hr)->post($url, ['file' => UploadedFile::fake()->createWithContent('first.dat', $file), 'confirm' => true])->assertSessionHasNoErrors();
     $batch = AttendanceImport::query()->sole();
@@ -201,15 +201,22 @@ test('HR can exclude and restore an import without deleting source punches or ma
     $day = fn () => \App\Attendance\Models\AttendanceDaily::query()
         ->where('employee_id', $employee->id)->whereDate('work_date', '2026-10-19')->sole();
     expect($day()->status)->toBe('incomplete');
+    $checkUnlinked = function (int $count): void {
+        $this->get('/hris/attendance?month=2026-10')->assertInertia(fn (Assert $page) => $page->where('unlinkedMachineIds', $count));
+        $this->get('/hris/attendance/monthly-report?month=2026-10')
+            ->assertInertia(fn (Assert $page) => $page->where('unlinkedIds', $count));
+    };
+    $checkUnlinked(1);
 
     $exclusionUrl = $url.'/'.$batch->id.'/exclusion';
     $summaryUrl = $url.'?batch='.$batch->id;
     $this->actingAs($head)->patch($exclusionUrl, ['excluded' => true])->assertForbidden();
     $this->actingAs($hr)->patch($exclusionUrl, ['excluded' => true])->assertRedirect($summaryUrl);
     expect($batch->refresh()->excluded_at)->not->toBeNull()
-        ->and(AttendancePunch::query()->count())->toBe(3)
+        ->and(AttendancePunch::query()->count())->toBe(4)
         ->and(AttendancePunch::query()->included()->count())->toBe(1)
         ->and($day()->status)->toBe('absent');
+    $checkUnlinked(0);
     $this->get($summaryUrl)->assertInertia(fn (Assert $page) => $page
         ->where('completedBatches.1.id', $batch->id)
         ->where('completedBatches.1.excluded_at', $batch->excluded_at)
@@ -218,8 +225,9 @@ test('HR can exclude and restore an import without deleting source punches or ma
 
     $this->patch($exclusionUrl, ['excluded' => false])->assertRedirect($summaryUrl);
     expect($batch->refresh()->excluded_at)->toBeNull()
-        ->and(AttendancePunch::query()->included()->count())->toBe(3)
+        ->and(AttendancePunch::query()->included()->count())->toBe(4)
         ->and($day()->status)->toBe('incomplete');
+    $checkUnlinked(1);
     $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.logs_restored', 'model_id' => $batch->id]);
     $this->assertDatabaseHas('attendance_punches', ['biometric_id' => 16, 'punched_at' => '2026-10-20 08:00:00']);
     $this->assertDatabaseHas('attendance_records', ['id' => $manual->id]);
