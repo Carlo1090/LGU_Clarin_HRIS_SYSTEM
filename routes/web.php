@@ -56,6 +56,8 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
         ->name('hris.profile-review.privacy-notice.update');
     Route::post('hris/profile-review/{revision}', [EmployeeProfileReviewController::class, 'decide'])
         ->whereNumber('revision')->middleware('throttle:20,1')->name('hris.profile-review.decide');
+    Route::post('hris/profile-review/batch', [EmployeeProfileReviewController::class, 'decideBatch'])
+        ->middleware('throttle:20,1')->name('hris.profile-review.batch');
     Route::post('hris/profile-review/{revision}/reveal', [EmployeeIdentifierRevealController::class, 'submitted'])
         ->whereNumber('revision')->middleware('throttle:10,1')->name('hris.profile-review.reveal');
     Route::post('hris/employees/{employee}/deactivate', [EmployeeCredentialController::class, 'deactivate'])

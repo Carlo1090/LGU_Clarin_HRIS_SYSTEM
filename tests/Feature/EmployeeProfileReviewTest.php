@@ -101,6 +101,53 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
     expect(EmployeeProfileRevision::query()->where('field', 'gsis_bp_number')->sole()->resolved['not_applicable'])->toBeTrue();
 });
 
+test('HRMO Head can save multiple profile review decisions together', function () {
+    $this->withoutVite();
+    $employee = Employee::factory()->create(['birth_date' => null, 'tin' => null]);
+    $owner = User::factory()->for($employee)->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id,
+    ]);
+    $head = User::factory()->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
+    ]);
+    $birthDate = EmployeeProfileRevision::query()->create([
+        'employee_id' => $employee->id,
+        'field' => 'birth_date',
+        'status' => 'submitted',
+        'submitted' => ['value' => '1990-04-03', 'detail' => null, 'not_applicable' => false],
+        'submitted_by' => $owner->id,
+    ]);
+    $tin = EmployeeProfileRevision::query()->create([
+        'employee_id' => $employee->id,
+        'field' => 'tin',
+        'status' => 'submitted',
+        'submitted' => ['value' => '123456789', 'detail' => null, 'not_applicable' => false],
+        'submitted_by' => $owner->id,
+    ]);
+    $records = [];
+    $this->actingAs($head)->get(route('hris.profile-review.index'))
+        ->assertOk()->assertInertia(function (AssertableInertia $page) use (&$records): void {
+            $records = collect($page->toArray()['props']['records']['data'])->keyBy('id')->all();
+        });
+
+    $decisions = [
+        ['revision_id' => $birthDate->id, 'decision' => 'use_submitted', 'version' => $records[$birthDate->id]['version']],
+        ['revision_id' => $tin->id, 'decision' => 'use_submitted', 'version' => str_repeat('0', 64)],
+    ];
+    $batch = route('hris.profile-review.batch');
+    $this->post($batch, ['decisions' => $decisions, 'password' => 'password'])->assertStatus(409);
+    expect($birthDate->fresh()->status)->toBe('submitted')
+        ->and($tin->fresh()->status)->toBe('submitted');
+
+    $decisions[1]['version'] = $records[$tin->id]['version'];
+    $this->post($batch, ['decisions' => $decisions, 'password' => 'password'])
+        ->assertRedirect(route('hris.profile-review.index'));
+    expect($birthDate->fresh()->status)->toBe('approved')
+        ->and($tin->fresh()->status)->toBe('approved')
+        ->and($employee->fresh()->birth_date->toDateString())->toBe('1990-04-03')
+        ->and($employee->fresh()->tin)->toBe('123456789');
+});
+
 test('employees must accept the current privacy notice version and HRMO Head can edit eligibility options', function () {
     $this->withoutVite();
     $employee = Employee::factory()->create();

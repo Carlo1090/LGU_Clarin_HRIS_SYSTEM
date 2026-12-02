@@ -413,50 +413,105 @@ class EmployeeProfileReviewController
         DB::transaction(function () use ($actor, $revision, $data): void {
             $employee = Employee::query()->lockForUpdate()->findOrFail($revision->employee_id);
             $revision = Revision::query()->lockForUpdate()->findOrFail($revision->id);
-            $current = $this->current($employee, $revision->field);
-            abort_unless($revision->status === 'submitted' && hash_equals($this->version($revision, $current), $data['version']), 409, 'The employee record changed. Reload the review and try again.');
-            $status = match ($data['decision']) {
-                'use_submitted' => 'approved',
-                'keep_existing' => 'superseded',
-                'return' => 'returned',
-                default => throw ValidationException::withMessages(['decision' => 'Choose a valid decision.']),
-            };
-            if ($status === 'superseded' && $current['value'] === null) {
-                throw ValidationException::withMessages(['decision' => 'There is no existing value to keep.']);
+            $this->resolveRevision($actor, $employee, $revision, $data);
+            $this->recordProfileApprovalIfComplete($actor, $employee->id);
+        }, attempts: 3);
+
+        return to_route('hris.profile-review.index');
+    }
+
+    public function decideBatch(Request $request): RedirectResponse
+    {
+        $actor = $request->user();
+        abort_unless($actor->role?->name === 'HRMO Head', 403);
+        $data = $request->validate([
+            'decisions' => ['required', 'array', 'min:1', 'max:20'],
+            'decisions.*.revision_id' => ['required', 'integer', 'distinct'],
+            'decisions.*.decision' => ['required', Rule::in(['use_submitted', 'keep_existing', 'return'])],
+            'decisions.*.version' => ['required', 'string', 'size:64'],
+            'decisions.*.reason' => ['required_if:decisions.*.decision,return', 'nullable', 'string', 'max:1000'],
+        ]);
+        HrisPasswordConfirmation::require($request);
+
+        DB::transaction(function () use ($actor, $data): void {
+            $revisionIds = collect($data['decisions'])->pluck('revision_id')->map(fn ($id): int => (int) $id);
+            $revisionCount = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())->count();
+            $employeeIds = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())
+                ->distinct()->orderBy('employee_id')->pluck('employee_id');
+            abort_if($revisionCount !== $revisionIds->count(), 404);
+            $employees = Employee::query()->whereIntegerInRaw('id', $employeeIds->all())
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $revisions = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+            foreach ($data['decisions'] as $decision) {
+                $revision = $revisions->get((int) $decision['revision_id']);
+                abort_if($revision === null, 404);
+                $employee = $employees->get($revision->employee_id);
+                abort_if($employee === null, 404);
+                $this->resolveRevision($actor, $employee, $revision, $decision);
             }
-            $submitted = $revision->submitted;
-            if ($status === 'approved') {
-                if ($submitted['not_applicable'] && ! in_array($revision->field, self::naFields($employee), true)) {
-                    throw ValidationException::withMessages(['decision' => 'The current employment status does not allow N/A for this field.']);
-                }
-                $value = $submitted['not_applicable'] ? null : $submitted['value'];
-                $attributes = match ($revision->field) {
-                    'pwd', 'indigenous_people' => [$revision->field => $value === 'yes' ? 'Y' : null],
-                    'solo_parent' => ['solo_parent_id_number' => $value === 'yes' ? $submitted['detail'] : null],
-                    'civil_service_eligibility' => [$revision->field => $value === 'Other' ? $submitted['detail'] : $value],
-                    default => [$revision->field => $value],
-                };
-                $employee->fill($attributes)->save();
-            }
-            $revision->update([
-                'status' => $status, 'previous' => $current,
-                'resolved' => match ($status) {
-                    'approved' => $submitted, 'superseded' => $current, default => null
-                },
-                'reviewed_by' => $actor->id, 'reviewed_at' => now(),
-                'reason' => $status === 'returned' ? $data['reason'] : null,
-            ]);
-            $this->audit($actor->id, $revision, $status);
-            $approved = Revision::query()->where('employee_id', $employee->id)
-                ->whereIn('status', ['approved', 'superseded'])->distinct()->pluck('field')->all();
-            if (array_diff(Revision::FIELDS, $approved) === []) {
-                AuditLog::query()->firstOrCreate([
-                    'action' => 'employee.profile_approved', 'model_type' => Employee::class, 'model_id' => $employee->id,
-                ], ['user_id' => $actor->id]);
+
+            foreach ($employeeIds as $employeeId) {
+                $this->recordProfileApprovalIfComplete($actor, $employeeId);
             }
         }, attempts: 3);
 
         return to_route('hris.profile-review.index');
+    }
+
+    /**
+     * @param  array{decision:string, version:string, reason?:string|null}  $data
+     */
+    private function resolveRevision(User $actor, Employee $employee, Revision $revision, array $data): void
+    {
+        $current = $this->current($employee, $revision->field);
+        abort_unless($revision->status === 'submitted' && hash_equals($this->version($revision, $current), $data['version']), 409, 'The employee record changed. Reload the review and try again.');
+        $status = match ($data['decision']) {
+            'use_submitted' => 'approved',
+            'keep_existing' => 'superseded',
+            'return' => 'returned',
+            default => throw ValidationException::withMessages(['decision' => 'Choose a valid decision.']),
+        };
+        if ($status === 'superseded' && $current['value'] === null) {
+            throw ValidationException::withMessages(['decision' => 'There is no existing value to keep.']);
+        }
+        $submitted = $revision->submitted;
+        if ($status === 'approved') {
+            if ($submitted['not_applicable'] && ! in_array($revision->field, self::naFields($employee), true)) {
+                throw ValidationException::withMessages(['decision' => 'The current employment status does not allow N/A for this field.']);
+            }
+            $value = $submitted['not_applicable'] ? null : $submitted['value'];
+            $attributes = match ($revision->field) {
+                'pwd', 'indigenous_people' => [$revision->field => $value === 'yes' ? 'Y' : null],
+                'solo_parent' => ['solo_parent_id_number' => $value === 'yes' ? $submitted['detail'] : null],
+                'civil_service_eligibility' => [$revision->field => $value === 'Other' ? $submitted['detail'] : $value],
+                default => [$revision->field => $value],
+            };
+            $employee->fill($attributes)->save();
+        }
+        $revision->update([
+            'status' => $status, 'previous' => $current,
+            'resolved' => match ($status) {
+                'approved' => $submitted, 'superseded' => $current, default => null
+            },
+            'reviewed_by' => $actor->id, 'reviewed_at' => now(),
+            'reason' => $status === 'returned' ? ($data['reason'] ?? null) : null,
+        ]);
+        $this->audit($actor->id, $revision, $status);
+    }
+
+    private function recordProfileApprovalIfComplete(User $actor, int $employeeId): void
+    {
+        $approved = Revision::query()->where('employee_id', $employeeId)
+            ->whereIn('status', ['approved', 'superseded'])->distinct()->pluck('field')->all();
+        if (array_diff(Revision::FIELDS, $approved) === []) {
+            AuditLog::query()->firstOrCreate([
+                'action' => 'employee.profile_approved',
+                'model_type' => Employee::class,
+                'model_id' => $employeeId,
+            ], ['user_id' => $actor->id]);
+        }
     }
 
     /** @return array{value: mixed, detail: mixed, not_applicable: bool} */

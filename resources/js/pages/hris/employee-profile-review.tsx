@@ -2,9 +2,9 @@ import InputError from '@/components/input-error';
 import EmployeeIdentifierReveal from '@/components/employee-identifier-reveal';
 import EmployeeAccountStatusAction from '@/components/employee-account-status-action';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import PasswordInput from '@/components/password-input';
 import WorkspaceHeader from '@/components/workspace-header';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 
 type ReviewRecord = {
     id: number;
@@ -49,29 +49,37 @@ type Settings = {
     }[];
 };
 
-function ReviewField({ record }: { record: ReviewRecord }) {
-    const form = useForm({
-        decision: '',
-        password: '',
-        reason: '',
-        version: record.version,
-    });
+type ReviewDecision = {
+    revision_id: number;
+    decision: string;
+    reason: string;
+    version: string;
+};
+
+function ReviewField({
+    record,
+    decision,
+    reason,
+    decisionError,
+    reasonError,
+    onDecisionChange,
+    onReasonChange,
+}: {
+    record: ReviewRecord;
+    decision: string;
+    reason: string;
+    decisionError?: string;
+    reasonError?: string;
+    onDecisionChange: (decision: string) => void;
+    onReasonChange: (reason: string) => void;
+}) {
     const sensitive =
         record.field === 'tin' || record.field === 'gsis_bp_number'
             ? record.field
             : null;
 
     return (
-        <form
-            className="workspace-panel space-y-3 p-4"
-            onSubmit={(event) => {
-                event.preventDefault();
-                form.post(`/hris/profile-review/${record.id}`, {
-                    preserveScroll: true,
-                    onFinish: () => form.reset('password'),
-                });
-            }}
-        >
+        <article className="workspace-panel space-y-3 p-4">
             <h2 className="font-semibold">
                 {record.employeeNumber} · {record.field.replaceAll('_', ' ')}
             </h2>
@@ -113,10 +121,8 @@ function ReviewField({ record }: { record: ReviewRecord }) {
                 <span>Decision</span>
                 <select
                     className="block w-full rounded-md border bg-background px-2 py-1"
-                    value={form.data.decision}
-                    onChange={(event) =>
-                        form.setData('decision', event.target.value)
-                    }
+                    value={decision}
+                    onChange={(event) => onDecisionChange(event.target.value)}
                     required
                 >
                     <option value="">Choose a decision</option>
@@ -130,38 +136,21 @@ function ReviewField({ record }: { record: ReviewRecord }) {
                     <option value="return">Return for correction</option>
                 </select>
             </label>
-            <InputError message={form.errors.decision ?? form.errors.version} />
-            {form.data.decision === 'return' && (
+            <InputError message={decisionError} />
+            {decision === 'return' && (
                 <label className="block space-y-1 text-sm">
                     <span>Reason</span>
                     <textarea
                         className="w-full rounded-md border bg-background p-2"
-                        value={form.data.reason}
-                        onChange={(event) =>
-                            form.setData('reason', event.target.value)
-                        }
+                        value={reason}
+                        onChange={(event) => onReasonChange(event.target.value)}
                         required
                         maxLength={1000}
                     />
-                    <InputError message={form.errors.reason} />
+                    <InputError message={reasonError} />
                 </label>
             )}
-            <label className="block space-y-1 text-sm">
-                <span>Current password, if not recently confirmed</span>
-                <Input
-                    value={form.data.password}
-                    onChange={(event) =>
-                        form.setData('password', event.target.value)
-                    }
-                    type="password"
-                    autoComplete="current-password"
-                />
-            </label>
-            <InputError message={form.errors.password} />
-            <Button disabled={form.processing} type="submit">
-                Save decision
-            </Button>
-        </form>
+        </article>
     );
 }
 
@@ -354,18 +343,128 @@ export default function EmployeeProfileReview({
     audit: Page<AuditEntry>;
     settings: Settings;
 }) {
+    const form = useForm({
+        decisions: records.data.map((record): ReviewDecision => ({
+            revision_id: record.id,
+            decision: '',
+            reason: '',
+            version: record.version,
+        })),
+        password: '',
+    });
+    const hasDecisions = form.data.decisions.some(
+        (decision) => decision.decision !== '',
+    );
+
     return (
         <main className="workspace-page max-w-4xl">
             <Head title="Employee profile review" />
             <WorkspaceHeader title="Employee profile review" />
             <ProfileSettings settings={settings} />
             {records.data.length === 0 && <p>No fields awaiting review.</p>}
-            {records.data.map((record) => (
-                <ReviewField
-                    key={`${record.id}-${record.version}`}
-                    record={record}
-                />
-            ))}
+            {records.data.length > 0 && (
+                <form
+                    className="space-y-4"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        form.transform((data) => ({
+                            decisions: data.decisions
+                                .filter((decision) => decision.decision !== '')
+                                .map((decision) => ({
+                                    ...decision,
+                                    reason: decision.reason || null,
+                                })),
+                            password: data.password,
+                        }));
+                        form.post('/hris/profile-review/batch', {
+                            preserveScroll: true,
+                            onSuccess: () =>
+                                router.visit(window.location.href, {
+                                    preserveState: false,
+                                    preserveScroll: true,
+                                }),
+                        });
+                    }}
+                >
+                    {records.data.map((record, index) => {
+                        const decision = form.data.decisions[index];
+
+                        return (
+                            <ReviewField
+                                key={`${record.id}-${record.version}`}
+                                record={record}
+                                decision={decision.decision}
+                                reason={decision.reason}
+                                decisionError={
+                                    form.errors[`decisions.${index}.decision`]
+                                }
+                                reasonError={
+                                    form.errors[`decisions.${index}.reason`]
+                                }
+                                onDecisionChange={(value) =>
+                                    form.setData(
+                                        'decisions',
+                                        form.data.decisions.map((item, i) =>
+                                            i === index
+                                                ? {
+                                                      ...item,
+                                                      decision: value,
+                                                      reason:
+                                                          value === 'return'
+                                                              ? item.reason
+                                                              : '',
+                                                  }
+                                                : item,
+                                        ),
+                                    )
+                                }
+                                onReasonChange={(value) =>
+                                    form.setData(
+                                        'decisions',
+                                        form.data.decisions.map((item, i) =>
+                                            i === index
+                                                ? { ...item, reason: value }
+                                                : item,
+                                        ),
+                                    )
+                                }
+                            />
+                        );
+                    })}
+                    <section className="workspace-panel space-y-3 p-4">
+                        <label className="block space-y-1 text-sm">
+                            <span>
+                                Current password, if not recently confirmed
+                            </span>
+                            <PasswordInput
+                                autoComplete="current-password"
+                                value={form.data.password}
+                                onChange={(event) =>
+                                    form.setData('password', event.target.value)
+                                }
+                            />
+                            <InputError message={form.errors.password} />
+                        </label>
+                        <Button
+                            type="submit"
+                            disabled={
+                                form.processing ||
+                                !hasDecisions ||
+                                form.data.decisions.some(
+                                    (decision) =>
+                                        decision.decision === 'return' &&
+                                        decision.reason.trim() === '',
+                                )
+                            }
+                        >
+                            {form.processing
+                                ? 'Saving decisions...'
+                                : 'Save all decisions'}
+                        </Button>
+                        <InputError message={form.errors.decisions} />
+                    </section>
+                </form>
+            )}
             <Pagination
                 previous={records.prev_page_url}
                 next={records.next_page_url}
