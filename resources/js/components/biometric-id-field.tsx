@@ -54,6 +54,7 @@ export default function BiometricIdField({
                 <Input
                     type="text"
                     inputMode="numeric"
+                    autoComplete="off"
                     pattern="[0-9]*"
                     maxLength={10}
                     className="h-8 w-26 tabular-nums"
@@ -64,7 +65,10 @@ export default function BiometricIdField({
                     readOnly={link.locked}
                     value={form.data.biometric_id}
                     onChange={(event) => {
-                        form.setData('biometric_id', event.target.value);
+                        const value = event.target.value;
+                        if (!/^[0-9]*$/.test(value)) return;
+
+                        form.setData('biometric_id', value);
                         form.clearErrors('biometric_id');
                     }}
                 />
@@ -114,12 +118,13 @@ export default function BiometricIdField({
             </div>
             {dirty && !link.locked && (
                 <div className="space-y-1 text-xs">
-                    {link.id !== null && (
+                    {form.errors.password && (
                         <label className="block">
-                            Current password, if not recently confirmed
+                            Confirm your current password
                             <Input
                                 type="password"
                                 autoComplete="current-password"
+                                required
                                 value={form.data.password}
                                 onChange={(event) =>
                                     form.setData('password', event.target.value)
@@ -143,9 +148,19 @@ export default function BiometricIdField({
                         </label>
                     )}
                     {form.data.biometric_id && (
-                        <>
+                        <details
+                            open={
+                                form.errors.effective_from ||
+                                form.errors.effective_to
+                                    ? true
+                                    : undefined
+                            }
+                        >
+                            <summary className="cursor-pointer">
+                                Optional link dates
+                            </summary>
                             <label className="block">
-                                New link starts (optional)
+                                New link starts
                                 <Input
                                     type="datetime-local"
                                     value={form.data.effective_from}
@@ -158,7 +173,7 @@ export default function BiometricIdField({
                                 />
                             </label>
                             <label className="block">
-                                New link ends (optional)
+                                New link ends
                                 <Input
                                     type="datetime-local"
                                     value={form.data.effective_to}
@@ -170,7 +185,7 @@ export default function BiometricIdField({
                                     }
                                 />
                             </label>
-                        </>
+                        </details>
                     )}
                 </div>
             )}
