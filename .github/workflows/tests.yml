@@ -46,9 +46,11 @@ jobs:
         shell: bash
         run: |
           if ! npm run check 2>&1 | tee "$RUNNER_TEMP/frontend-check.log"; then
-            grep -E '^([.[:alnum:]_-]+/)*[.[:alnum:]_-]+ \([0-9]+ms\)$' "$RUNNER_TEMP/frontend-check.log" | while IFS= read -r file; do
-              echo "::error::Frontend formatter reported ${file% (*}."
-            done
+            summary=$(tail -n 20 "$RUNNER_TEMP/frontend-check.log" | sed -E 's/\x1b\[[0-9;]*m//g')
+            summary=${summary//%/%25}
+            summary=${summary//$'\r'/%0D}
+            summary=${summary//$'\n'/%0A}
+            echo "::error::$summary"
             exit 1
           fi
 
