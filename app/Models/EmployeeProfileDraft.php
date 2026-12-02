@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
+/** @property array<string, mixed> $values */
 class EmployeeProfileDraft extends Model
 {
     protected $primaryKey = 'employee_id';

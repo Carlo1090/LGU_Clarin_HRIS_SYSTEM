@@ -30,7 +30,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *     employee_name: string|null,
  *     employee_number: string|null,
  *     department_name: string|null,
- *     slots: array{AM_IN: list<SlotPunch>, LUNCH_OUT: list<SlotPunch>, PM_IN: list<SlotPunch>, PM_OUT: list<SlotPunch>, OT_IN: list<SlotPunch>, OT_OUT: list<SlotPunch>},
+ *     slots: array{AM_IN: list<SlotPunch>, LUNCH_OUT: list<SlotPunch>, PM_IN: list<SlotPunch>, PM_OUT: list<SlotPunch>},
  *     punches: list<RawPunch>,
  *     flags: array{missing: bool, missing_slots: list<string>, no_schedule: bool, duplicate: bool, pin_verify: bool, unlinked: bool},
  *     flag_labels: list<string>
@@ -166,7 +166,7 @@ class DailyPunchController
         $rows = $groups->map(function (Collection $dayPunches, string $key) use ($calendar, $attendance, $absentEmployees): array {
             $date = $this->dateFromGroupKey($key);
             $employee = $absentEmployees[$key] ?? $this->linkedEmployee($dayPunches->first());
-            $machineUserId = $dayPunches->first()?->machine_user_id ?? $employee?->biometric_id;
+            $machineUserId = $dayPunches->first()->machine_user_id ?? $employee?->biometric_id;
             $day = $employee === null ? null : $attendance->employeeDay($employee->id, $date);
             $slots = array_fill_keys(self::SLOT_NAMES, []);
             $correctionTimes = [];

@@ -58,9 +58,10 @@ class EncryptEmployeeIdentifiers extends Command
             return [false, 0];
         }
 
+        $attributes = get_object_vars($employee);
         $updates = [];
         foreach (['tin', 'gsis_bp_number'] as $field) {
-            $value = $employee->{$field};
+            $value = $attributes[$field] ?? null;
             if ($value === null) {
                 continue;
             }
@@ -74,7 +75,7 @@ class EncryptEmployeeIdentifiers extends Command
             }
         }
         if ($apply && $updates !== []) {
-            DB::table('employees')->where('id', $employee->id)->update($updates);
+            DB::table('employees')->where('id', $attributes['id'])->update($updates);
         }
 
         return [$updates !== [], count($updates)];

@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
+/** @property Carbon $expires_at */
 class EmployeeActivationCode extends Model
 {
     protected $fillable = ['user_id', 'issued_by', 'code_hash', 'expires_at', 'used_at', 'revoked_at'];

@@ -43,7 +43,7 @@ class EmployeeProfileReviewController
             : json_decode($configured, true);
 
         if (! is_array($options)) {
-            $options = config('employee_eligibilities', []);
+            $options = config()->array('employee_eligibilities');
         }
 
         $normalized = collect($options)
@@ -60,7 +60,7 @@ class EmployeeProfileReviewController
             }
         }
 
-        return $normalized;
+        return array_values($normalized);
     }
 
     public function acceptNotice(Request $request): RedirectResponse
@@ -124,7 +124,7 @@ class EmployeeProfileReviewController
             }
 
             $draft = EmployeeProfileDraft::query()->find($employee->id);
-            $values = $draft?->values ?? [];
+            $values = $draft->values ?? [];
             $existing = Revision::query()->where('employee_id', $employee->id)->get()->groupBy('field');
             $allowedNa = self::naFields($employee);
             $ready = [];
@@ -223,10 +223,10 @@ class EmployeeProfileReviewController
                 'eligibleFields' => Revision::ALLOW_NA,
                 'eligibilities' => self::eligibilities(),
                 'na_fields' => json_decode(self::setting('employee_profile.na_fields') ?? '{}', true) ?: [],
-                'privacy_notice' => $latestNotice?->content
+                'privacy_notice' => $latestNotice->content
                     ?? self::setting('employee_profile.privacy_notice') ?? '',
                 'privacy_notice_version' => $latestNotice?->version,
-                'privacy_notice_is_placeholder' => $latestNotice?->is_development_placeholder ?? false,
+                'privacy_notice_is_placeholder' => $latestNotice->is_development_placeholder ?? false,
                 'privacy_notice_history' => $noticeHistory,
             ],
         ]);
@@ -249,7 +249,7 @@ class EmployeeProfileReviewController
             throw ValidationException::withMessages(['na_fields' => 'Use an existing employment status.']);
         }
         if (isset($data['eligibilities'])) {
-            $options = collect($data['eligibilities'])
+            $options = collect($request->array('eligibilities'))
                 ->map(fn (string $option): string => trim($option))
                 ->filter()
                 ->values();
@@ -293,7 +293,7 @@ class EmployeeProfileReviewController
                 if ($latest === null || $latest->content !== $content
                     || $latest->is_development_placeholder !== $isPlaceholder) {
                     $notice = EmployeePrivacyNoticeVersion::query()->create([
-                        'version' => ($latest?->version ?? 0) + 1,
+                        'version' => ($latest->version ?? 0) + 1,
                         'content' => $content,
                         'is_development_placeholder' => $isPlaceholder,
                         'created_by' => $actor->id,
@@ -327,9 +327,9 @@ class EmployeeProfileReviewController
     /** @return list<string> */
     private function employmentStatuses(): array
     {
-        return collect(app(EmployeeImportTemplate::class)->statuses())
+        return array_values(collect(app(EmployeeImportTemplate::class)->statuses())
             ->merge(Employee::query()->distinct()->pluck('employment_status'))
-            ->filter()->unique()->sort()->values()->all();
+            ->filter(fn ($status): bool => is_string($status) && $status !== '')->unique()->sort()->all());
     }
 
     public function decide(Request $request, Revision $revision): RedirectResponse
@@ -352,6 +352,7 @@ class EmployeeProfileReviewController
                 'use_submitted' => 'approved',
                 'keep_existing' => 'superseded',
                 'return' => 'returned',
+                default => throw ValidationException::withMessages(['decision' => 'Choose a valid decision.']),
             };
             if ($status === 'superseded' && $current['value'] === null) {
                 throw ValidationException::withMessages(['decision' => 'There is no existing value to keep.']);

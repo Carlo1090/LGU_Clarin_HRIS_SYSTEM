@@ -82,7 +82,7 @@ class DashboardController extends Controller
         $accounts = User::query()->with('employee:id,employee_number')->whereHas('role', fn ($role) => $role->where('name', 'Employee'))
             ->whereKey($events->pluck('model_id')->all())->where('is_active', true)->get(['id', 'name', 'employee_id'])->keyBy('id');
 
-        return $events->map(function (AuditLog $event) use ($accounts): ?array {
+        return array_values($events->map(function (AuditLog $event) use ($accounts): ?array {
             $account = $accounts->get($event->model_id);
             $expiresAt = (json_decode($event->metadata ?? '{}', true) ?: [])['expires_at'] ?? null;
             if ($account?->employee === null || ! is_string($expiresAt) || strtotime($expiresAt) <= now()->timestamp) {
@@ -94,7 +94,7 @@ class DashboardController extends Controller
                 'kind' => $event->action === 'employee.login_locked' ? 'Sign-in' : 'Activation',
                 'expiresAt' => $expiresAt,
             ];
-        })->filter()->values()->all();
+        })->filter()->all());
     }
 
     /** @return array{label: string, value: string} */

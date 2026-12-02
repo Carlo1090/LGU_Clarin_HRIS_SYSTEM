@@ -43,7 +43,7 @@ class EmployeeCredentialController
             'revoke_now' => ['sometimes', 'boolean'],
         ]);
         $revokeNow = $data['revoke_now'] ?? false;
-        abort_if($revokeNow && $request->user()->role?->name !== 'HRMO Head', 403);
+        abort_if($revokeNow && $request->user()->role->name !== 'HRMO Head', 403);
         HrisPasswordConfirmation::require($request);
         $slip = DB::transaction(function () use ($accounts, $employee, $request, $revokeNow, $sessions): array {
             $slip = $accounts->reissue($employee, $request->user());

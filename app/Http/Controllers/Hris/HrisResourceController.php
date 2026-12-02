@@ -446,7 +446,7 @@ class HrisResourceController extends Controller
                 $summary = $attendance->reviewSummary($employee, $startDate, $endDate, $daily->get($employee->id, collect()));
                 $requests = $corrections->get($employee->id, collect());
                 $pending = $requests->whereIn('status', AttendanceCorrectionController::OPEN_STATUSES);
-                $byDay = $requests->groupBy(fn ($row) => $row->work_date ?? $row->attendanceRecord?->attendance_date ?? substr($row->proposed_time_in ?? '', 0, 10));
+                $byDay = $requests->groupBy(fn (AttendanceCorrection $row): string => $row->work_date ?? $row->attendanceRecord->attendance_date ?? substr($row->proposed_time_in ?? '', 0, 10));
                 $dates = array_unique([...array_keys($summary['flagged']), ...$byDay->keys()->all()]);
                 sort($dates);
 
@@ -461,8 +461,9 @@ class HrisResourceController extends Controller
                     'requests_pending' => $pending->count(),
                     'review_days' => array_map(function (string $date) use ($summary, $byDay): array {
                         $requests = $byDay->get($date, collect());
-                        $state = $requests->first(fn ($row) => in_array($row->status, AttendanceCorrectionController::OPEN_STATUSES, true))?->status
-                            ?? $requests->first()?->status;
+                        $requestState = $requests->first(fn ($row) => in_array($row->status, AttendanceCorrectionController::OPEN_STATUSES, true))
+                            ?? $requests->first();
+                        $state = $requestState?->status;
 
                         return [
                             'date' => $date,
@@ -590,7 +591,7 @@ class HrisResourceController extends Controller
         $accountFields = array_column(array_filter($fields, fn ($field) => $field['account'] ?? false), 'name');
         $accountIds = collect($accountFields)->flatMap(fn ($field) => $records->getCollection()->pluck($field))->filter()->unique();
         $accountAvatars = $accountIds->isEmpty() ? collect() : User::query()->whereKey($accountIds)->pluck('avatar', 'id');
-        $scheduleLabels = $resource === 'employees' ? $records->getCollection()->mapWithKeys(function (Employee $employee): array {
+        $scheduleLabels = $resource === 'employees' ? $records->getCollection()->filter(fn (Model $record) => $record instanceof Employee)->mapWithKeys(function (Employee $employee): array {
             $schedule = app(ScheduleResolver::class)->resolve($employee->id, now(config('attendance.timezone'))->toDateString());
 
             return [$employee->id => match ($schedule['schedule_source'] ?? null) {
@@ -620,8 +621,8 @@ class HrisResourceController extends Controller
                 + ($canEditEmployeeEmail && $record instanceof Employee && $record->user?->role?->name === 'Employee' ? ['account_email' => $record->user->email] : [])
                 + ($canIssueCodes && $record instanceof Employee && $record->user?->role?->name === 'Employee' && $record->user->is_active ? [
                     'can_reissue_activation' => true,
-                    'can_revoke_activation_sessions' => $request->user()->role?->name === 'HRMO Head',
-                    'can_deactivate_account' => $request->user()->role?->name === 'HRMO Head',
+                    'can_revoke_activation_sessions' => $request->user()->role->name === 'HRMO Head',
+                    'can_deactivate_account' => $request->user()->role->name === 'HRMO Head',
                 ] : [])
                 + ($resource === 'employees' ? ['work_schedule' => $scheduleLabels->get($record->getKey())] : [])
                 + collect($config['fields'])->mapWithKeys(fn (array $field) => [$field['name'] => $record instanceof Announcement && $field['type'] === 'datetime-local'
@@ -646,7 +647,7 @@ class HrisResourceController extends Controller
         $employee->load(['department', 'plantillaItem.department']);
         $item = $employee->plantillaItem;
         $draft = $request->user()->role?->name === 'Employee'
-            ? (EmployeeProfileDraft::query()->find($employee->id)?->values ?? [])
+            ? (EmployeeProfileDraft::query()->find($employee->id)->values ?? [])
             : null;
         $privateDraftFields = ['tin', 'gsis_bp_number', 'pwd_id_number', 'solo_parent_id_number'];
         $notice = $draft === null ? null : EmployeePrivacyNoticeVersion::query()->orderByDesc('version')->first();
@@ -654,7 +655,7 @@ class HrisResourceController extends Controller
             && (! $notice->is_development_placeholder || app()->environment(['local', 'testing']));
         $legacyNotice = $draft === null ? null : SystemSetting::query()->where('key', 'employee_profile.privacy_notice')
             ->where('is_active', true)->value('value');
-        $acceptedAt = $notice === null || $draft === null ? null : EmployeePrivacyNoticeAcceptance::query()
+        $acceptedAt = $notice === null ? null : EmployeePrivacyNoticeAcceptance::query()
             ->where('employee_id', $employee->id)->where('notice_version_id', $notice->id)->first()?->accepted_at;
 
         return Inertia::render('hris/my-profile', [
@@ -666,10 +667,10 @@ class HrisResourceController extends Controller
             'eligibilities' => $draft === null ? [] : EmployeeProfileReviewController::eligibilities(),
             'naFields' => $draft === null ? [] : EmployeeProfileReviewController::naFields($employee),
             'privacyNotice' => $draft === null ? null : [
-                'id' => $noticeCanBeAccepted ? $notice?->id : null,
+                'id' => $noticeCanBeAccepted ? $notice->id : null,
                 'version' => $notice?->version,
-                'content' => $notice?->content ?? $legacyNotice,
-                'isDevelopmentPlaceholder' => $notice?->is_development_placeholder ?? false,
+                'content' => $notice->content ?? $legacyNotice,
+                'isDevelopmentPlaceholder' => $notice->is_development_placeholder ?? false,
             ],
             'privacyNoticeAcceptedAt' => $noticeCanBeAccepted ? $acceptedAt?->toIso8601String() : null,
             'employee' => [
@@ -843,6 +844,10 @@ class HrisResourceController extends Controller
         return $this->resourceIndexAfterMutation($resource);
     }
 
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
     private function announcementSchedule(array $data, ?Announcement $announcement = null): array
     {
         foreach (['starts_at', 'ends_at'] as $field) {

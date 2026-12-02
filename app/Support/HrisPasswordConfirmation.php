@@ -10,11 +10,11 @@ class HrisPasswordConfirmation
     {
         $key = 'hris.password_confirmed_at.'.$request->user()->id;
         $confirmedAt = $request->session()->get($key);
-        if (! $request->filled('password') && is_int($confirmedAt) && now()->timestamp - $confirmedAt < 300) {
+        if (! $request->filled('password') && is_int($confirmedAt) && now()->getTimestamp() - $confirmedAt < 300) {
             return;
         }
 
         $request->validate(['password' => ['required', 'string', 'current_password']]);
-        $request->session()->put($key, now()->timestamp);
+        $request->session()->put($key, now()->getTimestamp());
     }
 }

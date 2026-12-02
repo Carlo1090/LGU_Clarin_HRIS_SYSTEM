@@ -28,7 +28,7 @@ class ProfileController extends Controller
     public function edit(Request $request): Response
     {
         $user = $request->user();
-        $trackLogin = isset(ExpireIdleHrisSession::MINUTES[$user->role?->name ?? '']);
+        $trackLogin = isset(ExpireIdleHrisSession::MINUTES[$user->role->name ?? '']);
         $lastLogin = $trackLogin ? $user->loginActivities()->where('status', 'success')->max('login_at') : null;
 
         return Inertia::render('settings/profile', [
