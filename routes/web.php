@@ -50,6 +50,10 @@ Route::post('hris/employees/{employee}/identifiers/{field}', EmployeeIdentifierR
 Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->group(function () {
     Route::get('hris/profile-review', [EmployeeProfileReviewController::class, 'index'])->name('hris.profile-review.index');
     Route::put('hris/profile-review/settings', [EmployeeProfileReviewController::class, 'updateSettings'])->name('hris.profile-review.settings');
+    Route::get('hris/profile-review/privacy-notice', [EmployeeProfileReviewController::class, 'editPrivacyNotice'])
+        ->name('hris.profile-review.privacy-notice');
+    Route::put('hris/profile-review/privacy-notice', [EmployeeProfileReviewController::class, 'updatePrivacyNotice'])
+        ->name('hris.profile-review.privacy-notice.update');
     Route::post('hris/profile-review/{revision}', [EmployeeProfileReviewController::class, 'decide'])
         ->whereNumber('revision')->middleware('throttle:20,1')->name('hris.profile-review.decide');
     Route::post('hris/profile-review/{revision}/reveal', [EmployeeIdentifierRevealController::class, 'submitted'])

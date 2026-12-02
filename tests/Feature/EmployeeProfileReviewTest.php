@@ -144,6 +144,43 @@ test('employees must accept the current privacy notice version and HRMO Head can
     ]);
 });
 
+test('HRMO Head can publish privacy notice versions from the dedicated settings page', function () {
+    $this->withoutVite();
+    $head = User::factory()->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
+    ]);
+    $officer = User::factory()->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id,
+    ]);
+    $page = route('hris.profile-review.privacy-notice');
+    $update = route('hris.profile-review.privacy-notice.update');
+
+    $this->actingAs($officer)->get($page)->assertForbidden();
+    $this->actingAs($head)->get($page)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->component('hris/privacy-notice-settings')
+        ->where('notice.version', null)
+        ->where('allowDevelopmentPlaceholder', true));
+
+    $this->put($update, ['privacy_notice' => 'DPO-approved notice text.'])
+        ->assertSessionHasNoErrors()->assertRedirect($page);
+    $this->put($update, ['privacy_notice' => 'DPO-approved notice text.'])
+        ->assertSessionHasNoErrors()->assertRedirect($page);
+    $this->assertDatabaseCount('employee_privacy_notice_versions', 1);
+    $this->assertDatabaseHas('employee_privacy_notice_versions', [
+        'version' => 1,
+        'content' => 'DPO-approved notice text.',
+        'created_by' => $head->id,
+    ]);
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => 'employee.privacy_notice_version_created',
+        'user_id' => $head->id,
+    ]);
+
+    $this->put($update, ['privacy_notice' => 'Updated approved notice text.'])
+        ->assertSessionHasNoErrors()->assertRedirect($page);
+    $this->assertDatabaseCount('employee_privacy_notice_versions', 2);
+});
+
 test('eligibility settings must preserve None and Other and reject duplicate options', function () {
     $head = User::factory()->create([
         'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,

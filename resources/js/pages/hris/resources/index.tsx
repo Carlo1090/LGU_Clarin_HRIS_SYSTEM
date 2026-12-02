@@ -499,11 +499,18 @@ function ResourceRecords({
                         }
                     >
                         {canReviewEmployeeProfiles && (
-                            <Button asChild variant="outline">
-                                <Link href="/hris/profile-review">
-                                    Profile review
-                                </Link>
-                            </Button>
+                            <>
+                                <Button asChild variant="outline">
+                                    <Link href="/hris/profile-review">
+                                        Profile review
+                                    </Link>
+                                </Button>
+                                <Button asChild variant="outline">
+                                    <Link href="/hris/profile-review/privacy-notice">
+                                        Employee privacy notice
+                                    </Link>
+                                </Button>
+                            </>
                         )}
                         {resource === 'employees' && canImport && (
                             <Button asChild className="dashboard-action">

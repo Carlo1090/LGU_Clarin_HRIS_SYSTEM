@@ -232,6 +232,66 @@ class EmployeeProfileReviewController
         ]);
     }
 
+    public function editPrivacyNotice(Request $request): Response
+    {
+        abort_unless($request->user()->role?->name === 'HRMO Head', 403);
+
+        $latestNotice = EmployeePrivacyNoticeVersion::query()->orderByDesc('version')->first();
+        $history = EmployeePrivacyNoticeVersion::query()->with('creator:id,name')
+            ->latest('version')->limit(20)->get()
+            ->map(fn ($notice): array => [
+                'version' => $notice->version,
+                'content' => $notice->content,
+                'isDevelopmentPlaceholder' => $notice->is_development_placeholder,
+                'createdBy' => $notice->creator?->name,
+                'createdAt' => $notice->created_at?->toIso8601String(),
+            ])->all();
+
+        return Inertia::render('hris/privacy-notice-settings', [
+            'notice' => [
+                'content' => $latestNotice?->content
+                    ?? self::setting('employee_profile.privacy_notice') ?? '',
+                'version' => $latestNotice?->version,
+                'isPlaceholder' => $latestNotice?->is_development_placeholder ?? false,
+            ],
+            'history' => $history,
+            'allowDevelopmentPlaceholder' => app()->environment(['local', 'testing']),
+        ]);
+    }
+
+    public function updatePrivacyNotice(Request $request): RedirectResponse
+    {
+        $actor = $request->user();
+        abort_unless($actor->role?->name === 'HRMO Head', 403);
+
+        $data = $request->validate([
+            'privacy_notice' => ['required', 'string', 'max:4000'],
+            'privacy_notice_is_placeholder' => ['sometimes', 'boolean'],
+        ]);
+        $content = trim($data['privacy_notice']);
+        if ($content === '') {
+            throw ValidationException::withMessages([
+                'privacy_notice' => 'Enter the approved employee privacy notice before publishing.',
+            ]);
+        }
+        $isPlaceholder = (bool) ($data['privacy_notice_is_placeholder'] ?? false);
+        if ($isPlaceholder && ! app()->environment(['local', 'testing'])) {
+            throw ValidationException::withMessages([
+                'privacy_notice_is_placeholder' => 'Development placeholders may only be published in local or test environments.',
+            ]);
+        }
+
+        DB::transaction(function () use ($actor, $content, $isPlaceholder): void {
+            $this->publishPrivacyNotice($actor, $content, $isPlaceholder);
+            AuditLog::query()->create([
+                'user_id' => $actor->id,
+                'action' => 'employee.profile_settings_updated',
+            ]);
+        });
+
+        return to_route('hris.profile-review.privacy-notice');
+    }
+
     public function updateSettings(Request $request): RedirectResponse
     {
         $actor = $request->user();
@@ -274,7 +334,7 @@ class EmployeeProfileReviewController
                 'privacy_notice_is_placeholder' => 'Development placeholders may only be published in local or test environments.',
             ]);
         }
-        DB::transaction(function () use ($actor, $data): void {
+        DB::transaction(function () use ($actor, $data, $content, $isPlaceholder): void {
             $settings = [
                 'employee_profile.na_fields' => json_encode($data['na_fields'], JSON_THROW_ON_ERROR),
             ];
@@ -286,30 +346,7 @@ class EmployeeProfileReviewController
                     'value' => $value, 'category' => 'employee_profile', 'is_active' => true,
                 ]);
             }
-            $content = trim((string) ($data['privacy_notice'] ?? ''));
-            $isPlaceholder = (bool) ($data['privacy_notice_is_placeholder'] ?? false);
-            if ($content !== '') {
-                $latest = EmployeePrivacyNoticeVersion::query()->orderByDesc('version')->first();
-                if ($latest === null || $latest->content !== $content
-                    || $latest->is_development_placeholder !== $isPlaceholder) {
-                    $notice = EmployeePrivacyNoticeVersion::query()->create([
-                        'version' => ($latest->version ?? 0) + 1,
-                        'content' => $content,
-                        'is_development_placeholder' => $isPlaceholder,
-                        'created_by' => $actor->id,
-                    ]);
-                    SystemSetting::query()->updateOrCreate(['key' => 'employee_profile.privacy_notice'], [
-                        'value' => $content, 'category' => 'employee_profile', 'is_active' => true,
-                    ]);
-                    AuditLog::query()->create([
-                        'user_id' => $actor->id,
-                        'action' => 'employee.privacy_notice_version_created',
-                        'model_type' => EmployeePrivacyNoticeVersion::class,
-                        'model_id' => $notice->id,
-                        'metadata' => json_encode(['notice_version' => $notice->version], JSON_THROW_ON_ERROR),
-                    ]);
-                }
-            }
+            $this->publishPrivacyNotice($actor, $content, $isPlaceholder);
             AuditLog::query()->create([
                 'user_id' => $actor->id,
                 'action' => 'employee.profile_settings_updated',
@@ -317,6 +354,36 @@ class EmployeeProfileReviewController
         });
 
         return to_route('hris.profile-review.index');
+    }
+
+    private function publishPrivacyNotice(User $actor, string $content, bool $isPlaceholder): void
+    {
+        if ($content === '') {
+            return;
+        }
+
+        $latest = EmployeePrivacyNoticeVersion::query()->orderByDesc('version')->first();
+        if ($latest !== null && $latest->content === $content
+            && $latest->is_development_placeholder === $isPlaceholder) {
+            return;
+        }
+
+        $notice = EmployeePrivacyNoticeVersion::query()->create([
+            'version' => ($latest->version ?? 0) + 1,
+            'content' => $content,
+            'is_development_placeholder' => $isPlaceholder,
+            'created_by' => $actor->id,
+        ]);
+        SystemSetting::query()->updateOrCreate(['key' => 'employee_profile.privacy_notice'], [
+            'value' => $content, 'category' => 'employee_profile', 'is_active' => true,
+        ]);
+        AuditLog::query()->create([
+            'user_id' => $actor->id,
+            'action' => 'employee.privacy_notice_version_created',
+            'model_type' => EmployeePrivacyNoticeVersion::class,
+            'model_id' => $notice->id,
+            'metadata' => json_encode(['notice_version' => $notice->version], JSON_THROW_ON_ERROR),
+        ]);
     }
 
     private static function setting(string $key): ?string
