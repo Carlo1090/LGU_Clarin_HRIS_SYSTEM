@@ -1,22 +1,22 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-02)
 
 ## Corpus Check
-- 394 files · ~487,383 words
+- 394 files · ~487,492 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 47 file(s) not represented in the graph (top: (none) 30, .css 10, .conf 2)
 
 ## Summary
-- 2893 nodes · 6924 edges · 165 communities (104 shown, 61 thin omitted)
+- 2893 nodes · 6930 edges · 165 communities (104 shown, 61 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 94 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c2d45797`
+- Built from commit: `9d42cbed`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- Button
+- index.tsx
 - auth.ts
 - Employee
 - PasswordResetTest.php
@@ -71,7 +71,7 @@
 - DashboardInsights
 - welcome.tsx
 - 2025_01_01_000002_create_hris_employee_tables.php
-- employee-profile-review.tsx
+- Button
 - AccountInvitationController.php
 - Illuminate\Database\Migrations\Migration
 - Part B — Functional HRIS overview (preserved project scope)
@@ -191,9 +191,9 @@
 
 ## Communities (165 total, 61 thin omitted)
 
-### Community 0 - "Button"
-Cohesion: 0.08
-Nodes (40): lucide-react, AttendanceDirectory(), AttendanceDirectoryProps, EmployeeAttendance, statuses, statusFor(), AttendanceWorkspaceHeader(), viewLink() (+32 more)
+### Community 0 - "index.tsx"
+Cohesion: 0.09
+Nodes (25): lucide-react, AttendanceDirectory(), AttendanceDirectoryProps, EmployeeAttendance, statuses, statusFor(), manilaClock, manilaDateTime (+17 more)
 
 ### Community 1 - "auth.ts"
 Cohesion: 0.28
@@ -228,8 +228,8 @@ Cohesion: 0.09
 Nodes (6): Applicant, Payroll, Vacancy, {closure#6}(), ApplicantFactory, VacancyFactory
 
 ### Community 9 - "@inertiajs/react"
-Cohesion: 0.10
-Nodes (19): @inertiajs/react, withApp(), EmployeeProfileDraft(), fields, PrivacyNotice, ReviewFields, TooltipProvider(), IsCurrentOrParentUrlFn (+11 more)
+Cohesion: 0.09
+Nodes (20): @inertiajs/react, withApp(), EmployeeProfileDraft(), fields, PrivacyNotice, ReviewFields, DotPatternProps, TooltipProvider() (+12 more)
 
 ### Community 10 - "WorkspaceHeader"
 Cohesion: 0.14
@@ -268,8 +268,8 @@ Cohesion: 0.47
 Nodes (8): Breadcrumbs(), Breadcrumb(), BreadcrumbEllipsis(), BreadcrumbItem(), BreadcrumbLink(), BreadcrumbList(), BreadcrumbPage(), BreadcrumbSeparator()
 
 ### Community 20 - "react"
-Cohesion: 0.06
-Nodes (35): react, BiometricIdField(), columns, DailyTimeRecordData, DailyTimeRecordPreview(), manilaClock, manilaDateTime, manilaDateTimeOptions (+27 more)
+Cohesion: 0.10
+Nodes (18): react, BiometricIdField(), useFeedback(), PasskeyItem(), Props, PlaceholderPatternProps, ImportAttendanceLogs(), importSelectedFile() (+10 more)
 
 ### Community 21 - "Illuminate\Database\Eloquent\Model"
 Cohesion: 0.04
@@ -308,7 +308,7 @@ Cohesion: 0.22
 Nodes (13): buildAtlas(), clamp(), CLICK_EFFECTS, compile(), createTarget(), DEFAULT_COLORS, GradientASCII(), link() (+5 more)
 
 ### Community 30 - "lucide-react"
-Cohesion: 0.07
+Cohesion: 0.08
 Nodes (31): @laravel/passkeys, Heading(), InputError(), EmptyState(), ManagePasskeys(), Props, ManageTwoFactor(), PasskeyRegistration() (+23 more)
 
 ### Community 31 - "DashboardAnalyticsTest.php"
@@ -399,9 +399,9 @@ Nodes (23): aos, AppLogoIcon(), navigation, PublicHeader(), clamp(), falloff(), 
 Cohesion: 0.17
 Nodes (9): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+1 more)
 
-### Community 58 - "employee-profile-review.tsx"
-Cohesion: 0.31
-Nodes (8): AuditEntry, EmployeeProfileReview(), Page, Pagination(), ProfileSettings(), ReviewField(), ReviewRecord, Settings
+### Community 58 - "Button"
+Cohesion: 0.08
+Nodes (39): AttendanceWorkspaceHeader(), viewLink(), views, DailyTimeRecordDialog(), PreviewContent(), columns, DailyTimeRecordData, DailyTimeRecordPreview() (+31 more)
 
 ### Community 59 - "AccountInvitationController.php"
 Cohesion: 0.09
@@ -621,8 +621,8 @@ _Questions this graph is uniquely positioned to answer:_
   _`Employee` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `@types/react`, `@types/react-dom`, `concurrently` to the rest of the system?**
   _20 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `Button` be split into smaller, more focused modules?**
-  _Cohesion score 0.07922077922077922 - nodes in this community are weakly interconnected._
+- **Should `index.tsx` be split into smaller, more focused modules?**
+  _Cohesion score 0.09365079365079365 - nodes in this community are weakly interconnected._
 - **Why does `User` connect `User` to `Employee`, `Inertia\Testing\AssertableInertia`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `Button`, `AuditLog`, `TestCase`, `AuditLog`, `Department`, `Illuminate\Database\Eloquent\Model`, `ProfileController.php`, `MonthlyAttendanceReportController.php`, `DashboardAnalyticsTest.php`, `BiometricAttendanceTest.php`, `DashboardInsights.php`, `HrisResourceTest.php`, `Employee`, `HrisResourceController`, `AttendanceLogParser`, `ProfileUpdateTest`, `AttendanceDailyPunchTest.php`, `GoogleLoginTest.php`, `AccountInvitationController.php`, `ImportAttendanceLogJob.php`, `Illuminate\Http\RedirectResponse`, `EmployeeOnboardingSchemaTest.php`, `EmployeeProfileReviewTest.php`, `AttendanceRecomputer`, `Illuminate\Http\Request`, `Illuminate\Foundation\Http\FormRequest`, `MonthlyAttendanceReportTest.php`, `Illuminate\Support\Facades\DB`, `HrisSessionSecurityTest.php`, `.store`, `BiometricLinkVerifier.php`?**
   _High betweenness centrality (0.076) - this node is a cross-community bridge._
 - **Should `Employee` be split into smaller, more focused modules?**
