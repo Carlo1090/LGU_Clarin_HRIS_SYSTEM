@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import AuthLayout from '@/layouts/auth-layout';
 import { Head, useForm } from '@inertiajs/react';
 
 export default function EmployeeActivation() {
@@ -16,10 +15,7 @@ export default function EmployeeActivation() {
     });
 
     return (
-        <AuthLayout
-            title="Activate employee account"
-            description="Use the one-time code provided by HR to set up your employee sign-in."
-        >
+        <>
             <Head title="Activate employee account" />
             <form
                 className="space-y-5"
@@ -163,6 +159,12 @@ export default function EmployeeActivation() {
                         : 'Activate account'}
                 </Button>
             </form>
-        </AuthLayout>
+        </>
     );
 }
+
+EmployeeActivation.layout = {
+    title: 'Activate employee account',
+    description:
+        'Use the one-time code provided by HR to set up your employee sign-in.',
+};

@@ -1,22 +1,22 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-02)
 
 ## Corpus Check
-- 394 files · ~487,492 words
+- 394 files · ~487,493 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 47 file(s) not represented in the graph (top: (none) 30, .css 10, .conf 2)
 
 ## Summary
-- 2893 nodes · 6930 edges · 165 communities (104 shown, 61 thin omitted)
+- 2893 nodes · 6927 edges · 163 communities (102 shown, 61 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 94 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9d42cbed`
+- Built from commit: `8e7fa142`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- index.tsx
+- lucide-react
 - auth.ts
 - Employee
 - PasswordResetTest.php
@@ -25,7 +25,7 @@
 - Inertia\Testing\AssertableInertia
 - app-sidebar.tsx
 - Illuminate\Database\Eloquent\Factories\HasFactory
-- @inertiajs/react
+- layout.tsx
 - WorkspaceHeader
 - Illuminate\Database\Eloquent\Factories\Factory
 - Button
@@ -36,10 +36,10 @@
 - TestCase
 - AuditLog
 - breadcrumbs.tsx
-- react
+- ResourceRecords
 - Illuminate\Database\Eloquent\Model
 - Illuminate\Database\Schema\Blueprint
-- import-employees.tsx
+- WorkspaceHeader
 - leave-form-preview-dialog.tsx
 - ProfileController.php
 - Illuminate\Database\Seeder
@@ -59,7 +59,6 @@
 - button.tsx
 - Employee
 - HrisResourceTest.php
-- profile.tsx
 - Employee.php
 - HrisResourceController
 - AttendanceLogParser
@@ -109,7 +108,6 @@
 - MonthlyAttendanceReportTest.php
 - EmployeeDirectory
 - alert.tsx
-- TechText
 - 2025_01_01_000004_create_hris_recruitment_performance_tables.php
 - 2025_08_14_170933_add_two_factor_columns_to_users_table.php
 - .validatedPlantillaData
@@ -189,11 +187,11 @@
 ## Import Cycles
 - None detected.
 
-## Communities (165 total, 61 thin omitted)
+## Communities (163 total, 61 thin omitted)
 
-### Community 0 - "index.tsx"
+### Community 0 - "lucide-react"
 Cohesion: 0.09
-Nodes (25): lucide-react, AttendanceDirectory(), AttendanceDirectoryProps, EmployeeAttendance, statuses, statusFor(), manilaClock, manilaDateTime (+17 more)
+Nodes (20): lucide-react, manilaClock, manilaDateTime, manilaDateTimeOptions, useFeedback(), Heading(), EmptyState(), ManagePasskeys() (+12 more)
 
 ### Community 1 - "auth.ts"
 Cohesion: 0.28
@@ -209,31 +207,31 @@ Nodes (42): dependencies, aos, class-variance-authority, clsx, cmdk, concurrentl
 
 ### Community 4 - "cn"
 Cohesion: 0.07
-Nodes (60): @radix-ui/react-navigation-menu, @radix-ui/react-tooltip, AppSidebar(), mainNavItems, DirectoryResults(), NavFooter(), NavMain(), CommandShortcut() (+52 more)
+Nodes (54): @radix-ui/react-navigation-menu, @radix-ui/react-tooltip, AppSidebar(), mainNavItems, DirectoryResults(), NavFooter(), NavMain(), CardFooter() (+46 more)
 
 ### Community 5 - "plantilla-items.tsx"
-Cohesion: 0.12
-Nodes (30): @radix-ui/react-slot, DirectoryLayout, directoryLayouts, DirectoryOverview(), Field, HrisRow, HrisValue, ResourceDirectory() (+22 more)
+Cohesion: 0.11
+Nodes (37): PersonAvatar(), DirectoryLayout, directoryLayouts, DirectoryOverview(), Field, HrisRow, HrisValue, ResourceDirectory() (+29 more)
 
 ### Community 6 - "Inertia\Testing\AssertableInertia"
 Cohesion: 0.08
 Nodes (26): {closure#1}(), {closure#1}(), {closure#18}(), {closure#21}(), {closure#8}(), {closure#2}(), {closure#11}(), {closure#12}() (+18 more)
 
 ### Community 7 - "app-sidebar.tsx"
-Cohesion: 0.20
-Nodes (12): AppContent(), Props, AppShell(), Props, SidebarInset(), SidebarProvider(), AppHeaderLayout(), AppSidebarLayout() (+4 more)
+Cohesion: 0.18
+Nodes (14): AppContent(), Props, AppShell(), Props, SidebarInset(), SidebarProvider(), AppHeaderLayout(), AppSidebarLayout() (+6 more)
 
 ### Community 8 - "Illuminate\Database\Eloquent\Factories\HasFactory"
 Cohesion: 0.09
 Nodes (6): Applicant, Payroll, Vacancy, {closure#6}(), ApplicantFactory, VacancyFactory
 
-### Community 9 - "@inertiajs/react"
-Cohesion: 0.09
-Nodes (20): @inertiajs/react, withApp(), EmployeeProfileDraft(), fields, PrivacyNotice, ReviewFields, DotPatternProps, TooltipProvider() (+12 more)
+### Community 9 - "layout.tsx"
+Cohesion: 0.20
+Nodes (10): withApp(), TooltipProvider(), IsCurrentOrParentUrlFn, IsCurrentUrlFn, useCurrentUrl(), UseCurrentUrlReturn, WhenCurrentUrlFn, SettingsLayout() (+2 more)
 
 ### Community 10 - "WorkspaceHeader"
-Cohesion: 0.14
-Nodes (37): DeleteUser(), EmployeeAccountStatusAction(), EmployeeCodeReissue(), EmployeeIdentifierReveal(), Confirm, Context, CredentialsAcknowledgment(), FeedbackProvider() (+29 more)
+Cohesion: 0.12
+Nodes (39): react, DeleteUser(), EmployeeAccountStatusAction(), EmployeeCodeReissue(), EmployeeIdentifierReveal(), Confirm, Context, CredentialsAcknowledgment() (+31 more)
 
 ### Community 11 - "Illuminate\Database\Eloquent\Factories\Factory"
 Cohesion: 0.08
@@ -245,7 +243,7 @@ Nodes (24): sonner, AppearanceToggleTab(), Toaster(), Appearance, applyTheme(), 
 
 ### Community 14 - "leave-form-preview-dialog.tsx"
 Cohesion: 0.17
-Nodes (19): Choice(), creditRows, FormLine(), LeaveApplicant, LeaveDraft, LeaveFormPreview(), LeaveFormPreviewDialog(), leaveReasons (+11 more)
+Nodes (18): Choice(), creditRows, FormLine(), LeaveApplicant, LeaveDraft, LeaveFormPreview(), LeaveFormPreviewDialog(), leaveReasons (+10 more)
 
 ### Community 15 - "AttendancePunch"
 Cohesion: 0.08
@@ -267,9 +265,9 @@ Nodes (17): EmployeeIdentifier, AttendanceRecomputeCommand, {closure#1}(), {clos
 Cohesion: 0.47
 Nodes (8): Breadcrumbs(), Breadcrumb(), BreadcrumbEllipsis(), BreadcrumbItem(), BreadcrumbLink(), BreadcrumbList(), BreadcrumbPage(), BreadcrumbSeparator()
 
-### Community 20 - "react"
-Cohesion: 0.10
-Nodes (18): react, BiometricIdField(), useFeedback(), PasskeyItem(), Props, PlaceholderPatternProps, ImportAttendanceLogs(), importSelectedFile() (+10 more)
+### Community 20 - "ResourceRecords"
+Cohesion: 0.17
+Nodes (15): Select(), SelectContent(), SelectItem(), SelectLabel(), SelectScrollDownButton(), SelectScrollUpButton(), SelectSeparator(), SelectTrigger() (+7 more)
 
 ### Community 21 - "Illuminate\Database\Eloquent\Model"
 Cohesion: 0.04
@@ -279,13 +277,13 @@ Nodes (28): DepartmentAssignment, {closure#27}(), {closure#29}(), {closure#6}(),
 Cohesion: 0.08
 Nodes (30): {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#2}() (+22 more)
 
-### Community 23 - "import-employees.tsx"
-Cohesion: 0.17
-Nodes (7): downloadEmployeeImportErrors(), EmployeeOnboardingResult(), RejectedRow, Slip, ImportEmployees(), PreviewRow, TemplateColumn
+### Community 23 - "WorkspaceHeader"
+Cohesion: 0.09
+Nodes (23): EmployeeProfileDraft(), fields, PrivacyNotice, ReviewFields, WorkspaceHeader(), downloadEmployeeImportErrors(), EmployeeOnboardingResult(), RejectedRow (+15 more)
 
 ### Community 24 - "leave-form-preview-dialog.tsx"
-Cohesion: 0.11
-Nodes (40): AppHeader(), Props, AppLogo(), AppSidebarHeader(), Destination, AppearanceToggle(), options, NavUser() (+32 more)
+Cohesion: 0.12
+Nodes (35): AppHeader(), Props, AppSidebarHeader(), Destination, AppearanceToggle(), options, NavUser(), Avatar() (+27 more)
 
 ### Community 25 - "ProfileController.php"
 Cohesion: 0.07
@@ -308,8 +306,8 @@ Cohesion: 0.22
 Nodes (13): buildAtlas(), clamp(), CLICK_EFFECTS, compile(), createTarget(), DEFAULT_COLORS, GradientASCII(), link() (+5 more)
 
 ### Community 30 - "lucide-react"
-Cohesion: 0.08
-Nodes (31): @laravel/passkeys, Heading(), InputError(), EmptyState(), ManagePasskeys(), Props, ManageTwoFactor(), PasskeyRegistration() (+23 more)
+Cohesion: 0.07
+Nodes (33): @laravel/passkeys, InputError(), PasskeyRegistration(), Props, PasskeyVerify(), Props, PasswordInput(), Props (+25 more)
 
 ### Community 31 - "DashboardAnalyticsTest.php"
 Cohesion: 0.13
@@ -340,8 +338,8 @@ Cohesion: 0.09
 Nodes (7): {closure#1}(), {closure#1}(), {closure#1}(), {closure#2}(), {closure#1}(), {closure#2}(), {closure#1}()
 
 ### Community 39 - "require-dev"
-Cohesion: 0.09
-Nodes (19): input-otp, Props, Props, GridScanIcon(), Props, TwoFactorSetupStep(), TwoFactorVerificationStep(), InputOTP (+11 more)
+Cohesion: 0.13
+Nodes (17): input-otp, GridScanIcon(), Props, TwoFactorSetupModal(), TwoFactorSetupStep(), TwoFactorVerificationStep(), InputOTP, InputOTPGroup (+9 more)
 
 ### Community 41 - "button.tsx"
 Cohesion: 0.05
@@ -354,10 +352,6 @@ Nodes (16): A10. Minimum test and verification matrix, A11. Deployment checklist
 ### Community 43 - "HrisResourceTest.php"
 Cohesion: 0.12
 Nodes (15): compilerOptions, allowJs, esModuleInterop, forceConsistentCasingInFileNames, isolatedModules, jsx, module, moduleResolution (+7 more)
-
-### Community 44 - "profile.tsx"
-Cohesion: 0.17
-Nodes (10): autocomplete, Details, Field, labels, lengths, Profile(), ProfileCard(), ProfileValues (+2 more)
 
 ### Community 45 - "Employee.php"
 Cohesion: 0.25
@@ -392,16 +386,16 @@ Cohesion: 0.13
 Nodes (14): Architecture Decision Log, D-001: Application stack (Laravel + React + Inertia), D-002: PHP 8.4 is the minimum version, D-003: MySQL 8.4 instead of PostgreSQL 16, D-004: RustFS replaces MinIO for local file storage, D-005: The app container does not use `env_file`, D-006: Tests run on in-memory SQLite with forced settings, D-007: Compose uses the production image (+6 more)
 
 ### Community 55 - "welcome.tsx"
-Cohesion: 0.14
-Nodes (23): aos, AppLogoIcon(), navigation, PublicHeader(), clamp(), falloff(), SHAPES, SpotlightCard() (+15 more)
+Cohesion: 0.13
+Nodes (24): aos, AppLogo(), AppLogoIcon(), navigation, PublicHeader(), clamp(), falloff(), SHAPES (+16 more)
 
 ### Community 56 - "2025_01_01_000002_create_hris_employee_tables.php"
 Cohesion: 0.17
 Nodes (9): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+1 more)
 
 ### Community 58 - "Button"
-Cohesion: 0.08
-Nodes (39): AttendanceWorkspaceHeader(), viewLink(), views, DailyTimeRecordDialog(), PreviewContent(), columns, DailyTimeRecordData, DailyTimeRecordPreview() (+31 more)
+Cohesion: 0.05
+Nodes (64): @inertiajs/react, AttendanceDirectory(), AttendanceDirectoryProps, EmployeeAttendance, statuses, statusFor(), AttendanceWorkspaceHeader(), viewLink() (+56 more)
 
 ### Community 59 - "AccountInvitationController.php"
 Cohesion: 0.09
@@ -497,7 +491,7 @@ Nodes (9): ResetUserPassword, PasswordValidationRules, ProfileValidationRules, I
 
 ### Community 85 - "dashboard.tsx"
 Cohesion: 0.06
-Nodes (48): recharts, AnnouncementEntry(), DashboardAnnouncement, DashboardAnnouncements(), ChartConfig, ChartContainer(), ChartContext, ChartContextProps (+40 more)
+Nodes (41): @radix-ui/react-slot, recharts, AnnouncementEntry(), DashboardAnnouncement, DashboardAnnouncements(), approach(), clamp01(), noise() (+33 more)
 
 ### Community 86 - "AttendanceRecomputer.php"
 Cohesion: 0.14
@@ -530,10 +524,6 @@ Nodes (5): EmployeeDirectory, EmployeeScheduleOverride, ScheduleResolver, HrisEm
 ### Community 96 - "alert.tsx"
 Cohesion: 0.62
 Nodes (5): AlertError(), Alert(), AlertDescription(), AlertTitle(), alertVariants
-
-### Community 97 - "TechText"
-Cohesion: 0.57
-Nodes (6): approach(), clamp01(), noise(), signed(), smoothstep(), TechText()
 
 ### Community 98 - "2025_01_01_000004_create_hris_recruitment_performance_tables.php"
 Cohesion: 0.53
@@ -621,8 +611,8 @@ _Questions this graph is uniquely positioned to answer:_
   _`Employee` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `@types/react`, `@types/react-dom`, `concurrently` to the rest of the system?**
   _20 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `index.tsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.09365079365079365 - nodes in this community are weakly interconnected._
+- **Should `lucide-react` be split into smaller, more focused modules?**
+  _Cohesion score 0.08636977058029689 - nodes in this community are weakly interconnected._
 - **Why does `User` connect `User` to `Employee`, `Inertia\Testing\AssertableInertia`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `Button`, `AuditLog`, `TestCase`, `AuditLog`, `Department`, `Illuminate\Database\Eloquent\Model`, `ProfileController.php`, `MonthlyAttendanceReportController.php`, `DashboardAnalyticsTest.php`, `BiometricAttendanceTest.php`, `DashboardInsights.php`, `HrisResourceTest.php`, `Employee`, `HrisResourceController`, `AttendanceLogParser`, `ProfileUpdateTest`, `AttendanceDailyPunchTest.php`, `GoogleLoginTest.php`, `AccountInvitationController.php`, `ImportAttendanceLogJob.php`, `Illuminate\Http\RedirectResponse`, `EmployeeOnboardingSchemaTest.php`, `EmployeeProfileReviewTest.php`, `AttendanceRecomputer`, `Illuminate\Http\Request`, `Illuminate\Foundation\Http\FormRequest`, `MonthlyAttendanceReportTest.php`, `Illuminate\Support\Facades\DB`, `HrisSessionSecurityTest.php`, `.store`, `BiometricLinkVerifier.php`?**
   _High betweenness centrality (0.076) - this node is a cross-community bridge._
 - **Should `Employee` be split into smaller, more focused modules?**
