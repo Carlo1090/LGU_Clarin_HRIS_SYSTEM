@@ -141,7 +141,7 @@ A change is **MAJOR** if it affects any of the following, even when the code dif
 
 - **Employee registration/201 files:** prepare → verify supporting documents → approve authorized activation; maintain change reasons and appointment history. Protect PDS, SALN, disciplinary, dependent, identification and medical/other sensitive fields with separate access checks where relevant.
 - **Organization/plantilla:** only approved positions/salary grades may feed payroll. Reassignment must use effective dates and prevent conflicting assignment/occupancy. Approval authority and local forms require validation with HRMO.
-- **Attendance/DTR:** preserve device import provenance, import batch, source row, timestamps and timezone; deduplicate imports; keep original logs immutable. Corrections use request → supervisor review → HRMO validation → authorized decision → derived DTR recalculation, never silently replace raw records.
+- **Attendance/DTR:** Preserve device import provenance, import batches, source rows, timestamps, and timezone. Deduplicate imports and keep raw punches immutable. Employees or HR Office staff file slot corrections. The HRMO Head decides, and approvals apply an override in the derived daily calculation.
 - **Leave:** draft → submitted → department review → HRMO credit/rule validation → authorized decision → ledger posting. Prevent double deductions, overlapping approved requests, unauthorized negative credit balances and duplicated approvals; define exceptions per approved CSC/municipal rules.
 - **Payroll:** prepare → validate approved HR/attendance/leave inputs → calculate with rule version/effective date → independent review/reconciliation → required approval → finalize/lock → authorized disbursement output. **Preparers cannot independently approve/release their own payroll.** Closed payroll changes become authorized adjustments or a versioned rerun, never in-place edits.
 - **Recruitment/performance:** limit applicant/evaluation access to the approved review panel and role; record scoring criteria, reviewer, status changes and decisions; document appointment transition to employee/201 file.
@@ -202,6 +202,10 @@ A change is **MAJOR** if it affects any of the following, even when the code dif
 - [ ] Post-release smoke checks, audit evidence, and stakeholder sign-off completed.
 - [ ] Release and change entries marked `DEPLOYED` **only after verification**.
 
+For a release that includes attendance schedule drafts and import exclusion, rehearse the schedule draft, import exclusion, and import acknowledgement migrations on a staging database restored from a representative backup. Smoke-test filing an employee override and a department schedule draft, previewing impact, and publishing from a different HRMO Head account. Exclude and restore a completed import and reconcile the daily punches, DTR, and monthly report with the original punch count and audit entries. Confirm an import, return from another attendance tab, and verify that its acknowledgement and explicitly selected month persist.
+
+Before backout, preserve the schedule draft records and import exclusion state. Reverting the schema removes those records and flags, and older application code can treat excluded punches as active. Restore the approved pre-release backup or use a reviewed data reconciliation plan before serving attendance from the rolled-back release.
+
 ### A12. CI and reviewer guardrail for documentation changes
 
 **Repository setup to implement (not present or verified in the uploads):**
@@ -245,13 +249,17 @@ A change is **MAJOR** if it affects any of the following, even when the code dif
 
 > Add **one row per major change** (not one row per release). **Never delete prior entries.** Links/IDs are placeholders until a real ticket/PR/deployment exists. Keep a dated history so the document and system do not drift apart.
 
-| Change ID | Date (PHT) | Change and reason                                                                                                                                                           | Areas affected                                               | Required approval                                              | Documented sections                                 | Status / evidence                                                                          |
-| --------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| CHG-0001  | 2026-11-17 | Consolidated the two near-identical HRIS overview uploads; introduced mandatory production controls, manual first-HRMO-Head bootstrap process and change-documentation rule | Project governance, auth, DB, workflows, privacy, deployment | HRMO/MIS/DPO sign-off to be obtained                           | Part A (A1–A15); preserved original scope in Part B | **PROPOSED** — document created; no application code or production deployment claimed      |
-| CHG-0002  | 2026-11-18 | Introduce fixed plantilla offices, role dashboard office context, and HRMO Head-managed account setup                                                                       | Organization, UI, authentication                             | Municipal approval and release verification pending            | A4-A6, A14                                          | **TESTED** - see change record below                                                       |
-| CHG-0003  | 2026-11-18 | Add HRMO Head employee spreadsheet preview/import and show existing departments alongside fixed offices                                                                     | Employee records, organization directory, UI                 | Municipal approval and production release verification pending | A3-A4, A7, A14                                      | **IMPLEMENTED** - validation evidence pending                                              |
-| CHG-0004  | 2026-11-18 | Allow HRMO Head to manage employee import workbook columns and show added fields on employee profiles                                                                       | Employee records, schema, import workflow, UI                | Municipal approval and production release verification pending | A3-A4, A7, A14                                      | **IMPLEMENTED** - validation pending                                                       |
-| CHG-0005  | 2026-11-18 | Limit employee account imports to core identity/status fields and create single-employee accounts with one-time credentials                                                 | Employee records, account setup, import workflow, UI         | Municipal approval and production release verification pending | A3-A4, A7, A14                                      | **TESTED** - 23 focused feature tests, TypeScript, formatting, and targeted PHPStan passed |
+| Change ID | Date (PHT) | Change and reason                                                                                                                                                           | Areas affected                                               | Required approval                                              | Documented sections                                 | Status / evidence                                                                                                                   |
+| --------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| CHG-0001  | 2026-11-17 | Consolidated the two near-identical HRIS overview uploads; introduced mandatory production controls, manual first-HRMO-Head bootstrap process and change-documentation rule | Project governance, auth, DB, workflows, privacy, deployment | HRMO/MIS/DPO sign-off to be obtained                           | Part A (A1–A15); preserved original scope in Part B | **PROPOSED** — document created; no application code or production deployment claimed                                               |
+| CHG-0002  | 2026-11-18 | Introduce fixed plantilla offices, role dashboard office context, and HRMO Head-managed account setup                                                                       | Organization, UI, authentication                             | Municipal approval and release verification pending            | A4-A6, A14                                          | **TESTED** - see change record below                                                                                                |
+| CHG-0003  | 2026-11-18 | Add HRMO Head employee spreadsheet preview/import and show existing departments alongside fixed offices                                                                     | Employee records, organization directory, UI                 | Municipal approval and production release verification pending | A3-A4, A7, A14                                      | **IMPLEMENTED** - validation evidence pending                                                                                       |
+| CHG-0004  | 2026-11-18 | Allow HRMO Head to manage employee import workbook columns and show added fields on employee profiles                                                                       | Employee records, schema, import workflow, UI                | Municipal approval and production release verification pending | A3-A4, A7, A14                                      | **IMPLEMENTED** - validation pending                                                                                                |
+| CHG-0005  | 2026-11-18 | Limit employee account imports to core identity/status fields and create single-employee accounts with one-time credentials                                                 | Employee records, account setup, import workflow, UI         | Municipal approval and production release verification pending | A3-A4, A7, A14                                      | **TESTED** - 23 focused feature tests, TypeScript, formatting, and targeted PHPStan passed                                          |
+| CHG-0006  | 2026-12-02 | Require HRMO Head approval and a current attendance impact preview before publishing schedule drafts                                                                        | Schedules, attendance calculation, audit                     | HRMO and release owner                                         | A11, A14                                            | **TESTED** locally, commit `e2412e7`. Staging pending.                                                                              |
+| CHG-0007  | 2026-12-02 | Replace attendance import deletion with reversible exclusion and restoration                                                                                                | Attendance imports, DTR, attendance reports, audit           | HRMO, DPO, and release owner                                   | A7, A11, A14                                        | **TESTED** locally, commits `b1bca08` and `4cbebb1`. Staging pending.                                                               |
+| CHG-0008  | 2026-12-02 | Remove demo employee seeding from production startup and require successful migrations before serving traffic                                                               | Production container, release checks                         | MIS and release owner                                          | A11, A14                                            | **TESTED** with mocked startup commands. Hosted Compose health and sign-in passed in run 46787265637. Staging verification pending. |
+| CHG-0009  | 2026-12-02 | Record import acknowledgement and require audit reasons for exclusion and restoration                                                                                       | Attendance import, navigation, audit                         | HRMO, DPO, and release owner                                   | A7, A11, A14                                        | **TESTED** locally, commit `8c17ec6`. Signed-in HTTP rehearsal passed. Browser warning and staging verification pending.            |
 
 #### CHG-0002 - Fixed offices and account setup
 
@@ -677,8 +685,6 @@ Monitor department attendance.
 
 Review employee leave requests.
 
-Review attendance correction requests.
-
 Review department attendance summaries.
 
 Monitor employee performance evaluations.
@@ -698,8 +704,6 @@ Department Employees
 Attendance Monitoring
 
 Leave Approvals
-
-Attendance Correction Approvals
 
 Performance Reviews
 
@@ -726,6 +730,8 @@ Review employee information submitted for correction.
 Process leave records.
 
 Review attendance records and exceptions.
+
+File attendance correction requests on an employee’s behalf with a required reason.
 
 Maintain training and performance information.
 
@@ -766,6 +772,8 @@ Oversee 201 file completeness.
 Supervise attendance and leave administration.
 
 Review and approve assigned HR requests.
+
+Approve, return with a comment, or reject attendance correction requests.
 
 Monitor recruitment activities.
 
@@ -1343,17 +1351,13 @@ The system updates the leave record and status.
 
 #### C. Correcting attendance
 
-Employee reports an incorrect or missing time log.
+The employee can request a slot correction for incomplete punches, no punches on a scheduled workday, or no schedule. Schedule setup is handled separately. Each request includes a proposed date and time and a required reason. An evidence reference is required when the slot has no raw punch on record. HR Office staff can file for the employee with a required reason.
 
-Employee submits a correction request with a reason.
+The HRMO Head sees the raw punches beside the proposal and chooses Approve, Return with comment, or Reject. The system blocks self-approval and logs filing, decisions, and withdrawals. Each slot can have one pending request per day. The filer can withdraw it while pending. Employees see outcomes in the app.
 
-Department Head or authorized supervisor reviews it.
+Approval applies a slot override in the daily calculation. Raw punches remain immutable. The DTR identifies corrected slots, their approvers, and their approval dates. Employees awaiting initial profile approval can use attendance self-service after satisfying account security checks.
 
-HRMO validates the correction.
-
-The approved correction updates the attendance record.
-
-The system saves the approval history.
+The Employees attendance screen shows flagged dates, their request status, and the pending request count. Daily punches is read-only.
 
 #### D. Preparing payroll
 

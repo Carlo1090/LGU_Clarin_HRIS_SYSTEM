@@ -8,9 +8,10 @@ use App\Models\Employee;
 
 class HrisEmployeeDirectory implements EmployeeDirectory
 {
+    /** {@inheritDoc} */
     public function list(?array $machineIds = null, ?int $departmentId = null, bool $forUpdate = false): array
     {
-        return Employee::query()
+        return array_values(Employee::query()
             ->when($machineIds !== null, fn ($query) => $query->whereIntegerInRaw('biometric_id', $machineIds))
             ->when($departmentId !== null, fn ($query) => $query->where('department_id', $departmentId))
             ->when($forUpdate, fn ($query) => $query->orderBy('id')->lockForUpdate())
@@ -18,7 +19,7 @@ class HrisEmployeeDirectory implements EmployeeDirectory
             ->map(fn (Employee $employee): array => [
                 'id' => (int) $employee->id,
                 'biometric_id' => $employee->biometric_id === null ? null : (int) $employee->biometric_id,
-            ])->all();
+            ])->all());
     }
 
     public function departmentExists(int $departmentId): bool

@@ -89,16 +89,18 @@ Entry format: Status, Context, Decision, Consequences.
   audit-log triggers planned in Step 2. Before Step 2, add a separate MySQL test
   database and run those tests against it.
 
-## D-007: Frontend is built on the host, not in Docker
+## D-007: Compose uses the production image
 
-- **Date:** 2026-11-17
-- **Status:** Accepted for now
-- **Context:** The PHP container has no Node.js. The Vite build also runs a PHP
-  command (Wayfinder), and node_modules contains platform-specific binaries.
-- **Decision:** Run `npm run build` on the developer's computer. CI builds it
-  separately on GitHub.
-- **Consequences:** Developers need Node and PHP installed locally for the
-  frontend. A Node build stage in Docker should be added before production.
+- **Updated:** 2026-12-02
+- The Docker build compiles frontend assets and installs PHP dependencies into the image.
+  Compose runs that image, with Nginx forwarding HTTP traffic to Apache on port 10000.
+  Application storage persists in a named volume.
+- For a staging rehearsal, use a dedicated checkout and Compose project. Set its
+  `.env` with a staging application key, `APP_ENV=staging`, `APP_DEBUG=false`,
+  an `APP_URL` matching `APP_HTTP_PORT`, and staging-only database and storage credentials.
+  Leave `DB_URL` unset so the application uses the Compose MySQL service.
+  Use `docker compose config --quiet` followed by `docker compose up --build -d`,
+  then run the release smoke checks in the governance guide.
 
 ## D-008: Modular monolith under `app/Modules/`
 
@@ -126,6 +128,31 @@ Entry format: Status, Context, Decision, Consequences.
   until the CI run on GitHub is green and the owner has reviewed the result.
 
 ---
+
+## D-011: Supported application roles
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Decision:** Restrict the application role set to `Employee`, `HR Office`,
+  and `HRMO Head`. Legacy department, payroll, accounting, treasury,
+  management, DPO, auditor, MIS, and administrator roles are removed or
+  remapped during migration.
+- **Consequences:** Existing Department Head and HR Officer accounts map to
+  `HR Office`. Accounts assigned to other removed roles are downgraded to
+  `Employee`; the migration never grants additional HRMO Head privileges.
+  Role definitions are controlled by migrations and seeders, not the UI.
+
+## D-012: Omit the MIS deactivation fallback
+
+- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Context:** The staged HRIS specification describes an optional MIS
+  Administrator permission to deactivate employee accounts, but the approved
+  role set contains only Employee, HR Office and HRMO Head.
+- **Decision:** Do not restore or add an MIS Administrator role or fallback
+  permission. Employee-account deactivation remains HRMO Head-only.
+- **Consequences:** The MIS fallback is intentionally omitted. Reconsider it
+  only if the supported role set is explicitly changed.
 
 ## Follow-ups (open items from Step 0)
 

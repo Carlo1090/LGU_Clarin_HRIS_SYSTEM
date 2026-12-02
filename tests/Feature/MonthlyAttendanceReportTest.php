@@ -17,7 +17,7 @@ beforeEach(function () {
 });
 
 test('the monthly report groups linked punches by date and preserves unknown lateness when sorting', function () {
-    $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $adams = Employee::factory()->create(['last_name' => 'Adams', 'date_hired' => '2020-01-01']);
     $brown = Employee::factory()->create(['last_name' => 'Brown', 'date_hired' => '2020-01-01']);
     $zulu = Employee::factory()->create(['last_name' => 'Zulu', 'date_hired' => '2020-01-01']);
@@ -103,7 +103,7 @@ test('the monthly report groups linked punches by date and preserves unknown lat
 });
 
 test('clock-in rules are effective-dated, reversible and restricted to attendance managers', function () {
-    $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
     $employee->forceFill(['biometric_id' => 15])->save();
     $url = '/hris/attendance/monthly-report';
@@ -142,7 +142,7 @@ test('clock-in rules are effective-dated, reversible and restricted to attendanc
     expect(AttendanceClockInRule::query()->count())->toBe(3);
     $this->assertDatabaseHas('audit_logs', ['user_id' => $hr->id, 'action' => 'attendance.clock_in_rule_saved']);
 
-    $head = User::factory()->for(Role::factory()->state(['name' => 'Department Head']))->create();
-    $this->actingAs($head)->get($url)->assertForbidden();
+    $employee = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $this->actingAs($employee)->get($url)->assertForbidden();
     $this->put($rule, ['effective_from' => '2026-10-22', 'starts_at' => '08:00', 'grace_minutes' => 0])->assertForbidden();
 });

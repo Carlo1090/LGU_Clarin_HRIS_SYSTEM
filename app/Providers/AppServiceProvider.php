@@ -36,31 +36,18 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
         $access = [
             'Employee' => [],
-            'Department Head' => ['employees', 'attendance', 'leave-applications', 'performance-reviews'],
-            'HR Officer' => ['departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'announcements'],
-            'HRMO Head' => ['departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'announcements'],
-            'Payroll Officer' => ['payroll-periods', 'payrolls'],
-            'Accountant' => ['payrolls'],
-            'Treasurer' => ['payrolls'],
-            'Mayor' => ['departments', 'vacancies'],
-            'MIS Administrator' => ['roles', 'system-settings'],
-            'DPO' => ['privacy-requests', 'privacy-incidents'],
-            'Auditor' => ['payrolls'],
-            'Administrator' => ['*'],
+            'HR Office' => ['departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'announcements'],
+            'HRMO Head' => ['departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'privacy-requests', 'privacy-incidents', 'announcements', 'system-settings'],
         ];
         $manage = [
-            'HR Officer' => $access['HR Officer'],
+            'HR Office' => $access['HR Office'],
             'HRMO Head' => $access['HRMO Head'],
-            'Payroll Officer' => $access['Payroll Officer'],
-            'MIS Administrator' => $access['MIS Administrator'],
-            'DPO' => $access['DPO'],
-            'Administrator' => ['*'],
         ];
 
-        Gate::define('view-hris-resource', fn (User $user, string $resource): bool => in_array($resource, $access[$user->role?->name] ?? [], true) || in_array('*', $access[$user->role?->name] ?? [], true));
-        Gate::define('manage-attendance-schedules', fn (User $user): bool => in_array($user->role?->name, ['HR Officer', 'HRMO Head', 'Administrator'], true));
+        Gate::define('view-hris-resource', fn (User $user, string $resource): bool => in_array($resource, $access[$user->role?->name] ?? [], true));
+        Gate::define('manage-attendance-schedules', fn (User $user): bool => in_array($user->role?->name, ['HR Office', 'HRMO Head'], true));
         Gate::define('manage-hris-resource', fn (User $user, string $resource): bool => ! in_array($resource, ['roles', 'departments'], true)
-            && (in_array($resource, $manage[$user->role?->name] ?? [], true) || in_array('*', $manage[$user->role?->name] ?? [], true)));
+            && (in_array($resource, $manage[$user->role?->name] ?? [], true)));
     }
 
     /**

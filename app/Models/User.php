@@ -21,7 +21,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string $name
  * @property string|null $email
  * @property Carbon|null $email_verified_at
- * @property string $password
+ * @property string|null $password
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
@@ -31,6 +31,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  */
 #[Fillable(['name', 'email', 'password', 'phone', 'location', 'bio'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'phone', 'location', 'bio'])]
+/** @property-read Role|null $role */
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -39,6 +40,13 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function hasVerifiedEmail(): bool
     {
         return $this->email === null || $this->email_verified_at !== null;
+    }
+
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        if ($this->role?->name !== 'Employee') {
+            parent::sendPasswordResetNotification($token);
+        }
     }
 
     /**
@@ -68,6 +76,12 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    /** @return HasMany<EmployeeActivationCode, $this> */
+    public function activationCodes(): HasMany
+    {
+        return $this->hasMany(EmployeeActivationCode::class);
     }
 
     /** @return HasMany<AttendanceImport, $this> */

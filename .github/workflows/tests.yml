@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - Deployment
   pull_request:
 
 permissions:
@@ -32,12 +33,89 @@ jobs:
           node-version: '22'
 
       - name: Setup Application
-        run: composer setup
+        run: |
+          composer install --no-interaction
+          cp .env.example .env
+          php artisan key:generate
+          touch database/database.sqlite
+          php artisan migrate --force
+          npm ci
+          npm run build
 
-      - name: Run CI Checks
-        run: composer ci:check
+      - name: Frontend formatting and lint
+        shell: bash
+        run: |
+          if ! npm run check 2>&1 | tee "$RUNNER_TEMP/frontend-check.log"; then
+            summary=$(tail -n 20 "$RUNNER_TEMP/frontend-check.log" | sed -E 's/\x1b\[[0-9;]*m//g')
+            summary=${summary//%/%25}
+            summary=${summary//$'\r'/%0D}
+            summary=${summary//$'\n'/%0A}
+            echo "::error::$summary"
+            exit 1
+          fi
+
+      - name: TypeScript
+        run: npm run types:check
+
+      - name: PHP formatting
+        run: composer lint:check
+
+      - name: PHPStan
+        run: composer types:check
+
+      - name: Laravel tests
+        run: php artisan test
 
       - name: Dependency vulnerability scan
         run: |
           composer audit
           npm audit --audit-level=high
+
+  container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and start the Compose application
+        run: |
+          umask 077
+          cat > .env <<EOF
+          APP_ENV=staging
+          APP_DEBUG=false
+          APP_KEY=base64:$(openssl rand -base64 32)
+          APP_URL=http://localhost:8080
+          DB_PASSWORD=$(openssl rand -hex 24)
+          DB_ROOT_PASSWORD=$(openssl rand -hex 24)
+          STORAGE_SECRET_KEY=$(openssl rand -hex 24)
+          EOF
+          docker compose config --quiet
+          docker compose up -d --build nginx
+
+      - name: Check application health through Nginx
+        run: |
+          code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --retry 30 --retry-all-errors --retry-delay 2 --fail http://localhost:8080/up) || true
+          if [[ "$code" != *200 ]]; then
+            echo "::error::Health endpoint /up returned HTTP ${code:-000}."
+            docker compose ps -a
+            exit 1
+          fi
+
+      - name: Check sign-in through Nginx
+        run: |
+          code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' http://localhost:8080/login) || true
+          if [[ "$code" != 200 ]]; then
+            echo "::error::Sign-in endpoint /login returned HTTP ${code:-000}."
+            exit 1
+          fi
+
+      - name: Print container diagnostics on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 100 app nginx db redis
+
+      - name: Remove disposable containers and volumes
+        if: always()
+        run: docker compose down --volumes

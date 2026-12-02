@@ -30,7 +30,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *     employee_name: string|null,
  *     employee_number: string|null,
  *     department_name: string|null,
- *     slots: array{AM_IN: list<SlotPunch>, LUNCH_OUT: list<SlotPunch>, PM_IN: list<SlotPunch>, PM_OUT: list<SlotPunch>, OT_IN: list<SlotPunch>, OT_OUT: list<SlotPunch>},
+ *     slots: array{AM_IN: list<SlotPunch>, LUNCH_OUT: list<SlotPunch>, PM_IN: list<SlotPunch>, PM_OUT: list<SlotPunch>},
  *     punches: list<RawPunch>,
  *     flags: array{missing: bool, missing_slots: list<string>, no_schedule: bool, duplicate: bool, pin_verify: bool, unlinked: bool},
  *     flag_labels: list<string>
@@ -57,7 +57,7 @@ class DailyPunchController
 
     private function linkedEmployee(?AttendancePunch $punch): ?Employee
     {
-        $employee = $punch?->getRelationValue('employee');
+        $employee = $punch?->getRelationValue('effectiveEmployee');
 
         return $employee instanceof Employee ? $employee : null;
     }
@@ -83,6 +83,7 @@ class DailyPunchController
      *     employees: Collection<int, array{id: int, name: string}>,
      *     departments: Collection<int, array{id: int, name: string}>,
      *     canManage: bool,
+     *     departmentUnavailable: bool,
      *     timezone: string
      * }
      */
@@ -93,9 +94,10 @@ class DailyPunchController
         $input = $request->validate([
             'start_date' => ['sometimes', 'required', 'date_format:Y-m-d', 'regex:/^[1-9][0-9]{3}-/'],
             'end_date' => ['sometimes', 'required', 'date_format:Y-m-d', 'regex:/^[1-9][0-9]{3}-/'],
-            'employee' => ['sometimes', 'integer', 'min:1', 'exists:employees,id'],
-            'department' => ['sometimes', 'integer', 'min:1', 'exists:departments,id'],
-            'flags_only' => ['sometimes', 'in:missing,no_schedule,duplicate,pin_verify,unlinked'],
+            'month' => ['sometimes', 'required', 'date_format:Y-m', 'regex:/^[1-9][0-9]{3}-/'],
+            'employee' => ['nullable', 'integer', 'min:1', 'exists:employees,id'],
+            'department' => ['nullable', 'integer', 'min:1', 'exists:departments,id'],
+            'flags_only' => ['nullable', 'in:missing,no_schedule,duplicate,pin_verify,unlinked'],
             'page' => ['sometimes', 'integer', 'min:1'],
         ]);
         if (isset($input['start_date'], $input['end_date']) && $input['start_date'] > $input['end_date']) {
@@ -103,14 +105,11 @@ class DailyPunchController
         }
 
         $attendance = app(AttendanceRecomputer::class);
-        $headDepartment = $user->role?->name === 'Department Head' ? $user->employee?->department_id : null;
-        abort_if($user->role?->name === 'Department Head' && $headDepartment === null, 403);
-
-        $query = AttendancePunch::query()
-            ->with(['employee.department'])
-            ->when(isset($input['employee']), fn (Builder $builder) => $builder->whereHas('employee', fn (Builder $employee) => $employee->whereKey($input['employee'])))
-            ->when(isset($input['department']), fn (Builder $builder) => $builder->whereHas('employee', fn (Builder $employee) => $employee->where('department_id', $input['department'])))
-            ->when($headDepartment !== null, fn (Builder $builder) => $builder->whereHas('employee', fn (Builder $employee) => $employee->where('department_id', $headDepartment)))
+        $owner = DB::raw(AttendancePunch::employeeIdSql());
+        $query = AttendancePunch::query()->included()->withEffectiveEmployee()
+            ->with('effectiveEmployee.department')
+            ->when(isset($input['employee']), fn (Builder $builder) => $builder->ownedBy((int) $input['employee']))
+            ->when(isset($input['department']), fn (Builder $builder) => $builder->whereIn($owner, Employee::query()->select('id')->where('department_id', $input['department'])))
             ->orderBy('machine_user_id')->orderBy('punched_at')->orderBy('id');
 
         $windows = [];
@@ -125,27 +124,30 @@ class DailyPunchController
             return $attendance->workDateFor($employee->id, $punch->punched_at, $windows[$employee->id]);
         };
         $fallbackDate = now(config('attendance.timezone'))->toDateString();
-        if (! isset($input['start_date'], $input['end_date'])) {
+        if (! isset($input['start_date']) && ! isset($input['end_date']) && ! isset($input['month'])) {
             $latest = (clone $query)->reorder('punched_at', 'desc')->first();
             $fallbackDate = $latest === null ? $fallbackDate : $workDateFor($latest);
         }
-        $startDate = (string) ($input['start_date'] ?? $input['end_date'] ?? $fallbackDate);
-        $endDate = (string) ($input['end_date'] ?? $input['start_date'] ?? $fallbackDate);
+        $monthStart = isset($input['month']) ? $input['month'].'-01' : null;
+        $monthEnd = $monthStart ? Date::parse($monthStart)->endOfMonth()->toDateString() : null;
+        $startDate = (string) ($input['start_date'] ?? $input['end_date'] ?? $monthStart ?? $fallbackDate);
+        $endDate = (string) ($input['end_date'] ?? $input['start_date'] ?? $monthEnd ?? $fallbackDate);
 
         $groups = $query->whereBetween('punched_at', [
             Date::parse($startDate)->subDays($attendance->earlyDays())->startOfDay(),
             Date::parse($endDate)->addDays($attendance->lateDays())->endOfDay(),
         ])->get()
-            ->groupBy(fn (AttendancePunch $punch): string => $punch->machine_user_id.'|'.$workDateFor($punch))
+            ->groupBy(fn (AttendancePunch $punch): string => ($this->linkedEmployee($punch) === null
+                ? 'machine-'.$punch->machine_user_id
+                : 'employee-'.$this->linkedEmployee($punch)->id).'|'.$workDateFor($punch))
             ->filter(fn ($group, string $key): bool => $this->dateFromGroupKey($key) >= $startDate && $this->dateFromGroupKey($key) <= $endDate);
         $calendar = $this->calendarContext($groups);
         $absent = AttendanceDaily::query()
-            ->where('status', 'absent')
+            ->where(fn ($query) => $query->where('status', 'absent')->orWhereNotNull('flags->correction_slots'))
             ->whereBetween('work_date', [$startDate, $endDate])
             ->whereIn('employee_id', Employee::query()->select('id')
                 ->when(isset($input['employee']), fn ($query) => $query->whereKey($input['employee']))
-                ->when(isset($input['department']), fn ($query) => $query->where('department_id', $input['department']))
-                ->when($headDepartment !== null, fn ($query) => $query->where('department_id', $headDepartment)))
+                ->when(isset($input['department']), fn ($query) => $query->where('department_id', $input['department'])))
             ->get(['employee_id', 'work_date']);
         $employeesById = Employee::query()->with('department:id,name')->whereKey($absent->pluck('employee_id')->all())->get()->keyBy('id');
         $absentEmployees = [];
@@ -154,7 +156,7 @@ class DailyPunchController
             if ($employee === null) {
                 continue;
             }
-            $key = ($employee->biometric_id ?? 'employee-'.$employee->id).'|'.$entry->work_date->toDateString();
+            $key = 'employee-'.$employee->id.'|'.$entry->work_date->toDateString();
             if (! $groups->has($key)) {
                 $groups->put($key, collect());
                 $absentEmployees[$key] = $employee;
@@ -162,12 +164,18 @@ class DailyPunchController
         }
 
         $rows = $groups->map(function (Collection $dayPunches, string $key) use ($calendar, $attendance, $absentEmployees): array {
-            [$machineUserId, $date] = explode('|', $key, 2);
+            $date = $this->dateFromGroupKey($key);
             $employee = $absentEmployees[$key] ?? $this->linkedEmployee($dayPunches->first());
+            $machineUserId = $dayPunches->first()->machine_user_id ?? $employee?->biometric_id;
             $day = $employee === null ? null : $attendance->employeeDay($employee->id, $date);
             $slots = array_fill_keys(self::SLOT_NAMES, []);
+            $correctionTimes = [];
             $missing = [];
             foreach (self::SLOT_NAMES as $field => $slot) {
+                if (in_array($field, $day['flags']['correction_slots'] ?? [], true)) {
+                    $timestamp = $day['slots'][$field];
+                    $correctionTimes[$slot] = substr($timestamp, 0, 10) === $date ? substr($timestamp, 11) : $timestamp;
+                }
                 if ($day['flags']['missing_'.$field] ?? false) {
                     $missing[] = $slot;
                 }
@@ -220,7 +228,7 @@ class DailyPunchController
             }
 
             return [
-                'key' => $machineUserId.'-'.$date,
+                'key' => $key,
                 'machine_user_id' => (int) $machineUserId,
                 'date' => $date,
                 'employee_id' => $employee?->id,
@@ -228,6 +236,7 @@ class DailyPunchController
                 'employee_number' => $employee?->employee_number,
                 'department_name' => $employee?->department?->name,
                 'slots' => $slots,
+                'correction_times' => (object) $correctionTimes,
                 'punches' => $allPunches,
                 'flags' => $flags,
                 'flag_labels' => [...$labels, ...($calendar[0][$date] ?? []), ...($calendar[$employee?->id][$date] ?? [])],
@@ -281,14 +290,11 @@ class DailyPunchController
         ];
 
         $departments = Department::query()
-            ->when($headDepartment !== null, fn (Builder $builder) => $builder->whereKey($headDepartment))
             ->orderBy('name')->get(['id', 'name'])->map(fn (Department $department): array => [
                 'id' => $department->id,
                 'name' => $department->name,
             ]);
         $employees = Employee::query()
-            ->whereNotNull('biometric_id')
-            ->when($headDepartment !== null, fn (Builder $builder) => $builder->where('department_id', $headDepartment))
             ->when(isset($input['department']), fn (Builder $builder) => $builder->where('department_id', $input['department']))
             ->orderBy('last_name')->orderBy('first_name')
             ->get(['id', 'employee_number', 'first_name', 'last_name'])
@@ -303,11 +309,12 @@ class DailyPunchController
                 'start_date' => $startDate,
                 'end_date' => $endDate,
                 'employee' => isset($input['employee']) ? (int) $input['employee'] : null,
-                'department' => isset($input['department']) ? (int) $input['department'] : $headDepartment,
+                'department' => isset($input['department']) ? (int) $input['department'] : null,
                 'flags_only' => isset($input['flags_only']) ? (string) $input['flags_only'] : null,
             ],
             'employees' => $employees,
             'departments' => $departments,
+            'departmentUnavailable' => false,
             'canManage' => $user->can('manage-hris-resource', 'attendance'),
             'timezone' => (string) config('attendance.timezone', 'Asia/Manila'),
         ];
@@ -409,7 +416,7 @@ class DailyPunchController
         foreach ($rows as $row) {
             $slotValues = [];
             foreach (self::SLOT_NAMES as $slot) {
-                $slotValues[$slot] = implode(', ', array_column($row['slots'][$slot], 'time'));
+                $slotValues[$slot] = $row['correction_times']->{$slot} ?? implode(', ', array_column($row['slots'][$slot], 'time'));
             }
             $daily[] = [
                 $row['employee_name'] ?? 'Unlinked ID '.$row['machine_user_id'],

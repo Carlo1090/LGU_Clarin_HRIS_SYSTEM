@@ -1,5 +1,5 @@
 import WorkspaceHeader from '@/components/workspace-header';
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import { Button } from '@/components/ui/button';
 
@@ -20,6 +20,11 @@ const views = [
         label: 'Monthly Attendance Report',
         href: '/hris/attendance/monthly-report',
     },
+    {
+        id: 'corrections',
+        label: 'Corrections',
+        href: '/hris/attendance/corrections',
+    },
 ] as const;
 
 export default function AttendanceWorkspaceHeader({
@@ -31,6 +36,19 @@ export default function AttendanceWorkspaceHeader({
     month?: string | null;
     canManage: boolean;
 }) {
+    const {
+        props: { canViewAttendanceCorrections },
+        url,
+    } = usePage();
+    const currentFilters = new URLSearchParams(url.split('?')[1] ?? '');
+    const explicitMonth = currentFilters.has('month_default')
+        ? null
+        : currentFilters.get('month');
+    const importFilters = Object.fromEntries(
+        [...currentFilters].filter(([key]) =>
+            ['assigned', 'unassigned', 'biometric_id'].includes(key),
+        ),
+    );
     function viewLink(view: (typeof views)[number]) {
         const current = active === view.id;
         return (
@@ -42,7 +60,19 @@ export default function AttendanceWorkspaceHeader({
             >
                 <Link
                     href={view.href}
-                    data={month ? { month } : undefined}
+                    data={{
+                        ...importFilters,
+                        ...(view.id === 'import'
+                            ? explicitMonth
+                                ? { month: explicitMonth }
+                                : {}
+                            : explicitMonth || month
+                              ? { month: explicitMonth || month }
+                              : {}),
+                        ...(!explicitMonth && view.id !== 'import' && month
+                            ? { month_default: 1 }
+                            : {}),
+                    }}
                     aria-current={current ? 'page' : undefined}
                 >
                     {view.label}
@@ -61,7 +91,8 @@ export default function AttendanceWorkspaceHeader({
                 {viewLink(views[0])}
                 {viewLink(views[1])}
                 <DailyTimeRecordDialog url="/hris/attendance/dtr/demo" demo />
-                {canManage && views.slice(2).map(viewLink)}
+                {canManage && views.slice(2, 4).map(viewLink)}
+                {canViewAttendanceCorrections && viewLink(views[4])}
             </nav>
         </>
     );

@@ -11,9 +11,6 @@ export type DailyTimeRecordData = {
     period?: 'full' | 'first' | 'second';
     periodLabel: string;
     officialHours?: string;
-    punchTimes?: Record<string, string[]>;
-    canReview?: boolean;
-    reviewUrl?: string;
     records: Partial<
         Record<
             number,
@@ -25,6 +22,9 @@ export type DailyTimeRecordData = {
                 undertimeHours?: number;
                 undertimeMinutes?: number;
                 remarks?: string | null;
+                correctionNotes?: Partial<
+                    Record<'am_in' | 'am_out' | 'pm_in' | 'pm_out', string>
+                >;
             }
         >
     >;
@@ -50,9 +50,6 @@ export default function DailyTimeRecordPreview({
     period,
     periodLabel,
     officialHours,
-    punchTimes,
-    canReview = false,
-    reviewUrl,
     records,
     previewUrl,
     backUrl,
@@ -184,103 +181,6 @@ export default function DailyTimeRecordPreview({
                 )}
             </header>
 
-            {!demo && canReview && reviewUrl && punchTimes && month && (
-                <section
-                    className="rounded-lg border p-4 print:hidden"
-                    aria-labelledby="manual-review-heading"
-                >
-                    <h2 id="manual-review-heading" className="font-semibold">
-                        Manually confirm review days
-                    </h2>
-                    <div className="mt-3 grid gap-3">
-                        {Object.entries(punchTimes)
-                            .filter(
-                                ([day]) =>
-                                    !(
-                                        records[Number(day)]?.amIn &&
-                                        records[Number(day)]?.amOut &&
-                                        records[Number(day)]?.pmIn &&
-                                        records[Number(day)]?.pmOut
-                                    ),
-                            )
-                            .map(([day, times]) => (
-                                <form
-                                    key={day}
-                                    className="grid items-end gap-2 rounded-md border p-3 sm:grid-cols-[5rem_repeat(4,minmax(8rem,1fr))_auto]"
-                                    onSubmit={(event) => {
-                                        event.preventDefault();
-                                        const data = new FormData(
-                                            event.currentTarget,
-                                        );
-                                        const readTime = (field: string) => {
-                                            const value = data.get(field);
-                                            return typeof value === 'string'
-                                                ? value
-                                                : '';
-                                        };
-                                        router.put(
-                                            reviewUrl,
-                                            {
-                                                attendance_date: `${month}-${day.padStart(2, '0')}`,
-                                                am_in: readTime('am_in'),
-                                                am_out: readTime('am_out'),
-                                                pm_in: readTime('pm_in'),
-                                                pm_out: readTime('pm_out'),
-                                            },
-                                            { preserveScroll: true },
-                                        );
-                                    }}
-                                >
-                                    <strong>Day {day}</strong>
-                                    {[
-                                        ['am_in', 'AM In', times[0] ?? '08:00'],
-                                        [
-                                            'am_out',
-                                            'AM Out',
-                                            times[1] ?? times[0] ?? '12:00',
-                                        ],
-                                        [
-                                            'pm_in',
-                                            'PM In',
-                                            times[2] ??
-                                                times[1] ??
-                                                times[0] ??
-                                                '13:00',
-                                        ],
-                                        [
-                                            'pm_out',
-                                            'PM Out',
-                                            times[3] ??
-                                                times[times.length - 1] ??
-                                                '17:00',
-                                        ],
-                                    ].map(([name, label, value]) => (
-                                        <label
-                                            key={name}
-                                            className="grid gap-1 text-xs"
-                                        >
-                                            {label}
-                                            <Input
-                                                type="time"
-                                                name={name}
-                                                defaultValue={value.slice(0, 5)}
-                                                required
-                                            />
-                                        </label>
-                                    ))}
-                                    <Button
-                                        type="submit"
-                                        size="sm"
-                                        disabled={busy}
-                                    >
-                                        Confirm day
-                                    </Button>
-                                </form>
-                            ))}
-                    </div>
-                </section>
-            )}
-
             {search.toolbar}
             <div className="overflow-x-auto print:overflow-visible">
                 <article className="mx-auto max-w-xl min-w-[29rem] border bg-white px-5 py-7 font-[Arial,sans-serif] text-sm leading-tight text-black sm:px-8 print:max-w-[150mm] print:min-w-0 print:border-0 print:p-0 print:text-[10pt]">
@@ -359,14 +259,35 @@ export default function DailyTimeRecordPreview({
                                         <th scope="row" className="font-normal">
                                             {day}
                                         </th>
-                                        <td>{record?.amIn}</td>
-                                        <td>{record?.amOut}</td>
-                                        <td>{record?.pmIn}</td>
-                                        <td>{record?.pmOut}</td>
+                                        <td>
+                                            {record?.amIn}
+                                            {record?.correctionNotes?.am_in &&
+                                                '*'}
+                                        </td>
+                                        <td>
+                                            {record?.amOut}
+                                            {record?.correctionNotes?.am_out &&
+                                                '*'}
+                                        </td>
+                                        <td>
+                                            {record?.pmIn}
+                                            {record?.correctionNotes?.pm_in &&
+                                                '*'}
+                                        </td>
+                                        <td>
+                                            {record?.pmOut}
+                                            {record?.correctionNotes?.pm_out &&
+                                                '*'}
+                                        </td>
                                         <td>{record?.undertimeHours}</td>
                                         <td>{record?.undertimeMinutes}</td>
                                         <td className="break-words">
                                             {record?.remarks}
+                                            {Object.values(
+                                                record?.correctionNotes ?? {},
+                                            ).map((note) => (
+                                                <div key={note}>* {note}</div>
+                                            ))}
                                         </td>
                                     </tr>
                                 );

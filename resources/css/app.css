@@ -151,8 +151,8 @@
 }
 
 /* Scale rem-based cards, gutters and type together on wide public viewports. */
-@media (min-width: 90rem) {
-    html:has(:is(.welcome-page, .login-page)) {
+@media screen and (min-width: 90rem) {
+    html:has(:is(.welcome-page, .login-page, .dashboard-shell)) {
         font-size: max(100%, 0.85vw);
     }
 
@@ -248,6 +248,21 @@
 }
 
 @media print {
+    body:has([data-activation-slip-sheet]) * {
+        visibility: hidden;
+    }
+
+    [data-activation-slip-sheet],
+    [data-activation-slip-sheet] * {
+        visibility: visible !important;
+    }
+
+    [data-activation-slip-sheet] {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+    }
+
     body:has(> [data-print-preview][data-state='open'])
         > :not([data-print-preview]) {
         display: none !important;

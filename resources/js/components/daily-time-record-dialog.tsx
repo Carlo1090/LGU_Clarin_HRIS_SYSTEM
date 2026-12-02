@@ -96,6 +96,8 @@ export default function DailyTimeRecordDialog({
     url: string;
     demo?: boolean;
 }) {
+    const label = demo ? 'View DTR demo' : 'Preview DTR';
+
     return (
         <Dialog>
             <DialogTrigger asChild>
@@ -103,10 +105,10 @@ export default function DailyTimeRecordDialog({
                     type="button"
                     variant="outline"
                     size={demo ? 'default' : 'icon'}
-                    aria-label={demo ? 'View DTR demo' : 'Preview DTR'}
-                    title={demo ? 'View DTR demo' : 'Preview DTR'}
+                    aria-label={label}
+                    title={label}
                 >
-                    {demo ? 'View DTR demo' : <Eye aria-hidden="true" />}
+                    {demo ? label : <Eye aria-hidden="true" />}
                 </Button>
             </DialogTrigger>
             <DialogContent

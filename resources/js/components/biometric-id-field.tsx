@@ -15,21 +15,38 @@ export default function BiometricIdField({
     link: EmployeeBiometricLink;
 }) {
     const savedId = link.id?.toString() ?? '';
-    const form = useForm({ biometric_id: savedId });
+    const form = useForm({
+        biometric_id: savedId,
+        previous_effective_to: '',
+        password: '',
+    });
     const lockForm = useForm({ locked: !link.locked });
     const url = `/hris/employees/${employeeId}/biometric-id`;
     const busy = form.processing || lockForm.processing;
     const dirty = form.data.biometric_id !== savedId;
     const canVerify = !dirty && link.id !== null && link.status === 'pending';
     const canSave = !link.locked && dirty;
-    const error = form.errors.biometric_id ?? lockForm.errors.locked;
+    const error =
+        form.errors.biometric_id ??
+        form.errors.previous_effective_to ??
+        form.errors.password ??
+        lockForm.errors.locked;
     const noteId = `biometric-note-${employeeId}`;
 
     function save(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!busy && (canSave || canVerify)) {
-            form.transform((data) => ({ ...data, verify_only: canVerify }));
-            form.put(url, { preserveScroll: true });
+            form.transform((data) => ({
+                ...data,
+                effective_from: data.biometric_id
+                    ? data.previous_effective_to
+                    : '',
+                verify_only: canVerify,
+            }));
+            form.put(url, {
+                preserveScroll: true,
+                onFinish: () => form.reset('password'),
+            });
         }
     }
 
@@ -39,6 +56,7 @@ export default function BiometricIdField({
                 <Input
                     type="text"
                     inputMode="numeric"
+                    autoComplete="off"
                     pattern="[0-9]*"
                     maxLength={10}
                     className="h-8 w-26 tabular-nums"
@@ -49,7 +67,10 @@ export default function BiometricIdField({
                     readOnly={link.locked}
                     value={form.data.biometric_id}
                     onChange={(event) => {
-                        form.setData('biometric_id', event.target.value);
+                        const value = event.target.value;
+                        if (!/^[0-9]*$/.test(value)) return;
+
+                        form.setData('biometric_id', value);
                         form.clearErrors('biometric_id');
                     }}
                 />
@@ -97,6 +118,40 @@ export default function BiometricIdField({
                     </Button>
                 )}
             </div>
+            {dirty && !link.locked && (
+                <div className="space-y-1 text-xs">
+                    {form.errors.password && (
+                        <label className="block">
+                            Confirm your current password
+                            <Input
+                                type="password"
+                                autoComplete="current-password"
+                                required
+                                value={form.data.password}
+                                onChange={(event) =>
+                                    form.setData('password', event.target.value)
+                                }
+                            />
+                        </label>
+                    )}
+                    {link.id !== null && (
+                        <label className="block">
+                            Change takes effect
+                            <Input
+                                type="datetime-local"
+                                required
+                                value={form.data.previous_effective_to}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'previous_effective_to',
+                                        event.target.value,
+                                    )
+                                }
+                            />
+                        </label>
+                    )}
+                </div>
+            )}
             <div
                 id={noteId}
                 className="max-w-72 space-y-1 text-xs text-muted-foreground"

@@ -37,8 +37,6 @@ class DashboardTest extends TestCase
                 ->assertInertia(fn ($page) => $page->component('dashboard')
                     ->where('role', $role->name)
                     ->has('cards', match ($role->name) {
-                        'Treasurer', 'DPO' => 3,
-                        'MIS Administrator' => 5,
                         default => 4,
                     })
                 );

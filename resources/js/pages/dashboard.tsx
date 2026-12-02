@@ -6,7 +6,7 @@ import TechText from '@/components/TechText';
 import AOS from 'aos';
 import 'aos/dist/aos.css';
 import SpotlightCard from '@/components/SpotlightCard';
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage, usePoll } from '@inertiajs/react';
 import {
     ArrowDownToLine,
     ArrowUpRight,
@@ -89,6 +89,12 @@ type Props = {
     office: string | null;
     cards: DashboardMetric[];
     analytics: DashboardAnalytics;
+    employeeLockouts?: {
+        employeeNumber: string;
+        name: string;
+        kind: string;
+        expiresAt: string;
+    }[];
     announcements: DashboardAnnouncement[];
     canManageAnnouncements: boolean;
 };
@@ -311,9 +317,15 @@ export default function Dashboard({
     office,
     cards,
     analytics,
+    employeeLockouts = [],
     announcements,
     canManageAnnouncements,
 }: Props) {
+    usePoll(60_000, {
+        only: ['announcements', 'notifications'],
+        headers: { 'X-HRIS-Background-Poll': '1' },
+    });
+
     const { auth } = usePage().props;
 
     useEffect(() => {
@@ -342,7 +354,7 @@ export default function Dashboard({
         date: true,
         value: true,
     });
-    const isHrmo = ['HRMO Head', 'HR Officer'].includes(role);
+    const isHrmo = ['HRMO Head', 'HR Office'].includes(role);
     const title = isHrmo
         ? 'HRMO Dashboard'
         : role === 'Unassigned'
@@ -418,7 +430,7 @@ export default function Dashboard({
         <>
             <Head title={title} />
             <div
-                className="dashboard-page mx-auto w-full max-w-[1600px] space-y-4 p-3 sm:p-5 lg:p-6"
+                className="dashboard-page min-w-0 space-y-4 p-[clamp(0.75rem,2cqw,3rem)] [overflow-wrap:anywhere]"
                 aria-busy={loading}
             >
                 <header className="flex flex-wrap items-start justify-between gap-3">
@@ -478,6 +490,27 @@ export default function Dashboard({
                     </div>
                 </header>
 
+                {employeeLockouts.length > 0 && (
+                    <section className="rounded-lg border bg-card p-4">
+                        <h2 className="font-semibold">
+                            Employee account lockouts
+                        </h2>
+                        <ul className="mt-2 space-y-1 text-sm">
+                            {employeeLockouts.map((lockout) => (
+                                <li
+                                    key={`${lockout.employeeNumber}-${lockout.kind}`}
+                                >
+                                    {lockout.name} ({lockout.employeeNumber}) ·{' '}
+                                    {lockout.kind} · Until{' '}
+                                    {new Date(lockout.expiresAt).toLocaleString(
+                                        'en-PH',
+                                        { timeZone: 'Asia/Manila' },
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
                 <DashboardAnnouncements
                     announcements={announcements}
                     canManage={canManageAnnouncements}
@@ -542,10 +575,10 @@ export default function Dashboard({
                             </div>
                             <div
                                 className={cn(
-                                    'grid gap-3 sm:grid-cols-2',
+                                    'grid gap-3 @min-[32rem]/workspace:grid-cols-2',
                                     cards.length > 4
-                                        ? 'xl:grid-cols-5'
-                                        : 'xl:grid-cols-4',
+                                        ? '@min-[70rem]/workspace:grid-cols-5'
+                                        : '@min-[62rem]/workspace:grid-cols-4',
                                 )}
                             >
                                 {cards.map((card, index) => {
@@ -606,10 +639,10 @@ export default function Dashboard({
                         <section
                             id="dashboard-overview"
                             aria-label="Dashboard charts"
-                            className="grid scroll-mt-20 gap-3 md:grid-cols-2 xl:grid-cols-12"
+                            className="grid scroll-mt-20 gap-3 @min-[42rem]/workspace:grid-cols-2 @min-[70rem]/workspace:grid-cols-12"
                         >
                             <AnalyticsCard
-                                className="md:col-span-2 xl:col-span-8"
+                                className="@min-[42rem]/workspace:col-span-2 @min-[70rem]/workspace:col-span-8"
                                 title={analytics.activity.title}
                                 description={analytics.activity.description}
                                 accessory={
@@ -647,7 +680,7 @@ export default function Dashboard({
                                 <div className="relative">
                                     <ChartContainer
                                         config={activityConfig}
-                                        className="aspect-auto h-[230px] min-h-[230px] w-full"
+                                        className="aspect-auto h-[14.375rem] min-h-[14.375rem] w-full"
                                     >
                                         <AreaChart
                                             accessibilityLayer
@@ -733,7 +766,7 @@ export default function Dashboard({
                             </AnalyticsCard>
 
                             <AnalyticsCard
-                                className="dashboard-snapshot md:col-span-2 xl:col-span-4"
+                                className="dashboard-snapshot @min-[42rem]/workspace:col-span-2 @min-[70rem]/workspace:col-span-4"
                                 title="Workspace snapshot"
                                 description={analytics.scope}
                             >
@@ -813,7 +846,7 @@ export default function Dashboard({
                             </AnalyticsCard>
 
                             <AnalyticsCard
-                                className="dashboard-queue-card md:col-span-2 xl:col-span-6"
+                                className="dashboard-queue-card @min-[42rem]/workspace:col-span-2 @min-[70rem]/workspace:col-span-6"
                                 title="Your work queue"
                                 description="Open a workspace to review your next actions."
                                 accessory={
@@ -830,7 +863,7 @@ export default function Dashboard({
                                     className="scroll-mt-24"
                                 >
                                     {analytics.tasks.length ? (
-                                        <div className="grid gap-2.5 sm:grid-cols-3">
+                                        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2.5">
                                             {analytics.tasks.map((task) => (
                                                 <Link
                                                     key={task.title}
@@ -893,14 +926,14 @@ export default function Dashboard({
                             </AnalyticsCard>
 
                             <AnalyticsCard
-                                className="dashboard-attendance-card xl:col-span-3"
+                                className="dashboard-attendance-card @min-[70rem]/workspace:col-span-3"
                                 title={analytics.bars.title}
                                 description={analytics.bars.description}
                             >
                                 <div className="relative">
                                     <ChartContainer
                                         config={barsConfig}
-                                        className="aspect-auto h-[185px] min-h-[185px] w-full"
+                                        className="aspect-auto h-[11.5625rem] min-h-[11.5625rem] w-full"
                                     >
                                         <BarChart
                                             accessibilityLayer
@@ -996,13 +1029,13 @@ export default function Dashboard({
                             </AnalyticsCard>
 
                             <AnalyticsCard
-                                className="dashboard-workforce-card xl:col-span-3"
+                                className="dashboard-workforce-card @min-[70rem]/workspace:col-span-3"
                                 title={analytics.distribution.title}
                                 description={analytics.distribution.description}
                             >
                                 <ChartContainer
                                     config={distributionConfig}
-                                    className="mx-auto aspect-auto h-[180px] min-h-[180px] w-full max-w-[240px]"
+                                    className="mx-auto aspect-auto h-[11.25rem] min-h-[11.25rem] w-full max-w-[15.0rem]"
                                 >
                                     <PieChart accessibilityLayer>
                                         {distributionTotal > 0 && (
@@ -1458,9 +1491,8 @@ export default function Dashboard({
                                     Your workspace is being prepared
                                 </h2>
                                 <p className="mt-1 text-sm text-muted-foreground">
-                                    Contact HRMO or the MIS Administrator to
-                                    have the correct role assigned to your
-                                    account.
+                                    Contact HRMO or the HRMO Head to have the
+                                    correct role assigned to your account.
                                 </p>
                             </div>
                         </CardContent>
@@ -1472,7 +1504,7 @@ export default function Dashboard({
                 >
                     <div className="relative overflow-hidden rounded-[3rem] border border-border/80 bg-muted px-6 pt-16 pb-12 text-foreground shadow-sm sm:px-10 lg:px-14">
                         {/* Top Info & Navigation Row */}
-                        <div className="grid items-start gap-12 border-b border-border pb-16 lg:grid-cols-[1.5fr_1fr_1fr_1.5fr]">
+                        <div className="grid items-start gap-12 border-b border-border pb-16 @min-[38rem]/workspace:grid-cols-2 @min-[64rem]/workspace:grid-cols-[1.5fr_1fr_1fr_1.5fr]">
                             {/* Col 1: Bio / Tagline */}
                             <div>
                                 <p className="text-base leading-relaxed font-normal text-muted-foreground">

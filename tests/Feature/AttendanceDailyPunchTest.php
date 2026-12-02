@@ -18,7 +18,7 @@ beforeEach(function () {
 });
 
 test('daily punches use schedules and show all raw punches including duplicates and unlinked machines', function () {
-    $hr = User::factory()->for(Role::factory()->state(['name' => 'HR Officer']))->create();
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $department = Department::factory()->create();
     $schedule = DepartmentSchedule::query()->create([
         'department_id' => $department->id,
@@ -104,4 +104,37 @@ test('daily punches use schedules and show all raw punches including duplicates 
         ->and(AttendanceImport::query()->latest('id')->value('inserted_count'))->toBe(0)
         ->and(AttendanceImport::query()->latest('id')->value('duplicate_count'))->toBe(15)
         ->and(AttendancePunch::query()->count())->toBe(15);
+});
+
+test('HR Office daily punches can view all departments for the selected month', function () {
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $own = Employee::factory()->create(['user_id' => $head->id, 'biometric_id' => 71, 'department_id' => Department::factory()]);
+    $other = Employee::factory()->create(['biometric_id' => 72, 'department_id' => Department::factory()]);
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+
+    $file = "71\t2026-11-02 08:00:00\t1\t0\t1\t0\n72\t2026-11-02 08:00:00\t1\t0\t1\t0\n71\t2026-12-02 08:00:00\t1\t0\t1\t0\n";
+    $this->actingAs($hr)->post('/hris/attendance/logs', [
+        'file' => UploadedFile::fake()->createWithContent('daily.dat', $file),
+        'confirm' => true,
+    ])->assertSessionHasNoErrors();
+
+    $url = '/hris/attendance/daily-punches';
+    $this->actingAs($head->fresh())->get($url.'?month=2026-11')
+        ->assertOk()->assertInertia(fn ($page) => $page
+        ->where('departmentUnavailable', false)
+        ->has('employees', 2)
+        ->has('departments')
+        ->has('rows.data', 2));
+
+    $head->forceFill(['employee_id' => $own->id])->save();
+
+    $this->actingAs($head->fresh())->get($url.'?month=2026-11&employee=&department=&flags_only=')
+        ->assertOk()->assertInertia(fn ($page) => $page
+        ->where('departmentUnavailable', false)
+        ->where('filters.start_date', '2026-11-01')
+        ->where('filters.end_date', '2026-11-30')
+        ->has('rows.data', 2));
+    $this->get($url.'?month=2026-11&employee='.$other->id)
+        ->assertOk()->assertInertia(fn ($page) => $page->has('rows.data', 1)->where('rows.data.0.employee_id', $other->id));
+    $this->get('/hris/attendance/dtr/'.$other->id.'?month=2026-11')->assertOk();
 });

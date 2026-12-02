@@ -9,7 +9,6 @@ use App\Models\AttendanceRecord;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveApplication;
-use App\Models\LoginActivity;
 use App\Models\Payroll;
 use App\Models\PrivacyIncident;
 use App\Models\PrivacyRequest;
@@ -33,9 +32,8 @@ class DashboardInsights
         $role = $user->role?->name;
 
         $report = match (true) {
-            $role === 'Employee', $role === 'Mayor', $gate->allows('view-hris-resource', 'employees') => $this->personnel($user, $start, $end, $months),
+            $role === 'Employee', $gate->allows('view-hris-resource', 'employees') => $this->personnel($user, $start, $end, $months),
             $gate->allows('view-hris-resource', 'payrolls') => $this->payroll($start, $end, $months),
-            $role === 'MIS Administrator' => $this->accounts($start, $end, $months),
             $gate->allows('view-hris-resource', 'privacy-requests') => $this->privacy($start, $end, $months),
             default => $this->emptyReport($start, $months),
         };
@@ -55,15 +53,12 @@ class DashboardInsights
         $employees = Employee::query();
         if ($role === 'Employee') {
             $employees->whereKey($linked ? $employee->id : 0);
-        } elseif ($role === 'Department Head') {
-            $employees->where('department_id', $linked ? ($employee->department_id ?? 0) : 0);
         }
         $ids = (clone $employees)->select('id');
         $attendance = AttendanceRecord::query()->whereIn('employee_id', clone $ids);
         $leaves = LeaveApplication::query()->whereIn('employee_id', clone $ids);
         $scope = match ($role) {
             'Employee' => 'Your personal records',
-            'Department Head' => $linked ? ($employee->department->name ?? 'Your department') : 'Your department',
             default => 'Municipal workforce',
         };
         $canAttendance = $role === 'Employee' || Gate::forUser($user)->allows('view-hris-resource', 'attendance');
@@ -118,21 +113,15 @@ class DashboardInsights
                     'value' => (int) $row->employees_count, 'unit' => 'employees', 'href' => '/hris/portal/staffing',
                 ])->all();
         }
-        if (AttendanceCorrectionController::available($user)) {
-            $corrections = AttendanceCorrection::query()->whereIn('employee_id', clone $ids);
-            $status = $role === 'Department Head' ? 'pending' : 'department_reviewed';
-            $corrections->whereIn('status', $role === 'Employee' ? ['pending', 'department_reviewed'] : [$status]);
-            if ($role !== 'Employee') {
-                $corrections->where('employee_id', '!=', $user->employee_id ?? 0);
-            }
-            $tasks[] = $this->task('Attendance corrections', 'Time entries waiting for a follow-up.', $corrections->count(), '/hris/attendance-corrections', 'blue');
+        if ($role === 'HRMO Head' && AttendanceCorrectionController::available($user)) {
+            $corrections = AttendanceCorrection::query()->whereIn('employee_id', clone $ids)
+                ->whereIn('status', AttendanceCorrectionController::OPEN_STATUSES)
+                ->where('employee_id', '!=', $user->employee_id ?? 0);
+            $tasks[] = $this->task('Attendance corrections', 'Time entries waiting for a follow-up.', $corrections->count(), route('hris.attendance-corrections.index', absolute: false), 'blue');
         }
         if (Gate::forUser($user)->allows('view-hris-resource', 'employees')) {
             $incomplete = (clone $employees)->where(fn ($query) => $query->whereDoesntHave('educations')->orWhereDoesntHave('documents'))->count();
             $tasks[] = $this->task('201 files to complete', 'Check education and supporting documents.', $incomplete, '/hris/employees', 'green');
-        }
-        if ($role === 'Mayor') {
-            $tasks[] = $this->task('Open vacancies', 'Review current municipal vacancy postings.', Vacancy::query()->where('status', 'open')->count(), '/hris/vacancies', 'green');
         }
 
         return [
@@ -167,28 +156,6 @@ class DashboardInsights
     }
 
     /** @return array<string, mixed> */
-    private function accounts(CarbonInterface $start, CarbonInterface $end, int $months): array
-    {
-        $logins = LoginActivity::query();
-
-        return [
-            'scope' => 'System administration',
-            'distribution' => ['title' => 'Account status', 'description' => 'Current user account availability.', 'unit' => 'accounts', 'data' => [
-                ['label' => 'Active', 'value' => User::query()->where('is_active', true)->count(), 'fill' => self::COLORS[0]],
-                ['label' => 'Inactive', 'value' => User::query()->where('is_active', false)->count(), 'fill' => self::COLORS[3]],
-            ]],
-            'bars' => ['title' => 'Sign-in activity', 'description' => 'Successful and failed sign-ins by month.', 'currency' => false, 'series' => $this->series(['Successful', 'Failed']), 'data' => $this->months($start, $months, [
-                'primary' => $this->monthly((clone $logins)->where('status', 'success')->toBase(), 'login_at', $start, $end), 'secondary' => $this->monthly((clone $logins)->where('status', 'failed')->toBase(), 'login_at', $start, $end),
-            ])],
-            'activity' => ['title' => 'New accounts', 'description' => 'User accounts created in each month.', 'data' => $this->months($start, $months, ['value' => $this->monthly(User::query()->toBase(), 'created_at', $start, $end)])],
-            'tasks' => [$this->task('Inactive accounts', 'Review assigned roles and account access.', User::query()->where('is_active', false)->count(), '/hris/roles', 'amber'), $this->task('Failed sign-ins', 'Failed attempts in the reporting period.', (clone $logins)->where('status', 'failed')->whereBetween('login_at', [$start, $end])->count(), '/hris/system-settings', 'blue')],
-            'records' => ['title' => 'Recent sign-in activity', 'description' => 'The latest 25 sign-in events in this period.', 'valueLabel' => 'Events', 'data' => (clone $logins)->whereBetween('login_at', [$start, $end])->latest('login_at')->limit(25)->get()->map(fn (LoginActivity $row) => [
-                'id' => 'login-'.$row->id, 'reference' => 'LOG-'.$row->id, 'subject' => 'Account sign-in', 'description' => 'Authentication event', 'date' => substr((string) $row->login_at, 0, 10), 'status' => (string) $row->status, 'value' => 1, 'unit' => 'event', 'href' => '/hris/system-settings',
-            ])->all()],
-        ];
-    }
-
-    /** @return array<string, mixed> */
     private function privacy(CarbonInterface $start, CarbonInterface $end, int $months): array
     {
         $query = PrivacyRequest::query();
@@ -200,7 +167,7 @@ class DashboardInsights
             'activity' => ['title' => 'Processed requests', 'description' => 'Privacy requests grouped by processing month.', 'data' => $this->months($start, $months, ['value' => $this->monthly((clone $query)->toBase(), 'processed_at', $start, $end)])],
             'tasks' => [$this->task('Pending privacy requests', 'Requests waiting to be processed.', (clone $query)->where('status', 'pending')->count(), '/hris/privacy-requests', 'amber'), $this->task('Open privacy incidents', 'Reported incidents without a resolution.', PrivacyIncident::query()->whereNull('resolved_at')->count(), '/hris/privacy-incidents', 'blue')],
             'records' => ['title' => 'Recent privacy requests', 'description' => 'The latest 25 requests in this period.', 'valueLabel' => 'Requests', 'data' => (clone $query)->whereBetween('created_at', [$start, $end])->latest('id')->limit(25)->get()->map(fn (PrivacyRequest $row) => [
-                'id' => 'privacy-'.$row->id, 'reference' => 'DPO-'.$row->id, 'subject' => Str::headline((string) $row->request_type), 'description' => 'Privacy request', 'date' => $row->created_at?->toDateString(), 'status' => (string) $row->status, 'value' => 1, 'unit' => 'request', 'href' => '/hris/privacy-requests',
+                'id' => 'privacy-'.$row->id, 'reference' => 'HRMO Head-'.$row->id, 'subject' => Str::headline((string) $row->request_type), 'description' => 'Privacy request', 'date' => $row->created_at?->toDateString(), 'status' => (string) $row->status, 'value' => 1, 'unit' => 'request', 'href' => '/hris/privacy-requests',
             ])->all()],
         ];
     }
