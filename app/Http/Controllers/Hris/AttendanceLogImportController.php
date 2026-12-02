@@ -82,7 +82,11 @@ class AttendanceLogImportController
                 ->where(fn ($query) => $query->where('attendance_import_id', $batch->id)
                     ->orWhere('import_batch_id', $batch->id))
                 ->select(['id', 'machine_user_id', 'punched_at'])
-                ->chunkById(1000, fn ($punches) => $attendance->recomputeImport($punches->toArray()));
+                ->chunkById(1000, fn ($punches) => $attendance->recomputeImport(array_values($punches
+                    ->map(fn (AttendancePunch $punch): array => [
+                        'machine_user_id' => $punch->machine_user_id,
+                        'punched_at' => $punch->punched_at,
+                    ])->all())));
 
             AuditLog::query()->create([
                 'user_id' => $request->user()->id,

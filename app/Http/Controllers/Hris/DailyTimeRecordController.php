@@ -89,9 +89,9 @@ class DailyTimeRecordController extends Controller
             $notes = $approvals->get($day->work_date->toDateString(), collect())->keyBy('slot')
                 ->map(fn (AttendanceCorrection $approval) => sprintf(
                     '%s %s corrected by %s on %s',
-                    $labels[$approval->slot],
+                    $labels[$approval->slot] ?? 'Attendance slot',
                     Date::parse($approval->proposed_at)->format('H:i'),
-                    $approval->approvedBy?->name ?? 'an unavailable approver',
+                    $approval->approvedBy->name ?? 'an unavailable approver',
                     $approval->approved_at ? Date::parse($approval->approved_at)->timezone('Asia/Manila')->format('Y-m-d') : 'an unrecorded date',
                 ));
             $records[$day->work_date->day] = [

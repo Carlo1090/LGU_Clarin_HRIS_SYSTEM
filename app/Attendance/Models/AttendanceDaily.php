@@ -3,7 +3,16 @@
 namespace App\Attendance\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property Carbon $work_date
+ * @property Carbon|null $am_in_at
+ * @property Carbon|null $am_out_at
+ * @property Carbon|null $pm_in_at
+ * @property Carbon|null $pm_out_at
+ * @property array<string, mixed>|null $flags
+ */
 class AttendanceDaily extends Model
 {
     protected $table = 'attendance_daily';
