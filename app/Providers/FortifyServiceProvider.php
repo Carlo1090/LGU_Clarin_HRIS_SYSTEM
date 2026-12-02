@@ -20,6 +20,7 @@ use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
+use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\Passkeys;
 
 class FortifyServiceProvider extends ServiceProvider
@@ -37,8 +38,12 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        Passkeys::authorizeLoginUsing(function (Request $request, User $user): bool {
-            if (! isset(ExpireIdleHrisSession::MINUTES[$user->role?->name ?? ''])) {
+        Passkeys::authorizeLoginUsing(function (Request $request, PasskeyUser $user): bool {
+            if (! $user instanceof User) {
+                return false;
+            }
+
+            if (! isset(ExpireIdleHrisSession::MINUTES[$user->role->name ?? ''])) {
                 return true;
             }
             $request->merge(['remember' => false]);
@@ -48,7 +53,7 @@ class FortifyServiceProvider extends ServiceProvider
 
         Event::listen(Login::class, function (Login $event): void {
             $user = $event->user;
-            if (! $user instanceof User || $event->guard !== 'web' || ! isset(ExpireIdleHrisSession::MINUTES[$user->role?->name ?? ''])
+            if (! $user instanceof User || $event->guard !== 'web' || ! isset(ExpireIdleHrisSession::MINUTES[$user->role->name ?? ''])
                 || $event->remember) {
                 return;
             }
@@ -62,7 +67,7 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::authenticateUsing(function (Request $request): ?User {
             $user = $this->loginAccount($request);
 
-            if ($user && isset(ExpireIdleHrisSession::MINUTES[$user->role?->name ?? ''])) {
+            if ($user && isset(ExpireIdleHrisSession::MINUTES[$user->role->name ?? ''])) {
                 $request->merge(['remember' => false]);
 
                 return $this->authenticateHrisAccount($request, $user);
@@ -163,7 +168,7 @@ class FortifyServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('login', function (Request $request) {
-            if (isset(ExpireIdleHrisSession::MINUTES[$this->loginAccount($request)?->role?->name ?? ''])) {
+            if (isset(ExpireIdleHrisSession::MINUTES[$this->loginAccount($request)?->role->name ?? ''])) {
                 return Limit::none();
             }
             $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());

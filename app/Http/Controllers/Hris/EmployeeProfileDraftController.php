@@ -35,7 +35,7 @@ class EmployeeProfileDraftController
         DB::transaction(function () use ($user, $data): void {
             $employee = Employee::query()->lockForUpdate()->findOrFail($user->employee_id);
             $draft = EmployeeProfileDraft::query()->find($employee->id);
-            $values = array_replace($draft?->values ?? [], $data);
+            $values = array_replace($draft->values ?? [], $data);
             foreach (EmployeeProfileRevision::DETAILS as $field => $detail) {
                 $on = $field === 'civil_service_eligibility' ? 'Other' : 'yes';
                 if (($values[$field] ?? null) !== $on) {

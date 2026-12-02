@@ -69,6 +69,7 @@ class HandleInertiaRequests extends Middleware
         ];
     }
 
+    /** @return array{unreadCount:int, items: array<int, array{id:int, title:string, message:string, type:string, isRead:bool, createdAt:string|null}>} */
     private function notificationFeed(?User $user): array
     {
         if (! $user?->is_active) {

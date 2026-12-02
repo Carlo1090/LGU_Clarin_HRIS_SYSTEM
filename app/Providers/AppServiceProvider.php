@@ -44,10 +44,10 @@ class AppServiceProvider extends ServiceProvider
             'HRMO Head' => $access['HRMO Head'],
         ];
 
-        Gate::define('view-hris-resource', fn (User $user, string $resource): bool => in_array($resource, $access[$user->role?->name] ?? [], true) || in_array('*', $access[$user->role?->name] ?? [], true));
+        Gate::define('view-hris-resource', fn (User $user, string $resource): bool => in_array($resource, $access[$user->role?->name] ?? [], true));
         Gate::define('manage-attendance-schedules', fn (User $user): bool => in_array($user->role?->name, ['HR Office', 'HRMO Head'], true));
         Gate::define('manage-hris-resource', fn (User $user, string $resource): bool => ! in_array($resource, ['roles', 'departments'], true)
-            && (in_array($resource, $manage[$user->role?->name] ?? [], true) || in_array('*', $manage[$user->role?->name] ?? [], true)));
+            && (in_array($resource, $manage[$user->role?->name] ?? [], true)));
     }
 
     /**

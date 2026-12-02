@@ -4,7 +4,6 @@ namespace App\Http\Middleware;
 
 use App\Support\HrisEnrollmentPolicy;
 use Closure;
-use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
@@ -19,13 +18,13 @@ class ExpireIdleHrisSession
     {
         $guard = Auth::guard('web');
         $user = $guard->user();
-        $minutes = self::MINUTES[$user?->role?->name ?? ''] ?? null;
-        if ($minutes === null || ! $guard instanceof SessionGuard) {
+        $minutes = self::MINUTES[$user->role->name ?? ''] ?? null;
+        if ($minutes === null) {
             return $next($request);
         }
 
         $activity = $request->session()->get(self::LAST_ACTIVITY);
-        $now = now()->timestamp;
+        $now = now()->getTimestamp();
         if ($guard->viaRemember() || (is_int($activity) && $now - $activity >= $minutes * 60)) {
             $guard->logoutCurrentDevice();
             $request->session()->invalidate();

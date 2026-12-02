@@ -9,7 +9,6 @@ use App\Models\AttendanceRecord;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveApplication;
-use App\Models\LoginActivity;
 use App\Models\Payroll;
 use App\Models\PrivacyIncident;
 use App\Models\PrivacyRequest;
@@ -152,28 +151,6 @@ class DashboardInsights
             ],
             'records' => ['title' => 'Recent payrolls', 'description' => 'The latest 25 payroll records in this period.', 'valueLabel' => 'Net pay (PHP)', 'data' => (clone $query)->with(['employee' => fn ($query) => $query->addSelect(['avatar' => Employee::accountAvatarQuery()])])->latest('id')->limit(25)->get()->map(fn (Payroll $row) => [
                 'id' => 'payroll-'.$row->id, 'reference' => 'PAY-'.str_pad((string) $row->id, 4, '0', STR_PAD_LEFT), 'avatar' => $row->employee?->avatar, 'subject' => trim(($row->employee->first_name ?? '').' '.($row->employee->last_name ?? '')) ?: 'Payroll record', 'description' => 'Employee payroll', 'date' => $row->created_at?->toDateString(), 'status' => (string) $row->status, 'value' => (float) $row->net_pay, 'unit' => 'PHP', 'href' => '/hris/payrolls',
-            ])->all()],
-        ];
-    }
-
-    /** @return array<string, mixed> */
-    private function accounts(CarbonInterface $start, CarbonInterface $end, int $months): array
-    {
-        $logins = LoginActivity::query();
-
-        return [
-            'scope' => 'System administration',
-            'distribution' => ['title' => 'Account status', 'description' => 'Current user account availability.', 'unit' => 'accounts', 'data' => [
-                ['label' => 'Active', 'value' => User::query()->where('is_active', true)->count(), 'fill' => self::COLORS[0]],
-                ['label' => 'Inactive', 'value' => User::query()->where('is_active', false)->count(), 'fill' => self::COLORS[3]],
-            ]],
-            'bars' => ['title' => 'Sign-in activity', 'description' => 'Successful and failed sign-ins by month.', 'currency' => false, 'series' => $this->series(['Successful', 'Failed']), 'data' => $this->months($start, $months, [
-                'primary' => $this->monthly((clone $logins)->where('status', 'success')->toBase(), 'login_at', $start, $end), 'secondary' => $this->monthly((clone $logins)->where('status', 'failed')->toBase(), 'login_at', $start, $end),
-            ])],
-            'activity' => ['title' => 'New accounts', 'description' => 'User accounts created in each month.', 'data' => $this->months($start, $months, ['value' => $this->monthly(User::query()->toBase(), 'created_at', $start, $end)])],
-            'tasks' => [$this->task('Inactive accounts', 'Review assigned roles and account access.', User::query()->where('is_active', false)->count(), '/hris/roles', 'amber'), $this->task('Failed sign-ins', 'Failed attempts in the reporting period.', (clone $logins)->where('status', 'failed')->whereBetween('login_at', [$start, $end])->count(), '/hris/system-settings', 'blue')],
-            'records' => ['title' => 'Recent sign-in activity', 'description' => 'The latest 25 sign-in events in this period.', 'valueLabel' => 'Events', 'data' => (clone $logins)->whereBetween('login_at', [$start, $end])->latest('login_at')->limit(25)->get()->map(fn (LoginActivity $row) => [
-                'id' => 'login-'.$row->id, 'reference' => 'LOG-'.$row->id, 'subject' => 'Account sign-in', 'description' => 'Authentication event', 'date' => substr((string) $row->login_at, 0, 10), 'status' => (string) $row->status, 'value' => 1, 'unit' => 'event', 'href' => '/hris/system-settings',
             ])->all()],
         ];
     }

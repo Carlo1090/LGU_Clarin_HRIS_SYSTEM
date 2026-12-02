@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/** @property array{value: string|null, detail: string|null, not_applicable: bool} $submitted */
 class EmployeeProfileRevision extends Model
 {
     public const FIELDS = [

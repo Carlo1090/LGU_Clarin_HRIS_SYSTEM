@@ -4,7 +4,9 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/** @property Carbon $accepted_at */
 class EmployeePrivacyNoticeAcceptance extends Model
 {
     protected $fillable = ['employee_id', 'notice_version_id', 'accepted_at'];
