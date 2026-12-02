@@ -81,6 +81,7 @@ export default function Security(props: Props) {
                                     className="mt-1 block w-full"
                                     autoComplete="current-password"
                                     placeholder="Current password"
+                                    revealOnHold
                                 />
 
                                 <InputError message={errors.current_password} />
