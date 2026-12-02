@@ -36,7 +36,19 @@ export default function AttendanceWorkspaceHeader({
     month?: string | null;
     canManage: boolean;
 }) {
-    const { canViewAttendanceCorrections } = usePage().props;
+    const {
+        props: { canViewAttendanceCorrections },
+        url,
+    } = usePage();
+    const currentFilters = new URLSearchParams(url.split('?')[1] ?? '');
+    const explicitMonth = currentFilters.has('month_default')
+        ? null
+        : currentFilters.get('month');
+    const importFilters = Object.fromEntries(
+        [...currentFilters].filter(([key]) =>
+            ['assigned', 'unassigned', 'biometric_id'].includes(key),
+        ),
+    );
     function viewLink(view: (typeof views)[number]) {
         const current = active === view.id;
         return (
@@ -48,7 +60,19 @@ export default function AttendanceWorkspaceHeader({
             >
                 <Link
                     href={view.href}
-                    data={month ? { month } : undefined}
+                    data={{
+                        ...importFilters,
+                        ...(view.id === 'import'
+                            ? explicitMonth
+                                ? { month: explicitMonth }
+                                : {}
+                            : explicitMonth || month
+                              ? { month: explicitMonth || month }
+                              : {}),
+                        ...(!explicitMonth && view.id !== 'import' && month
+                            ? { month_default: 1 }
+                            : {}),
+                    }}
                     aria-current={current ? 'page' : undefined}
                 >
                     {view.label}

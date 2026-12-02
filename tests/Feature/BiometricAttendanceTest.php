@@ -6,6 +6,7 @@ use App\Attendance\Services\AttendanceLogParser;
 use App\Models\AttendanceImport;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
+use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
@@ -179,6 +180,38 @@ test('attendance log list can filter assigned biometric IDs', function () {
             ->where('groups.data.0.employee_number', $employee->employee_number));
 });
 
+test('import acknowledgement survives tab changes and implicit month follows included punch data', function () {
+    $this->withoutVite();
+    $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 2));
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $employee = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $url = '/hris/attendance/logs';
+    $before = AttendancePunch::query()->count();
+    $this->actingAs($hr)->post($url, [
+        'file' => UploadedFile::fake()->createWithContent('attendance.dat', "15\t2026-07-10 08:00:00\t1\t0\t1\t0\n16\t2026-11-10 08:00:00\t1\t0\t1\t0\n"),
+    ])->assertRedirect();
+    $batch = AttendanceImport::query()->sole();
+    expect(AttendancePunch::query()->count())->toBe($before + 2);
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('month', '2026-11')
+        ->where('batch.id', $batch->id)->where('batch.acknowledged_at', null)->where('groups.data.0.biometric_id', 16));
+    $this->get($url.'?month=2026-07')->assertInertia(fn (Assert $page) => $page
+        ->where('month', '2026-07')->where('groups.data.0.biometric_id', 15));
+
+    $acknowledge = "$url/{$batch->id}/acknowledgement";
+    $this->actingAs($employee)->patch($acknowledge)->assertForbidden();
+    $this->actingAs($hr)->patch($acknowledge, ['month' => '2026-07'])
+        ->assertRedirect($url."?batch={$batch->id}&month=2026-07");
+    expect($batch->refresh()->acknowledged_by)->toBe($hr->id);
+    $confirmedAt = $batch->acknowledged_at;
+    expect($confirmedAt)->not->toBeNull();
+    $this->travel(1)->minute();
+    $this->patch($acknowledge)->assertRedirect();
+    $this->get('/hris/attendance')->assertOk();
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->where('batch.id', $batch->id)->where('batch.acknowledged_at', $confirmedAt)->where('month', '2026-11'));
+    expect(AttendancePunch::query()->count())->toBe($before + 2);
+});
+
 test('HR can exclude and restore an import without deleting source punches or manual attendance', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
@@ -212,7 +245,9 @@ test('HR can exclude and restore an import without deleting source punches or ma
     $exclusionUrl = $url.'/'.$batch->id.'/exclusion';
     $summaryUrl = $url.'?batch='.$batch->id;
     $this->actingAs($head)->patch($exclusionUrl, ['excluded' => true])->assertForbidden();
-    $this->actingAs($hr)->patch($exclusionUrl, ['excluded' => true])->assertRedirect($summaryUrl);
+    $this->actingAs($hr)->patch($exclusionUrl, ['excluded' => true, 'reason' => '  '])->assertSessionHasErrors('reason');
+    $this->assertDatabaseHas('attendance_imports', ['id' => $batch->id, 'excluded_at' => null]);
+    $this->patch($exclusionUrl, ['excluded' => true, 'reason' => 'Duplicate source file'])->assertRedirect($summaryUrl);
     expect($batch->refresh()->excluded_at)->not->toBeNull()
         ->and(AttendancePunch::query()->count())->toBe(4)
         ->and(AttendancePunch::query()->included()->count())->toBe(1)
@@ -224,12 +259,17 @@ test('HR can exclude and restore an import without deleting source punches or ma
         ->where('groups.data.0.punch_count', 1));
     $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.logs_excluded', 'model_id' => $batch->id]);
 
-    $this->patch($exclusionUrl, ['excluded' => false])->assertRedirect($summaryUrl);
+    $this->patch($exclusionUrl, ['excluded' => false])->assertSessionHasErrors('reason');
+    $this->patch($exclusionUrl, ['excluded' => false, 'reason' => 'Source reviewed'])->assertRedirect($summaryUrl);
     expect($batch->refresh()->excluded_at)->toBeNull()
         ->and(AttendancePunch::query()->included()->count())->toBe(4)
         ->and($day()->status)->toBe('incomplete');
     $checkUnlinked(1);
     $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.logs_restored', 'model_id' => $batch->id]);
+    $audit = AuditLog::query()->where('model_type', AttendanceImport::class)->where('model_id', $batch->id)
+        ->whereIn('action', ['attendance.logs_excluded', 'attendance.logs_restored'])->orderBy('id')->get();
+    expect($audit->map(fn (AuditLog $entry) => json_decode($entry->metadata, true)['reason'])->all())
+        ->toBe(['Duplicate source file', 'Source reviewed']);
     $this->assertDatabaseHas('attendance_punches', ['biometric_id' => 16, 'punched_at' => '2026-10-20 08:00:00']);
     $this->assertDatabaseHas('attendance_records', ['id' => $manual->id]);
     expect($employee->refresh()->biometric_status)->toBe('verified')

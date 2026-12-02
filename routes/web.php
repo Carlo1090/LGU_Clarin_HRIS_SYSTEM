@@ -92,6 +92,7 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
         Route::post('leave-applications/{leave}/review', LeaveReviewController::class)->name('leave.review');
         Route::get('attendance/logs', [AttendanceLogImportController::class, 'index'])->name('attendance-logs.index');
         Route::post('attendance/logs', [AttendanceLogImportController::class, 'store'])->name('attendance-logs.store');
+        Route::patch('attendance/logs/{batch}/acknowledgement', [AttendanceLogImportController::class, 'acknowledge'])->whereNumber('batch')->name('attendance-logs.acknowledge');
         Route::patch('attendance/logs/{batch}/exclusion', [AttendanceLogImportController::class, 'updateExclusion'])->whereNumber('batch')->name('attendance-logs.exclusion');
         Route::get('attendance/daily-punches', [DailyPunchController::class, 'index'])->name('attendance.daily-punches.index');
         Route::get('attendance/daily-punches/export', [DailyPunchController::class, 'export'])->name('attendance.daily-punches.export');

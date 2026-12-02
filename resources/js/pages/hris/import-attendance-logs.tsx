@@ -1,9 +1,9 @@
 import { useFeedback } from '@/components/feedback-provider';
 import { useTableSearch } from '@/components/table-search';
 import PersonAvatar from '@/components/person-avatar';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type {
@@ -81,7 +81,15 @@ export default function ImportAttendanceLogs({
             return;
         }
         const interval = window.setInterval(() => {
-            router.reload({ only: ['batch', 'groups'] });
+            router.reload({
+                only: [
+                    'batch',
+                    'groups',
+                    'month',
+                    'punches',
+                    'completedBatches',
+                ],
+            });
         }, 2500);
         return () => window.clearInterval(interval);
     }, [batch?.id, batch?.status]);
@@ -104,7 +112,49 @@ export default function ImportAttendanceLogs({
     const form = useForm<{ file: File | null }>({
         file: null,
     });
-    const monthFilter = month ? { month } : {};
+    const { url } = usePage();
+    const query = new URLSearchParams(url.split('?')[1] ?? '');
+    const explicitMonth = query.get('month');
+    const selectedBatch = query.get('batch');
+    const monthFilter = {
+        ...(explicitMonth ? { month: explicitMonth } : {}),
+        ...(selectedBatch ? { batch: selectedBatch } : {}),
+    };
+    const currentFilters = {
+        ...monthFilter,
+        ...(assigned ? { assigned: 1 } : {}),
+        ...(unassigned ? { unassigned: 1 } : {}),
+        ...(selectedId === null ? {} : { biometric_id: selectedId }),
+    };
+    const needsAcknowledgement =
+        batch?.status === 'completed' && !batch.acknowledged_at;
+    const [actionError, setActionError] = useState('');
+
+    useEffect(() => {
+        if (!needsAcknowledgement) return;
+        const warnOnUnload = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+            event.returnValue = '';
+        };
+        window.addEventListener('beforeunload', warnOnUnload);
+        const stop = router.on('before', (event) => {
+            const target = event.detail.visit.url;
+            if (target.pathname.startsWith(`${logsUrl}/`)) return;
+            if (target.pathname === logsUrl) {
+                const candidate = target.searchParams.get('batch');
+                if (
+                    event.detail.visit.method === 'get' &&
+                    (!candidate || candidate === String(batch?.id))
+                )
+                    return;
+            }
+            return window.confirm('Leave this import without confirming it?');
+        });
+        return () => {
+            stop();
+            window.removeEventListener('beforeunload', warnOnUnload);
+        };
+    }, [batch?.id, needsAcknowledgement]);
 
     function importSelectedFile(file: File) {
         if (!navigator.onLine) return;
@@ -114,7 +164,13 @@ export default function ImportAttendanceLogs({
                 'Attendance import could not be submitted. Check your connection and try again.',
                 () => importSelectedFile(file),
             );
-        form.transform(() => ({ file, confirm: true }));
+        form.transform(() => ({
+            file,
+            ...(explicitMonth ? { month: explicitMonth } : {}),
+            ...(assigned ? { assigned: 1 } : {}),
+            ...(unassigned ? { unassigned: 1 } : {}),
+            ...(selectedId === null ? {} : { biometric_id: selectedId }),
+        }));
         form.post(logsUrl, {
             onCancel: notification.cancel,
             onError: notification.cancel,
@@ -140,26 +196,38 @@ export default function ImportAttendanceLogs({
         const excluded = !batch.excluded_at;
         const action = excluded ? 'Exclude' : 'Restore';
 
-        if (
-            !(await feedback.confirm(
-                `${action} imported logs from "${batch.file_name}"?`,
-                action,
-            ))
-        ) {
+        const reason = window
+            .prompt(`${action} "${batch.file_name}". Enter the reason.`)
+            ?.trim();
+        if (reason === undefined) return;
+        if (reason.length === 0 || reason.length > 1000) {
+            setActionError(
+                'Enter an exclusion or restoration reason of 1 to 1,000 characters.',
+            );
             return;
         }
 
+        setActionError('');
         router.patch(
             `${logsUrl}/${batch.id}/exclusion`,
-            { excluded },
+            { ...currentFilters, excluded, reason },
             {
                 preserveScroll: true,
+                onError: (errors) =>
+                    setActionError(
+                        errors.reason ||
+                            'The import status could not be changed.',
+                    ),
             },
         );
     }
 
     function confirmAndShowAll() {
-        router.visit(logsUrl);
+        if (!batch) return;
+        router.patch(
+            `${logsUrl}/${batch.id}/acknowledgement`,
+            explicitMonth ? { month: explicitMonth } : {},
+        );
     }
 
     return (
@@ -228,12 +296,10 @@ export default function ImportAttendanceLogs({
                         className="rounded-md border bg-background p-2"
                         value={batch?.status === 'completed' ? batch.id : ''}
                         onChange={(event) =>
-                            router.get(
-                                logsUrl,
-                                event.target.value
-                                    ? { batch: event.target.value }
-                                    : {},
-                            )
+                            router.get(logsUrl, {
+                                ...currentFilters,
+                                batch: event.target.value || undefined,
+                            })
                         }
                     >
                         <option value="">Select an import</option>
@@ -260,7 +326,7 @@ export default function ImportAttendanceLogs({
                             Import summary
                         </h2>
                         <div className="flex flex-wrap items-center gap-2">
-                            {batch.status === 'completed' && (
+                            {needsAcknowledgement && (
                                 <Button
                                     type="button"
                                     size="sm"
@@ -287,6 +353,14 @@ export default function ImportAttendanceLogs({
                         {batch.file_name}
                         {batch.excluded_at && ' (excluded)'}
                     </p>
+                    {batch.acknowledged_at && (
+                        <p className="text-sm">Confirmed</p>
+                    )}
+                    {actionError && (
+                        <p role="alert" className="text-sm text-destructive">
+                            {actionError}
+                        </p>
+                    )}
                     {batch.status === 'processing' && (
                         <p
                             className="text-sm text-blue-700 dark:text-blue-300"
@@ -401,6 +475,19 @@ export default function ImportAttendanceLogs({
                         {month ? ` Â· ${month}` : ''}
                     </h2>
                     <div className="flex flex-wrap items-center gap-2">
+                        <label className="flex items-center gap-2 text-sm">
+                            Month
+                            <Input
+                                type="month"
+                                value={month ?? ''}
+                                onChange={(event) =>
+                                    router.get(logsUrl, {
+                                        ...currentFilters,
+                                        month: event.target.value || undefined,
+                                    })
+                                }
+                            />
+                        </label>
                         <Button
                             asChild
                             size="sm"
