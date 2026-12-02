@@ -117,6 +117,17 @@ class AttendanceRecomputer
         );
     }
 
+    /**
+     * @return array{
+     *     punches: list<array{id:int, punched_at:string, slot:string|null, merged_duplicate:bool, ...<string, mixed>}>,
+     *     flags: array<string,mixed>,
+     *     slots: array<string,string|null>,
+     *     status: 'complete'|'incomplete'|'absent'|'no_schedule',
+     *     schedule_source: 'override'|'department'|null,
+     *     schedule_id: int|null,
+     *     ...<string, mixed>
+     * }
+     */
     public function employeeDay(int $employeeId, string $workDate): array
     {
         if ($this->employees->find($employeeId) === null) {
@@ -156,20 +167,23 @@ class AttendanceRecomputer
                 'pm_out' => $record?->time_out,
             ]);
         }
-        $result = $this->classifier->classify($rawPunches->toArray(), $schedule, $workDate, $overrides, $recordedSlots);
+        $timestamps = array_values($rawPunches->map(fn (AttendancePunch $punch): array => ['punched_at' => $punch->punched_at])->all());
+        $result = $this->classifier->classify($timestamps, $schedule, $workDate, $overrides, $recordedSlots);
         if ($overrides !== []) {
             $result['flags']['correction_slots'] = array_keys($overrides);
         }
         $assignments = collect($result['punches'])->keyBy('punched_at');
         $result['flags'] = array_merge($result['flags'], $preCheck);
-        $result['punches'] = $rawPunches->map(function (AttendancePunch $punch) use ($assignments): array {
+        $result['punches'] = array_values($rawPunches->map(function (AttendancePunch $punch) use ($assignments): array {
             $assignment = $assignments->pull($punch->punched_at);
 
-            return $punch->toArray() + [
+            return [
+                'id' => $punch->id,
+                'punched_at' => $punch->punched_at,
                 'slot' => $assignment['slot'] ?? null,
                 'merged_duplicate' => $assignment === null,
-            ];
-        })->all();
+            ] + $punch->toArray();
+        })->all());
 
         return $result + [
             'schedule_source' => $schedule['schedule_source'] ?? null,
@@ -177,7 +191,10 @@ class AttendanceRecomputer
         ];
     }
 
-    /** @return array{complete:int, flagged:array<string,string>} */
+    /**
+     * @param  Collection<int, AttendanceDaily>|null  $daily
+     * @return array{complete:int, flagged:array<string,string>}
+     */
     public function reviewSummary(Employee $employee, string $from, string $to, ?Collection $daily = null): array
     {
         $manual = ($employee->relationLoaded('attendanceRecords') ? $employee->attendanceRecords
@@ -199,7 +216,7 @@ class AttendanceRecomputer
                 }
                 $status = $record->time_in && $record->time_out ? 'complete' : 'incomplete';
             } else {
-                $status = $calculated?->status ?? $this->employeeDay($employee->id, $date)['status'];
+                $status = $calculated->status ?? $this->employeeDay($employee->id, $date)['status'];
             }
             if ($status === 'complete') {
                 $complete++;
@@ -230,6 +247,7 @@ class AttendanceRecomputer
         return array_values($dates);
     }
 
+    /** @param array<string, array<string, Carbon>|null> $windows */
     public function workDateFor(int $employeeId, string $timestamp, array &$windows): string
     {
         $punch = Carbon::parse($timestamp);

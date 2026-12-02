@@ -20,6 +20,10 @@ class AttendanceCorrection extends Model
         return $this->belongsTo(User::class, 'filed_by');
     }
 
+    /**
+     * @param  Builder<AttendanceCorrection>  $query
+     * @return Builder<AttendanceCorrection>
+     */
     public function scopeForWorkDates(Builder $query, string $from, string $to): Builder
     {
         return $query->where(fn (Builder $dates) => $dates->whereBetween('work_date', [$from, $to])

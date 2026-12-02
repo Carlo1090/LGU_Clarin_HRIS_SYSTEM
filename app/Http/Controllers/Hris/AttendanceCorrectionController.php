@@ -40,7 +40,7 @@ class AttendanceCorrectionController extends Controller
 
         $self = $user->role?->name === 'Employee';
         $employee = $self ? $this->linkedEmployee($user)
-            : (isset($filters['employee']) ? Employee::findOrFail($filters['employee']) : null);
+            : (isset($filters['employee']) ? Employee::findOrFail((int) $filters['employee']) : null);
         if ($self && isset($filters['employee'])) {
             abort_unless($employee->id === (int) $filters['employee'], 403);
         }
@@ -50,7 +50,7 @@ class AttendanceCorrectionController extends Controller
         $to = Carbon::parse($from)->endOfMonth()->toDateString();
         $query = AttendanceCorrection::query()->with(['attendanceRecord', 'employee', 'filer'])
             ->when($employee, fn ($query) => $query->where('employee_id', $employee->id));
-        $selected = isset($filters['request']) ? (clone $query)->findOrFail($filters['request']) : null;
+        $selected = isset($filters['request']) ? (clone $query)->findOrFail((int) $filters['request']) : null;
         if ($employee || isset($filters['month'])) {
             $query->forWorkDates($from, $to);
         }
@@ -177,6 +177,7 @@ class AttendanceCorrectionController extends Controller
                 'approve' => 'approved',
                 'return' => 'returned',
                 'reject' => 'rejected',
+                default => throw ValidationException::withMessages(['decision' => 'Choose a valid decision.']),
             };
             if ($status === 'approved' && (! $entry->slot || ! $entry->proposed_at || ! $entry->work_date)) {
                 throw ValidationException::withMessages(['decision' => 'Return this older request and have it filed for a specific slot.']);
@@ -234,11 +235,12 @@ class AttendanceCorrectionController extends Controller
         return $employee;
     }
 
+    /** @return array{date: string, ...<string, mixed>} */
     private function row(AttendanceCorrection $row, User $user): array
     {
         return [
             'id' => $row->id,
-            'date' => $row->work_date ?? $row->attendanceRecord?->attendance_date ?? substr($row->proposed_time_in ?? '', 0, 10),
+            'date' => $row->work_date ?? $row->attendanceRecord->attendance_date ?? substr($row->proposed_time_in ?? '', 0, 10),
             'employee' => $row->employee?->employee_number,
             'slot' => $row->slot,
             'proposedAt' => $row->proposed_at,

@@ -9,7 +9,10 @@ interface EmployeeDirectory
      */
     public function find(int $employeeId, bool $forUpdate = false): ?array;
 
-    /** @return list<array{id: int, biometric_id: int|null}> */
+    /**
+     * @param  array<int, int>|null  $machineIds
+     * @return list<array{id: int, biometric_id: int|null}>
+     */
     public function list(?array $machineIds = null, ?int $departmentId = null, bool $forUpdate = false): array;
 
     public function departmentExists(int $departmentId): bool;

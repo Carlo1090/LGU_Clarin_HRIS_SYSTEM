@@ -139,10 +139,10 @@ class ScheduleController
             $previous = $schedule?->exists ? $schedule->attributesToArray() : null;
             abort_if($schedule === null || $previous != $entry->previous, 409, 'The published schedule changed. Create a fresh draft.');
 
-            $from = Carbon::parse(min(array_filter([
-                $previous['effective_from'] ?? null,
-                $entry->proposed['effective_from'] ?? null,
-            ])))->subDay()->toDateString();
+            $proposed = $entry->proposed;
+            $oldFrom = $entry->previous['effective_from'] ?? null;
+            $newFrom = $proposed['effective_from'] ?? null;
+            $from = Carbon::parse(min($oldFrom ?? $newFrom, $newFrom ?? $oldFrom))->subDay()->toDateString();
             $employeeIds = array_column($employees, 'id');
             sort($employeeIds);
             $daily = AttendanceDaily::query()->whereIntegerInRaw('employee_id', $employeeIds)
@@ -151,12 +151,19 @@ class ScheduleController
                 'employee_id', 'work_date', 'status', 'schedule_source', 'am_in_at', 'am_out_at',
                 'pm_in_at', 'pm_out_at', 'late_minutes_am', 'late_minutes_pm', 'undertime_minutes',
             ])->mapWithKeys(fn (AttendanceDaily $row) => [
-                $row->employee_id.'@'.$row->work_date->toDateString() => array_replace($row->attributesToArray(), [
+                $row->employee_id.'@'.$row->work_date->toDateString() => [
+                    'employee_id' => $row->employee_id,
+                    'work_date' => $row->work_date->toDateString(),
+                    'status' => $row->status,
+                    'schedule_source' => $row->schedule_source,
                     'am_in_at' => $row->am_in_at?->toDateTimeString(),
                     'am_out_at' => $row->am_out_at?->toDateTimeString(),
                     'pm_in_at' => $row->pm_in_at?->toDateTimeString(),
                     'pm_out_at' => $row->pm_out_at?->toDateTimeString(),
-                ]),
+                    'late_minutes_am' => $row->late_minutes_am,
+                    'late_minutes_pm' => $row->late_minutes_pm,
+                    'undertime_minutes' => $row->undertime_minutes,
+                ],
             ])->all();
             $before = $snapshot();
 
@@ -165,10 +172,10 @@ class ScheduleController
                 DB::beginTransaction();
             }
             try {
-                if ($entry->proposed === null) {
+                if ($proposed === null) {
                     $schedule->delete();
                 } else {
-                    $schedule->fill($entry->proposed)->save();
+                    $schedule->fill($proposed)->save();
                 }
                 foreach ($employeeIds as $employeeId) {
                     $this->attendance->recompute($employeeId, $from);
@@ -198,14 +205,14 @@ class ScheduleController
                 $entry->update(['status' => 'published']);
                 AuditLog::query()->create([
                     'user_id' => $request->user()->id,
-                    'action' => 'attendance.schedule.'.($entry->proposed === null ? 'deleted' : ($previous ? 'updated' : 'created')),
+                    'action' => 'attendance.schedule.'.($proposed === null ? 'deleted' : ($previous ? 'updated' : 'created')),
                     'model_type' => $schedule::class,
                     'model_id' => $schedule->id,
                     'metadata' => json_encode([
                         'draft_id' => $entry->id,
                         'filed_by' => $entry->filed_by,
                         'old' => $previous,
-                        'new' => $entry->proposed === null ? null : $schedule->refresh()->attributesToArray(),
+                        'new' => $proposed === null ? null : $schedule->refresh()->attributesToArray(),
                         'days_changed' => $impact['days_changed'],
                     ], JSON_THROW_ON_ERROR),
                 ]);
