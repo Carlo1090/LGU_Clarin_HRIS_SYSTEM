@@ -51,6 +51,11 @@ test('employee activates once and opens their profile without verified email', f
     $this->post(route('logout'));
     $this->post(route('employee.activate.store'), $input)->assertSessionHasErrors('activation_code');
     $this->assertGuest();
+    $this->post('/login', [
+        'email' => $employee->employee_number,
+        'password' => $input['password'],
+    ])->assertSessionHasNoErrors();
+    $this->assertAuthenticatedAs($user);
 });
 
 test('failed activation attempts lock temporarily and cancel the code only after 25 failures', function () {

@@ -189,7 +189,11 @@ export default function Login({
                 )}
             </div>
             <p className="mt-6 text-center text-sm leading-6 text-muted-foreground">
-                Contact HRMO for an account invitation.
+                Have a code from HR?{' '}
+                <TextLink href="/activate">
+                    Activate your employee account
+                </TextLink>
+                .
             </p>
         </>
     );
