@@ -2,9 +2,10 @@ import InputError from '@/components/input-error';
 import EmployeeIdentifierReveal from '@/components/employee-identifier-reveal';
 import EmployeeAccountStatusAction from '@/components/employee-account-status-action';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import PasswordInput from '@/components/password-input';
 import WorkspaceHeader from '@/components/workspace-header';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, useForm } from '@inertiajs/react';
 
 type ReviewRecord = {
     id: number;
@@ -15,6 +16,13 @@ type ReviewRecord = {
     current: string | null;
     conflict: boolean;
     version: string;
+};
+
+type PendingEmployee = {
+    id: number;
+    employeeNumber: string;
+    name: string;
+    pendingCount: number;
 };
 
 type AuditEntry = {
@@ -29,6 +37,7 @@ type AuditEntry = {
 };
 type Page<T> = {
     data: T[];
+    current_page: number;
     next_page_url: string | null;
     prev_page_url: string | null;
 };
@@ -56,45 +65,45 @@ function ReviewField({ record }: { record: ReviewRecord }) {
             : null;
 
     return (
-        <article className="workspace-panel space-y-3 p-4">
-            <h2 className="font-semibold">
-                {record.employeeNumber} · {record.field.replaceAll('_', ' ')}
-            </h2>
-            {record.conflict && (
-                <p className="text-sm font-medium">
-                    The submitted value differs from the employee record.
+        <div className="grid gap-2 border-b py-3 last:border-b-0 sm:grid-cols-[minmax(10rem,0.7fr)_minmax(0,1.3fr)] sm:items-center">
+            <label
+                htmlFor={`submitted-${record.id}`}
+                className="text-sm font-medium capitalize"
+            >
+                {record.field.replaceAll('_', ' ')}
+            </label>
+            <div className="space-y-1">
+                <Input
+                    id={`submitted-${record.id}`}
+                    value={record.submitted ?? ''}
+                    readOnly
+                    aria-label={`${record.field.replaceAll('_', ' ')} submitted value`}
+                />
+                <p className="text-xs text-muted-foreground">
+                    Current record: {record.current ?? 'None recorded'}
+                    {record.conflict ? ' · differs from submitted value' : ''}
                 </p>
-            )}
-            <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                <div>
-                    <dt>Current value</dt>
-                    <dd>{record.current ?? 'None recorded'}</dd>
-                </div>
-                <div>
-                    <dt>Submitted value</dt>
-                    <dd>{record.submitted ?? 'None recorded'}</dd>
-                </div>
-            </dl>
-            {sensitive && (
-                <div className="flex gap-2">
-                    {record.current && (
-                        <EmployeeIdentifierReveal
-                            employeeId={record.employeeId}
-                            field={sensitive}
-                            label="current value"
-                        />
-                    )}
-                    {record.submitted && record.submitted !== 'N/A' && (
-                        <EmployeeIdentifierReveal
-                            employeeId={record.employeeId}
-                            field={sensitive}
-                            label="submitted value"
-                            revisionId={record.id}
-                        />
-                    )}
-                </div>
-            )}
-        </article>
+                {sensitive && (
+                    <div className="flex flex-wrap gap-2">
+                        {record.current && (
+                            <EmployeeIdentifierReveal
+                                employeeId={record.employeeId}
+                                field={sensitive}
+                                label="current value"
+                            />
+                        )}
+                        {record.submitted && record.submitted !== 'N/A' && (
+                            <EmployeeIdentifierReveal
+                                employeeId={record.employeeId}
+                                field={sensitive}
+                                label="submitted value"
+                                revisionId={record.id}
+                            />
+                        )}
+                    </div>
+                )}
+            </div>
+        </div>
     );
 }
 
@@ -279,16 +288,20 @@ function ProfileSettings({ settings }: { settings: Settings }) {
 }
 
 export default function EmployeeProfileReview({
+    employees,
+    selectedEmployee,
     records,
     audit,
     settings,
 }: {
-    records: Page<ReviewRecord>;
+    employees: Page<PendingEmployee>;
+    selectedEmployee: Omit<PendingEmployee, 'pendingCount'> | null;
+    records: ReviewRecord[];
     audit: Page<AuditEntry>;
     settings: Settings;
 }) {
     const form = useForm({
-        decisions: records.data.map((record) => ({
+        decisions: records.map((record) => ({
             revision_id: record.id,
             decision: '',
             reason: '',
@@ -298,7 +311,7 @@ export default function EmployeeProfileReview({
         reason: '',
         password: '',
     });
-    const keepExistingUnavailable = records.data.some(
+    const keepExistingUnavailable = records.some(
         (record) => record.current === null,
     );
 
@@ -306,15 +319,66 @@ export default function EmployeeProfileReview({
         <main className="workspace-page max-w-4xl">
             <Head title="Employee profile review" />
             <WorkspaceHeader title="Employee profile review" />
-            <ProfileSettings settings={settings} />
-            {records.data.length === 0 && <p>No fields awaiting review.</p>}
-            {records.data.length > 0 && (
+            <section className="workspace-panel space-y-3 p-4">
+                <div>
+                    <h2 className="font-semibold">Employees awaiting review</h2>
+                    <p className="text-sm text-muted-foreground">
+                        Select an employee to review all of their submitted
+                        profile fields together.
+                    </p>
+                </div>
+                {employees.data.length === 0 ? (
+                    <p className="text-sm">No employees are awaiting review.</p>
+                ) : (
+                    <ul className="divide-y">
+                        {employees.data.map((employee) => (
+                            <li key={employee.id}>
+                                <Link
+                                    href={`/hris/profile-review?page=${employees.current_page}&employee_id=${employee.id}`}
+                                    preserveScroll
+                                    aria-current={
+                                        selectedEmployee?.id === employee.id
+                                            ? 'page'
+                                            : undefined
+                                    }
+                                    className={`flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-3 transition-colors hover:bg-muted ${
+                                        selectedEmployee?.id === employee.id
+                                            ? 'bg-muted'
+                                            : ''
+                                    }`}
+                                >
+                                    <span className="min-w-0">
+                                        <span className="block font-medium">
+                                            {employee.name}
+                                        </span>
+                                        <span className="text-sm text-muted-foreground">
+                                            Employee #{employee.employeeNumber}
+                                        </span>
+                                    </span>
+                                    <span className="text-sm text-muted-foreground">
+                                        {employee.pendingCount}{' '}
+                                        {employee.pendingCount === 1
+                                            ? 'field'
+                                            : 'fields'}
+                                    </span>
+                                </Link>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                <Pagination
+                    previous={employees.prev_page_url}
+                    next={employees.next_page_url}
+                />
+            </section>
+
+            {selectedEmployee && records.length > 0 && (
                 <form
                     className="space-y-4"
                     onSubmit={(event) => {
                         event.preventDefault();
                         form.transform((data) => ({
-                            decisions: records.data.map((record) => ({
+                            decisions: records.map((record) => ({
                                 revision_id: record.id,
                                 decision: data.decision,
                                 reason: data.reason || null,
@@ -324,27 +388,30 @@ export default function EmployeeProfileReview({
                         }));
                         form.post('/hris/profile-review/batch', {
                             preserveScroll: true,
-                            onSuccess: () =>
-                                router.visit(window.location.href, {
-                                    preserveState: false,
-                                    preserveScroll: true,
-                                }),
                         });
                     }}
                 >
                     <section className="workspace-panel space-y-4 p-4">
                         <div>
                             <h2 className="font-semibold">
-                                One decision for all {records.data.length}{' '}
-                                pending fields on this page
+                                Review {selectedEmployee.name}
                             </h2>
                             <p className="mt-1 text-sm text-muted-foreground">
-                                The same decision will be applied to every
-                                listed employee field.
+                                Employee #{selectedEmployee.employeeNumber} ·{' '}
+                                {records.length} pending{' '}
+                                {records.length === 1 ? 'field' : 'fields'}
                             </p>
                         </div>
+                        <div className="divide-y rounded-md border px-3">
+                            {records.map((record) => (
+                                <ReviewField
+                                    key={`${record.id}-${record.version}`}
+                                    record={record}
+                                />
+                            ))}
+                        </div>
                         <label className="block space-y-1 text-sm">
-                            <span>Decision for all fields</span>
+                            <span>Decision for this employee’s fields</span>
                             <select
                                 className="block h-9 w-full rounded-md border bg-background px-2"
                                 value={form.data.decision}
@@ -376,7 +443,8 @@ export default function EmployeeProfileReview({
                             {keepExistingUnavailable && (
                                 <span className="block text-xs text-muted-foreground">
                                     “Keep existing” is unavailable because at
-                                    least one field has no current value.
+                                    least one submitted field has no current
+                                    value.
                                 </span>
                             )}
                         </label>
@@ -403,14 +471,6 @@ export default function EmployeeProfileReview({
                             .map(([key, error]) => (
                                 <InputError key={key} message={error} />
                             ))}
-                    </section>
-                    {records.data.map((record) => (
-                        <ReviewField
-                            key={`${record.id}-${record.version}`}
-                            record={record}
-                        />
-                    ))}
-                    <section className="workspace-panel space-y-3 p-4">
                         <label className="block space-y-1 text-sm">
                             <span>
                                 Current password, if not recently confirmed
@@ -434,16 +494,18 @@ export default function EmployeeProfileReview({
                             }
                         >
                             {form.processing
-                                ? 'Applying decision...'
-                                : 'Apply decision to all fields'}
+                                ? 'Saving review...'
+                                : 'Save review for this employee'}
                         </Button>
                     </section>
                 </form>
             )}
-            <Pagination
-                previous={records.prev_page_url}
-                next={records.next_page_url}
-            />
+            {selectedEmployee && records.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                    This employee has no pending profile submissions.
+                </p>
+            )}
+            <ProfileSettings settings={settings} />
             <section className="workspace-panel space-y-3 p-4">
                 <h2 className="font-semibold">Account and identifier audit</h2>
                 {audit.data.length === 0 && <p>No events recorded.</p>}

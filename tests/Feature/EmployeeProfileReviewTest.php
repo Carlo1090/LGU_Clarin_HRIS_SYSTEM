@@ -59,11 +59,12 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
     $this->assertDatabaseCount('employee_profile_revisions', 10);
     $this->actingAs($officer)->get($queue)->assertForbidden();
     $this->actingAs($head);
-    $readQueue = function () use ($queue): array {
+    $readQueue = function () use ($queue, $employee): array {
         $records = [];
-        $this->get($queue)->assertOk()->assertInertia(function (AssertableInertia $page) use (&$records): void {
-            $records = collect($page->toArray()['props']['records']['data'])->keyBy('field')->all();
-        });
+        $this->get(route('hris.profile-review.index', ['employee_id' => $employee->id]))
+            ->assertOk()->assertInertia(function (AssertableInertia $page) use (&$records): void {
+                $records = collect($page->toArray()['props']['records'])->keyBy('field')->all();
+            });
 
         return $records;
     };
@@ -125,9 +126,11 @@ test('HRMO Head can save multiple profile review decisions together', function (
         'submitted_by' => $owner->id,
     ]);
     $records = [];
-    $this->actingAs($head)->get(route('hris.profile-review.index'))
-        ->assertOk()->assertInertia(function (AssertableInertia $page) use (&$records): void {
-            $records = collect($page->toArray()['props']['records']['data'])->keyBy('id')->all();
+    $this->actingAs($head)->get(route('hris.profile-review.index', ['employee_id' => $employee->id]))
+        ->assertOk()->assertInertia(function (AssertableInertia $page) use (&$records, $employee): void {
+            $page->where('selectedEmployee.id', $employee->id)
+                ->where('employees.data.0.pendingCount', 2);
+            $records = collect($page->toArray()['props']['records'])->keyBy('id')->all();
         });
 
     $decisions = [
@@ -146,6 +149,40 @@ test('HRMO Head can save multiple profile review decisions together', function (
         ->and($tin->fresh()->status)->toBe('approved')
         ->and($employee->fresh()->birth_date->toDateString())->toBe('1990-04-03')
         ->and($employee->fresh()->tin)->toBe('123456789');
+});
+
+test('profile review lists employees and keeps every employee field together across pagination', function () {
+    $this->withoutVite();
+    $head = User::factory()->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
+    ]);
+
+    for ($index = 0; $index < 21; $index++) {
+        $employee = Employee::factory()->create();
+        $owner = User::factory()->for($employee)->create([
+            'role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id,
+        ]);
+        foreach ($index === 0 ? ['birth_date', 'tin'] : ['birth_date'] as $field) {
+            EmployeeProfileRevision::query()->create([
+                'employee_id' => $employee->id,
+                'field' => $field,
+                'status' => 'submitted',
+                'submitted' => ['value' => $field === 'birth_date' ? '1990-04-03' : '123456789', 'detail' => null, 'not_applicable' => false],
+                'submitted_by' => $owner->id,
+            ]);
+        }
+    }
+
+    $index = route('hris.profile-review.index');
+    $this->actingAs($head)->get($index)->assertOk()->assertInertia(function (AssertableInertia $page): void {
+        $page->where('selectedEmployee', null)
+            ->has('employees.data', 20)
+            ->where('employees.data', fn ($employees) => collect($employees)->contains('pendingCount', 2))
+            ->where('employees.next_page_url', fn ($url) => is_string($url))
+            ->where('records', []);
+    });
+    $this->get(route('hris.profile-review.index', ['page' => 2]))
+        ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->has('employees.data', 1));
 });
 
 test('employees must accept the current privacy notice version and HRMO Head can edit eligibility options', function () {

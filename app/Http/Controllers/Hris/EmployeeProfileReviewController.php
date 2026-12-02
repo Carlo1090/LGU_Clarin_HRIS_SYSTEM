@@ -177,17 +177,37 @@ class EmployeeProfileReviewController
     public function index(Request $request): Response
     {
         abort_unless($request->user()->role?->name === 'HRMO Head', 403);
-        $records = Revision::query()->with('employee')->where('status', 'submitted')->oldest('id')->simplePaginate(20)
-            ->through(function (Revision $revision): array {
+        $employees = Employee::query()
+            ->whereIn('id', Revision::query()->select('employee_id')->where('status', 'submitted')->distinct())
+            ->orderBy('employee_number')->simplePaginate(20)
+            ->appends($request->except(['employee_id', 'page']));
+        $pageEmployees = $employees->getCollection();
+        $employeeIds = $pageEmployees->modelKeys();
+        $pendingCounts = $employeeIds === [] ? collect() : Revision::query()
+            ->selectRaw('employee_id, COUNT(*) as pending_count')
+            ->whereIn('employee_id', $employeeIds)->where('status', 'submitted')
+            ->groupBy('employee_id')->pluck('pending_count', 'employee_id');
+        $selectedEmployee = $pageEmployees->firstWhere('id', $request->integer('employee_id'));
+        $records = $selectedEmployee === null ? [] : Revision::query()->with('employee')
+            ->where('employee_id', $selectedEmployee->id)->where('status', 'submitted')->oldest('id')->get()
+            ->map(function (Revision $revision) use ($selectedEmployee): array {
                 $current = $this->current($revision->employee, $revision->field);
 
                 return [
-                    'id' => $revision->id, 'employeeId' => $revision->employee_id, 'employeeNumber' => $revision->employee->employee_number,
+                    'id' => $revision->id, 'employeeId' => $revision->employee_id, 'employeeNumber' => $selectedEmployee->employee_number,
                     'field' => $revision->field, 'submitted' => $this->display($revision->field, $revision->submitted),
                     'current' => $this->display($revision->field, $current), 'conflict' => $current['value'] !== null && $current !== $revision->submitted,
                     'version' => $this->version($revision, $current),
                 ];
-            });
+            })->all();
+        $employees->setCollection($pageEmployees->map(fn (Employee $employee): array => [
+            'id' => $employee->id,
+            'employeeNumber' => $employee->employee_number,
+            'name' => trim(implode(' ', array_filter([
+                $employee->first_name, $employee->middle_name, $employee->last_name, $employee->suffix,
+            ]))),
+            'pendingCount' => (int) $pendingCounts->get($employee->id, 0),
+        ]));
 
         $audit = AuditLog::query()->with('user:id,name')->whereIn('action', [
             'employee.identifier_revealed', 'employee.activation_code_reissued', 'employee.sessions_revoked',
@@ -217,7 +237,16 @@ class EmployeeProfileReviewController
             ])->all();
 
         return Inertia::render('hris/employee-profile-review', [
-            'records' => $records->withQueryString(), 'audit' => $audit,
+            'employees' => $employees,
+            'selectedEmployee' => $selectedEmployee === null ? null : [
+                'id' => $selectedEmployee->id,
+                'employeeNumber' => $selectedEmployee->employee_number,
+                'name' => trim(implode(' ', array_filter([
+                    $selectedEmployee->first_name, $selectedEmployee->middle_name,
+                    $selectedEmployee->last_name, $selectedEmployee->suffix,
+                ]))),
+            ],
+            'records' => $records, 'audit' => $audit,
             'settings' => [
                 'statuses' => $this->employmentStatuses(),
                 'eligibleFields' => Revision::ALLOW_NA,
@@ -434,11 +463,23 @@ class EmployeeProfileReviewController
         HrisPasswordConfirmation::require($request);
 
         DB::transaction(function () use ($actor, $data): void {
+            $decisions = collect($data['decisions']);
+            if ($decisions->pluck('decision')->unique()->count() !== 1
+                || $decisions->pluck('reason')->map(fn ($reason) => $reason ?? '')->unique()->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'decisions' => 'Use one decision and one reason for a single employee batch.',
+                ]);
+            }
             $revisionIds = collect($data['decisions'])->pluck('revision_id')->map(fn ($id): int => (int) $id);
             $revisionCount = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())->count();
             $employeeIds = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())
                 ->distinct()->orderBy('employee_id')->pluck('employee_id');
             abort_if($revisionCount !== $revisionIds->count(), 404);
+            if ($employeeIds->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'decisions' => 'Review one employee at a time.',
+                ]);
+            }
             $employees = Employee::query()->whereIntegerInRaw('id', $employeeIds->all())
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $revisions = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())
