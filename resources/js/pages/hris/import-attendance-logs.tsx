@@ -76,8 +76,17 @@ export default function ImportAttendanceLogs({
         raw_status: number | null;
     }> | null;
 }) {
+    const feedback = useFeedback();
+    const previous = useRef<{ id: number; status: string } | null>(null);
     useEffect(() => {
-        if (!batch || batch.status !== 'processing') {
+        if (batch && previous.current?.id === batch.id && previous.current.status !== batch.status) {
+            if (batch.status === 'completed') feedback.success('Attendance import complete.');
+            if (batch.status === 'failed') feedback.error(batch.error_message || 'Attendance import failed.');
+        }
+        previous.current = batch ? { id: batch.id, status: batch.status } : null;
+    }, [batch, feedback]);
+    useEffect(() => {
+        if (!batch || !['pending', 'processing'].includes(batch.status)) {
             return;
         }
         const interval = window.setInterval(() => {
@@ -99,7 +108,6 @@ export default function ImportAttendanceLogs({
             g.last_punch,
         ],
     );
-    const feedback = useFeedback();
     const inputRef = useRef<HTMLInputElement>(null);
     const form = useForm<{ file: File | null }>({
         file: null,
@@ -139,7 +147,6 @@ export default function ImportAttendanceLogs({
         if (!batch) return;
         const excluded = !batch.excluded_at;
         const action = excluded ? 'Exclude' : 'Restore';
-
         if (
             !(await feedback.confirm(
                 `${action} imported logs from "${batch.file_name}"?`,
@@ -152,10 +159,22 @@ export default function ImportAttendanceLogs({
         router.patch(
             `${logsUrl}/${batch.id}/exclusion`,
             { excluded },
-            {
-                preserveScroll: true,
-            },
+            { preserveScroll: true },
         );
+    }
+
+    async function deleteImport() {
+        if (!batch) return;
+        if (
+            !(await feedback.confirm(
+                `Delete imported logs from "${batch.file_name}"?`,
+                'Remove import',
+            ))
+        ) {
+            return;
+        }
+
+        router.delete(`${logsUrl}/${batch.id}`, { preserveScroll: true });
     }
 
     function confirmAndShowAll() {
@@ -281,6 +300,14 @@ export default function ImportAttendanceLogs({
                                         : 'Exclude imported logs'}
                                 </Button>
                             )}
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                onClick={deleteImport}
+                            >
+                                Delete import
+                            </Button>
                         </div>
                     </div>
                     <p className="text-sm break-all text-muted-foreground">

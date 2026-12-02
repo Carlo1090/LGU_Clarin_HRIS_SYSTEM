@@ -102,6 +102,37 @@ class AttendanceLogImportController
         return to_route('hris.attendance-logs.index', ['batch' => $batch->id]);
     }
 
+    public function destroy(Request $request, AttendanceImport $batch): RedirectResponse
+    {
+        Gate::authorize('manage-hris-resource', 'attendance');
+
+        DB::transaction(function () use ($request, $batch): void {
+            AttendancePunch::query()
+                ->where(function ($query) use ($batch) {
+                    $query->where('attendance_import_id', $batch->id)
+                        ->orWhere('import_batch_id', $batch->id);
+                })
+                ->delete();
+
+            AuditLog::query()->create([
+                'user_id' => $request->user()->id,
+                'action' => 'attendance.logs_deleted',
+                'model_type' => AttendanceImport::class,
+                'model_id' => $batch->id,
+                'metadata' => json_encode([
+                    'file_name' => $batch->file_name,
+                    'total_lines' => $batch->total_lines,
+                ], JSON_THROW_ON_ERROR),
+            ]);
+
+            $batch->delete();
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'kind' => 'delete', 'message' => 'Imported attendance logs deleted.']);
+
+        return to_route('hris.attendance-logs.index');
+    }
+
     /**
      * @param  array<string, mixed>|null  $preview
      * @return array<string, mixed>

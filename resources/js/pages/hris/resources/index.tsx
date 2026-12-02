@@ -1,4 +1,8 @@
-import { useFeedback } from '@/components/feedback-provider';
+import ScheduledHrReminders, { type ScheduledHrReminder } from '@/components/scheduled-hr-reminders';
+import {
+    CredentialsAcknowledgment,
+    useFeedback,
+} from '@/components/feedback-provider';
 import { DirectoryResults } from '@/components/directory-results';
 import { DirectorySearch } from '@/components/table-search';
 import TableAction from '@/components/table-action';
@@ -40,6 +44,7 @@ import ComboboxInput from '@/components/ui/combobox-input';
 import PasswordInput from '@/components/password-input';
 
 type Props = {
+    scheduledReminders?: ScheduledHrReminder[];
     resource: string;
     title: string;
     fields: Field[];
@@ -93,7 +98,7 @@ const statusSuggestions: Partial<Record<string, string[]>> = {
 };
 
 const emptyValue = (field: Field): string | number | boolean | null =>
-    field.type === 'checkbox' ? false : '';
+    field.type === 'checkbox' ? field.name === 'is_published' : '';
 
 /* ---------- Employee form field overrides ---------- */
 
@@ -172,10 +177,11 @@ export default function HrisResourceIndex(
         return <AttendanceDirectory {...props} />;
     }
 
-    return <ResourceRecords {...props} />;
+    return <ResourceRecords key={props.resource} {...props} />;
 }
 
 function ResourceRecords({
+    scheduledReminders = [],
     resource,
     title,
     fields: serverFields,
@@ -194,6 +200,7 @@ function ResourceRecords({
     records,
 }: Props) {
     const availableStatuses = statusSuggestions[resource];
+    const feedback = useFeedback();
     const fields = useMemo(
         () =>
             resource === 'employees'
@@ -201,7 +208,6 @@ function ResourceRecords({
                 : serverFields,
         [resource, serverFields],
     );
-    const feedback = useFeedback();
     const [reviewing, setReviewing] = useState(false);
     const [reviewError, setReviewError] = useState('');
     const isAttendance = resource === 'attendance';
@@ -294,7 +300,7 @@ function ResourceRecords({
             form.put(`${url}/${editingId}`, {
                 onSuccess: () => {
                     setEditingId(null);
-                    form.reset();
+                    form.setData({ ...initialData });
                     setAccountEmail('');
                 },
             });
@@ -302,7 +308,7 @@ function ResourceRecords({
             form.post(url, {
                 onFinish: () => setConfirmationPassword(''),
                 onSuccess: () => {
-                    form.reset();
+                    form.setData({ ...initialData });
                     setAccountEmail('');
                 },
             });
@@ -340,7 +346,7 @@ function ResourceRecords({
     const cancelEdit = () => {
         setEditingId(null);
         setAccountEmail('');
-        form.reset();
+        form.setData({ ...initialData });
         form.clearErrors();
     };
 
@@ -550,6 +556,8 @@ function ResourceRecords({
                     </WorkspaceHeader>
                 )}
 
+                {resource === 'announcements' && <ScheduledHrReminders reminders={scheduledReminders} />}
+
                 {directory && (
                     <DirectoryOverview
                         resource={resource}
@@ -614,7 +622,7 @@ function ResourceRecords({
                             </div>
                         )}
                         <form
-                            onInput={(event) => {
+                            onChange={(event) => {
                                 const input = event.target;
                                 if (
                                     !(
