@@ -93,7 +93,13 @@ export default function PasswordInput({
                 }
                 aria-pressed={showPassword}
             >
-                {showPassword ? (
+                {revealOnHold ? (
+                    showPassword ? (
+                        <Eye className="size-4" />
+                    ) : (
+                        <EyeOff className="size-4" />
+                    )
+                ) : showPassword ? (
                     <EyeOff className="size-4" />
                 ) : (
                     <Eye className="size-4" />
