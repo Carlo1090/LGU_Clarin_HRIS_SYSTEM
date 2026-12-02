@@ -382,7 +382,10 @@ export default function PortalPage({
                         <DailyTimeRecordDialog url={dtrPreviewUrl} />
                     )}
                     {correctionsUrl && (
-                        <Link href={correctionsUrl} className="dashboard-action">
+                        <Link
+                            href={correctionsUrl}
+                            className="dashboard-action"
+                        >
                             View punches and request corrections
                         </Link>
                     )}

@@ -10,7 +10,10 @@ use App\Attendance\Models\EmployeeScheduleOverride;
 use App\Attendance\Services\AttendanceRecomputer;
 use App\Models\AuditLog;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -22,7 +25,7 @@ class ScheduleController
         private AttendanceRecomputer $attendance,
     ) {}
 
-    public function index(Request $request, string $kind, int $owner)
+    public function index(Request $request, string $kind, int $owner): JsonResponse
     {
         return response()->json([
             'published' => $this->schedules($kind, $owner)->latest('effective_from')->latest('id')->get(),
@@ -34,21 +37,22 @@ class ScheduleController
         ]);
     }
 
-    public function store(Request $request, string $kind, int $owner)
+    public function store(Request $request, string $kind, int $owner): JsonResponse|RedirectResponse
     {
         return $this->save($request, $kind, $owner);
     }
 
-    public function update(Request $request, string $kind, int $owner, int $schedule)
+    public function update(Request $request, string $kind, int $owner, int $schedule): JsonResponse|RedirectResponse
     {
         return $this->save($request, $kind, $owner, $schedule);
     }
 
-    public function destroy(Request $request, string $kind, int $owner, int $schedule)
+    public function destroy(Request $request, string $kind, int $owner, int $schedule): JsonResponse|RedirectResponse
     {
         return $this->save($request, $kind, $owner, $schedule, delete: true);
     }
 
+    /** @return Builder<DepartmentSchedule>|Builder<EmployeeScheduleOverride> */
     private function schedules(string $kind, int $owner): Builder
     {
         if ($kind === 'department-schedules') {
@@ -62,7 +66,7 @@ class ScheduleController
         return EmployeeScheduleOverride::query()->withAttributes(['employee_id' => $owner]);
     }
 
-    private function save(Request $request, string $kind, int $owner, ?int $id = null, bool $delete = false)
+    private function save(Request $request, string $kind, int $owner, ?int $id = null, bool $delete = false): JsonResponse|RedirectResponse
     {
         $query = $this->schedules($kind, $owner);
         $data = $delete ? null : $this->validated($request, $kind === 'employee-overrides');
@@ -79,12 +83,12 @@ class ScheduleController
         return $request->expectsJson() ? response()->json($draft, 201) : back();
     }
 
-    public function preview(Request $request, string $kind, int $owner, int $draft)
+    public function preview(Request $request, string $kind, int $owner, int $draft): JsonResponse
     {
         return response()->json($this->apply($request, $kind, $owner, $draft))->header('Cache-Control', 'no-store');
     }
 
-    public function publish(Request $request, string $kind, int $owner, int $draft)
+    public function publish(Request $request, string $kind, int $owner, int $draft): Response|RedirectResponse
     {
         $data = $request->validate(['preview' => ['required', 'string', 'size:64']]);
         $this->apply($request, $kind, $owner, $draft, $data['preview']);
@@ -92,15 +96,16 @@ class ScheduleController
         return $request->expectsJson() ? response()->noContent() : back();
     }
 
-    public function discard(Request $request, string $kind, int $owner, int $draft)
+    public function discard(Request $request, string $kind, int $owner, int $draft): Response|RedirectResponse
     {
         $entry = $this->drafts($kind, $owner)->findOrFail($draft);
         abort_unless($entry->filed_by === $request->user()->id || $this->canPublish($request, $entry), 403);
-        abort_unless($this->drafts($kind, $owner)->whereKey($draft)->where('status', 'pending')->update(['status' => 'discarded']), 409);
+        abort_unless($this->drafts($kind, $owner)->whereKey($draft)->where('status', 'pending')->update(['status' => 'discarded']) === 1, 409);
 
         return $request->expectsJson() ? response()->noContent() : back();
     }
 
+    /** @return Builder<AttendanceScheduleDraft> */
     private function drafts(string $kind, int $owner): Builder
     {
         return AttendanceScheduleDraft::query()->where('kind', $kind)->where('owner_id', $owner);
@@ -111,6 +116,7 @@ class ScheduleController
         return $request->user()->role?->name === 'HRMO Head' && $draft->filed_by !== $request->user()->id;
     }
 
+    /** @return array<string, mixed> */
     private function apply(Request $request, string $kind, int $owner, int $draft, ?string $preview = null): array
     {
         return DB::transaction(function () use ($request, $kind, $owner, $draft, $preview): array {
@@ -179,7 +185,7 @@ class ScheduleController
                     'days_changed' => count($changes),
                     'from' => $from,
                     'status_changes' => array_count_values(array_map(
-                        fn ($change) => ($change['before']['status'] ?? 'unrecorded').' ? '.$change['after']['status'],
+                        fn ($change) => ($change['before']['status'] ?? 'unrecorded').' to '.$change['after']['status'],
                         array_values(array_filter($changes, fn ($change) => ($change['before']['status'] ?? null) !== $change['after']['status'])),
                     )),
                     'examples' => array_values(array_slice($changes, 0, 10)),
@@ -213,6 +219,7 @@ class ScheduleController
         }, attempts: 3);
     }
 
+    /** @return array<string, mixed> */
     private function validated(Request $request, bool $override): array
     {
         $fields = ['am_in', 'am_out', 'pm_in', 'pm_out'];

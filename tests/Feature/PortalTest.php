@@ -1,6 +1,10 @@
 <?php
 
+use App\Attendance\Models\DepartmentSchedule;
+use App\Models\AttendanceImport;
+use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
+use App\Models\AuditLog;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveType;
@@ -12,6 +16,7 @@ use App\Models\Position;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -262,7 +267,7 @@ test('leave advances through authorized reviewers and charges the balance once',
 });
 
 test('activated employees and HR officers file slot corrections for HRMO decision without editing punches', function () {
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-26 12:00:00'));
+    $this->travelTo(Carbon::parse('2026-11-26 12:00:00'));
     $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->for($role)->create();
     $employee = Employee::factory()->create(['user_id' => $user->id, 'last_name' => 'Zulu', 'biometric_id' => 1090, 'date_hired' => '2020-01-01']);
@@ -270,21 +275,21 @@ test('activated employees and HR officers file slot corrections for HRMO decisio
     $other = Employee::factory()->create(['last_name' => 'Adams']);
     $officer = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $hrmo = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
-    \App\Models\AuditLog::create(['user_id' => $user->id, 'action' => 'employee.activation_completed']);
-    \App\Attendance\Models\DepartmentSchedule::create([
+    AuditLog::create(['user_id' => $user->id, 'action' => 'employee.activation_completed']);
+    DepartmentSchedule::create([
         'department_id' => $employee->department_id,
         'am_in' => '08:00', 'am_out' => '12:00', 'pm_in' => '13:00', 'pm_out' => '17:00',
         'effective_from' => '2026-11-01',
     ]);
-    $batch = \App\Models\AttendanceImport::create(['file_name' => 'test.dat', 'status' => 'completed']);
+    $batch = AttendanceImport::create(['file_name' => 'test.dat', 'status' => 'completed']);
     foreach (['08:00:00', '12:00:00', '17:00:00'] as $time) {
-        \App\Models\AttendancePunch::create([
+        AttendancePunch::create([
             'attendance_import_id' => $batch->id, 'import_batch_id' => $batch->id,
             'biometric_id' => 1090, 'machine_user_id' => 1090, 'device_id' => 1,
             'punched_at' => '2026-11-18 '.$time, 'created_at' => now(),
         ]);
     }
-    $raw = \App\Models\AttendancePunch::orderBy('id')->get()->toArray();
+    $raw = AttendancePunch::orderBy('id')->get()->toArray();
     $path = '/hris/attendance/corrections';
     $data = [
         'work_date' => '2026-11-18',
@@ -364,7 +369,7 @@ test('activated employees and HR officers file slot corrections for HRMO decisio
         'status' => 'complete', 'pm_in_at' => '2026-11-18 13:05:00', 'late_minutes_pm' => 5,
     ]);
     $this->assertDatabaseCount('attendance_records', 0);
-    $this->assertSame($raw, \App\Models\AttendancePunch::orderBy('id')->get()->toArray());
+    $this->assertSame($raw, AttendancePunch::orderBy('id')->get()->toArray());
     $this->assertDatabaseHas('audit_logs', ['action' => 'attendance_correction.filed', 'user_id' => $officer->id, 'model_id' => $entry->id]);
     $this->assertDatabaseHas('audit_logs', ['action' => 'attendance_correction.returned', 'user_id' => $hrmo->id, 'model_id' => $original->id]);
     $this->assertDatabaseHas('audit_logs', ['action' => 'attendance_correction.approved', 'user_id' => $hrmo->id, 'model_id' => $entry->id]);

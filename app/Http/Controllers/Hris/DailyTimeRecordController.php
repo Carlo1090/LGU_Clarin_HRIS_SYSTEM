@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Attendance\Models\AttendanceDaily;
-use App\Models\AttendanceCorrection;
 use App\Http\Controllers\Controller;
+use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
 use App\Models\Employee;

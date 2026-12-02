@@ -7,19 +7,19 @@ use App\Attendance\Models\DepartmentSchedule;
 use App\Attendance\Services\AttendanceRecomputer;
 use App\Attendance\Services\ScheduleResolver;
 use App\Casts\EmployeeIdentifier;
-use App\Http\Responses\EmployeeActivationSlips;
 use App\Http\Controllers\Controller;
+use App\Http\Responses\EmployeeActivationSlips;
 use App\Models\Announcement;
 use App\Models\Applicant;
+use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
-use App\Models\AttendanceCorrection;
 use App\Models\Department;
 use App\Models\Employee;
-use App\Models\EmployeeProfileDraft;
-use App\Models\EmployeeProfileRevision;
 use App\Models\EmployeePrivacyNoticeAcceptance;
 use App\Models\EmployeePrivacyNoticeVersion;
+use App\Models\EmployeeProfileDraft;
+use App\Models\EmployeeProfileRevision;
 use App\Models\EvaluationPeriod;
 use App\Models\LeaveApplication;
 use App\Models\LeaveType;
@@ -36,6 +36,7 @@ use App\Models\User;
 use App\Models\Vacancy;
 use App\Services\EmployeeAccountCreator;
 use App\Support\EmployeeImportTemplate;
+use App\Support\HrisPasswordConfirmation;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -751,7 +752,7 @@ class HrisResourceController extends Controller
                 'account_email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')],
                 'biometric_id' => ['nullable', 'integer', 'between:1,4294967295'],
             ]);
-            \App\Support\HrisPasswordConfirmation::require($request);
+            HrisPasswordConfirmation::require($request);
             $email = filled($input['account_email'] ?? null) ? Str::lower($input['account_email']) : null;
             unset($input['account_email']);
 

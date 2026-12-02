@@ -1,5 +1,6 @@
 <?php
 
+use App\Casts\EmployeeIdentifier;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
@@ -56,5 +57,5 @@ test('employee identifiers encrypt on write and stay hidden in serialized employ
         ->and($fresh->getRawOriginal('tin'))->toStartWith('hris-encrypted:v1:')
         ->and($fresh->toArray())->not->toHaveKey('tin')
         ->and($fresh->toArray())->not->toHaveKey('gsis_bp_number')
-        ->and(\App\Casts\EmployeeIdentifier::mask($fresh->gsis_bp_number))->toBe('••••');
+        ->and(EmployeeIdentifier::mask($fresh->gsis_bp_number))->toBe('••••');
 });

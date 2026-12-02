@@ -213,11 +213,19 @@ export default function AttendanceDirectory({
                                         </div>
                                     </div>
                                     <div className="flex flex-wrap gap-1">
-                                        <Badge className={employee.attendance_review_days ? statuses.review.badge : statuses.empty.badge}>
-                                            Flagged days · {employee.attendance_review_days}
+                                        <Badge
+                                            className={
+                                                employee.attendance_review_days
+                                                    ? statuses.review.badge
+                                                    : statuses.empty.badge
+                                            }
+                                        >
+                                            Flagged days ·{' '}
+                                            {employee.attendance_review_days}
                                         </Badge>
                                         <Badge variant="outline">
-                                            Requests pending · {employee.requests_pending}
+                                            Requests pending ·{' '}
+                                            {employee.requests_pending}
                                         </Badge>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
@@ -239,15 +247,32 @@ export default function AttendanceDirectory({
                                     </div>
                                     {employee.review_days.length > 0 && (
                                         <details className="text-sm sm:col-span-full">
-                                            <summary className="cursor-pointer">Day details</summary>
+                                            <summary className="cursor-pointer">
+                                                Day details
+                                            </summary>
                                             <ul className="mt-2 divide-y rounded-md border px-3">
-                                                {employee.review_days.map(({ date, finding, state }) => (
-                                                    <li key={date} className="grid gap-1 py-2 sm:grid-cols-3">
-                                                        <span>{date}</span>
-                                                        <span>{finding ? attendanceStatusLabel(finding) : 'Resolved'}</span>
-                                                        <span>{state}</span>
-                                                    </li>
-                                                ))}
+                                                {employee.review_days.map(
+                                                    ({
+                                                        date,
+                                                        finding,
+                                                        state,
+                                                    }) => (
+                                                        <li
+                                                            key={date}
+                                                            className="grid gap-1 py-2 sm:grid-cols-3"
+                                                        >
+                                                            <span>{date}</span>
+                                                            <span>
+                                                                {finding
+                                                                    ? attendanceStatusLabel(
+                                                                          finding,
+                                                                      )
+                                                                    : 'Resolved'}
+                                                            </span>
+                                                            <span>{state}</span>
+                                                        </li>
+                                                    ),
+                                                )}
                                             </ul>
                                         </details>
                                     )}

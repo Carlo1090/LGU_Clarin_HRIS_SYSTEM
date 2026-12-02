@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Attendance\Models\DepartmentSchedule;
 use App\Models\AttendanceImport;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
@@ -102,7 +103,7 @@ class HrisResourceTest extends TestCase
         $employee = Employee::factory()->create();
         $employee->forceFill(['biometric_id' => 15])->save();
         $batch = AttendanceImport::query()->create(['file_name' => 'test.dat', 'status' => 'completed']);
-        \App\Attendance\Models\DepartmentSchedule::query()->create([
+        DepartmentSchedule::query()->create([
             'department_id' => $employee->department_id,
             'am_in' => '08:00', 'am_out' => '12:00', 'pm_in' => '13:00', 'pm_out' => '17:00',
             'effective_from' => '2026-10-01',
@@ -502,8 +503,8 @@ class HrisResourceTest extends TestCase
         $this->actingAs($user)->post($url, $record)->assertSessionHasErrors(['employment_status', 'appointment_status']);
         $this->actingAs($user)->post($url, array_merge($record, ['employment_status' => 'active', 'appointment_status' => 'CT', 'password' => 'password']))
             ->assertOk()->assertInertia(fn ($page) => $page->component('hris/employee-onboarding-result')
-                ->hasFlash('activationSlips.0.employee_number', '0042')
-                ->hasFlash('activationSlips.0.activation_code'));
+            ->hasFlash('activationSlips.0.employee_number', '0042')
+            ->hasFlash('activationSlips.0.activation_code'));
         $employee = Employee::query()->where('employee_number', '0042')->firstOrFail();
         $account = User::query()->where('employee_id', $employee->id)->firstOrFail();
         $this->assertSame('CT', $employee->appointment_status);
@@ -516,7 +517,7 @@ class HrisResourceTest extends TestCase
         $officer = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Office')->value('id')]);
         $this->actingAs($officer)->post(route('hris.employees.activation.reissue', $employee), ['password' => 'password'])
             ->assertOk()->assertInertia(fn ($page) => $page
-                ->where('reissued', true)->hasFlash('activationSlips.0.activation_code'));
+            ->where('reissued', true)->hasFlash('activationSlips.0.activation_code'));
         $this->assertNotNull($initialCode->refresh()->revoked_at);
         $replacement = $account->activationCodes()->whereNull('revoked_at')->sole();
         $this->post(route('hris.employees.activation.print'), ['issuances' => [$replacement->id]])->assertNoContent();

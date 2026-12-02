@@ -22,7 +22,9 @@ export type DailyTimeRecordData = {
                 undertimeHours?: number;
                 undertimeMinutes?: number;
                 remarks?: string | null;
-                correctionNotes?: Partial<Record<'am_in' | 'am_out' | 'pm_in' | 'pm_out', string>>;
+                correctionNotes?: Partial<
+                    Record<'am_in' | 'am_out' | 'pm_in' | 'pm_out', string>
+                >;
             }
         >
     >;
@@ -179,8 +181,6 @@ export default function DailyTimeRecordPreview({
                 )}
             </header>
 
-
-
             {search.toolbar}
             <div className="overflow-x-auto print:overflow-visible">
                 <article className="mx-auto max-w-xl min-w-[29rem] border bg-white px-5 py-7 font-[Arial,sans-serif] text-sm leading-tight text-black sm:px-8 print:max-w-[150mm] print:min-w-0 print:border-0 print:p-0 print:text-[10pt]">
@@ -259,15 +259,33 @@ export default function DailyTimeRecordPreview({
                                         <th scope="row" className="font-normal">
                                             {day}
                                         </th>
-                                        <td>{record?.amIn}{record?.correctionNotes?.am_in && '*'}</td>
-                                        <td>{record?.amOut}{record?.correctionNotes?.am_out && '*'}</td>
-                                        <td>{record?.pmIn}{record?.correctionNotes?.pm_in && '*'}</td>
-                                        <td>{record?.pmOut}{record?.correctionNotes?.pm_out && '*'}</td>
+                                        <td>
+                                            {record?.amIn}
+                                            {record?.correctionNotes?.am_in &&
+                                                '*'}
+                                        </td>
+                                        <td>
+                                            {record?.amOut}
+                                            {record?.correctionNotes?.am_out &&
+                                                '*'}
+                                        </td>
+                                        <td>
+                                            {record?.pmIn}
+                                            {record?.correctionNotes?.pm_in &&
+                                                '*'}
+                                        </td>
+                                        <td>
+                                            {record?.pmOut}
+                                            {record?.correctionNotes?.pm_out &&
+                                                '*'}
+                                        </td>
                                         <td>{record?.undertimeHours}</td>
                                         <td>{record?.undertimeMinutes}</td>
                                         <td className="break-words">
                                             {record?.remarks}
-                                            {Object.values(record?.correctionNotes ?? {}).map((note) => (
+                                            {Object.values(
+                                                record?.correctionNotes ?? {},
+                                            ).map((note) => (
                                                 <div key={note}>* {note}</div>
                                             ))}
                                         </td>

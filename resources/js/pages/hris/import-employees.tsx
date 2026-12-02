@@ -202,10 +202,7 @@ export default function ImportEmployees({
                                                     templateForm.setData(
                                                         'columns',
                                                         templateForm.data.columns.map(
-                                                            (
-                                                                item,
-                                                                itemIndex,
-                                                            ) =>
+                                                            (item, itemIndex) =>
                                                                 itemIndex ===
                                                                 index
                                                                     ? {

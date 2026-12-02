@@ -1,7 +1,7 @@
 <?php
 
-use App\Models\Employee;
 use App\Models\AuditLog;
+use App\Models\Employee;
 use App\Models\EmployeePrivacyNoticeVersion;
 use App\Models\EmployeeProfileRevision;
 use App\Models\Role;

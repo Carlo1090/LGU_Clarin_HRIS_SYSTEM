@@ -56,7 +56,10 @@ export default function ImportAttendanceLogs({
     punches,
 }: {
     batch: ImportBatchSummary | null;
-    completedBatches: Pick<ImportBatchSummary, 'id' | 'file_name' | 'excluded_at'>[];
+    completedBatches: Pick<
+        ImportBatchSummary,
+        'id' | 'file_name' | 'excluded_at'
+    >[];
     groups: Page<BiometricPunchGroup>;
     canLink: boolean;
     unassigned: boolean;
@@ -137,13 +140,22 @@ export default function ImportAttendanceLogs({
         const excluded = !batch.excluded_at;
         const action = excluded ? 'Exclude' : 'Restore';
 
-        if (!(await feedback.confirm(`${action} imported logs from "${batch.file_name}"?`, action))) {
+        if (
+            !(await feedback.confirm(
+                `${action} imported logs from "${batch.file_name}"?`,
+                action,
+            ))
+        ) {
             return;
         }
 
-        router.patch(`${logsUrl}/${batch.id}/exclusion`, { excluded }, {
-            preserveScroll: true,
-        });
+        router.patch(
+            `${logsUrl}/${batch.id}/exclusion`,
+            { excluded },
+            {
+                preserveScroll: true,
+            },
+        );
     }
 
     function confirmAndShowAll() {
@@ -215,12 +227,20 @@ export default function ImportAttendanceLogs({
                     <select
                         className="rounded-md border bg-background p-2"
                         value={batch?.status === 'completed' ? batch.id : ''}
-                        onChange={(event) => router.get(logsUrl, event.target.value ? { batch: event.target.value } : {})}
+                        onChange={(event) =>
+                            router.get(
+                                logsUrl,
+                                event.target.value
+                                    ? { batch: event.target.value }
+                                    : {},
+                            )
+                        }
                     >
                         <option value="">Select an import</option>
                         {completedBatches.map((item) => (
                             <option key={item.id} value={item.id}>
-                                #{item.id} {item.file_name}{item.excluded_at && ' (excluded)'}
+                                #{item.id} {item.file_name}
+                                {item.excluded_at && ' (excluded)'}
                             </option>
                         ))}
                     </select>
@@ -256,13 +276,16 @@ export default function ImportAttendanceLogs({
                                     size="sm"
                                     onClick={updateExclusion}
                                 >
-                                    {batch.excluded_at ? 'Restore imported logs' : 'Exclude imported logs'}
+                                    {batch.excluded_at
+                                        ? 'Restore imported logs'
+                                        : 'Exclude imported logs'}
                                 </Button>
                             )}
                         </div>
                     </div>
                     <p className="text-sm break-all text-muted-foreground">
-                        {batch.file_name}{batch.excluded_at && ' (excluded)'}
+                        {batch.file_name}
+                        {batch.excluded_at && ' (excluded)'}
                     </p>
                     {batch.status === 'processing' && (
                         <p

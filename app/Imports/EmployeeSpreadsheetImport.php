@@ -165,7 +165,7 @@ class EmployeeSpreadsheetImport
     }
 
     /**
-     * @param list<array<string, mixed>> $rows
+     * @param  list<array<string, mixed>>  $rows
      * @return array{rejected: list<array{row: int, errors: list<string>}>, credentials: list<ActivationSlip>}
      */
     public function commit(array $rows, User $actor, int $expiryDays): array

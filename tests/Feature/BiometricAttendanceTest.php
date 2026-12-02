@@ -1,5 +1,6 @@
 <?php
 
+use App\Attendance\Models\AttendanceDaily;
 use App\Attendance\Models\DepartmentSchedule;
 use App\Attendance\Services\AttendanceLogParser;
 use App\Models\AttendanceImport;
@@ -198,7 +199,7 @@ test('HR can exclude and restore an import without deleting source punches or ma
     $this->get($url.'?batch='.$batch->id)->assertInertia(fn (Assert $page) => $page->where('batch.id', $batch->id));
     expect($employee->refresh()->biometric_status)->toBe('verified');
 
-    $day = fn () => \App\Attendance\Models\AttendanceDaily::query()
+    $day = fn () => AttendanceDaily::query()
         ->where('employee_id', $employee->id)->whereDate('work_date', '2026-10-19')->sole();
     expect($day()->status)->toBe('incomplete');
     $checkUnlinked = function (int $count): void {

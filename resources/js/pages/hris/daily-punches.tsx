@@ -242,18 +242,29 @@ export default function DailyPunches({
                                             >
                                                 {row.correction_times[key] ? (
                                                     <>
-                                                        {row.correction_times[key]}
-                                                        <span className="block text-xs text-muted-foreground">Approved correction</span>
+                                                        {
+                                                            row
+                                                                .correction_times[
+                                                                key
+                                                            ]
+                                                        }
+                                                        <span className="block text-xs text-muted-foreground">
+                                                            Approved correction
+                                                        </span>
                                                     </>
-                                                ) : punches[0]?.time ??
-                                                    (missing ? 'Missing' : '—')}
+                                                ) : (
+                                                    (punches[0]?.time ??
+                                                    (missing ? 'Missing' : '—'))
+                                                )}
                                             </td>
                                         );
                                     })}
                                     <td className="min-w-44 space-y-1 p-3 text-xs">
                                         {row.status && (
                                             <p className="font-semibold capitalize">
-                                                {attendanceStatusLabel(row.status)}
+                                                {attendanceStatusLabel(
+                                                    row.status,
+                                                )}
                                             </p>
                                         )}
                                         {row.schedule_id !== null && (

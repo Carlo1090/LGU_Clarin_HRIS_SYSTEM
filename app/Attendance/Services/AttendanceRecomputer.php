@@ -60,7 +60,7 @@ class AttendanceRecomputer
     }
 
     /**
-     * @param list<array{machine_user_id: int, punched_at: string}> $rows
+     * @param  list<array{machine_user_id: int, punched_at: string}>  $rows
      * @return array{employee_ids:list<int>,work_dates:list<string>,machine_ids:list<int>,unlinked_machine_ids:list<int>}
      */
     public function recomputeImport(array $rows): array

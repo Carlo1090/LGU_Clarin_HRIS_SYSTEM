@@ -202,6 +202,10 @@ A change is **MAJOR** if it affects any of the following, even when the code dif
 - [ ] Post-release smoke checks, audit evidence, and stakeholder sign-off completed.
 - [ ] Release and change entries marked `DEPLOYED` **only after verification**.
 
+For a release that includes attendance schedule drafts and import exclusion, rehearse both migrations on a staging database restored from a representative backup. Smoke-test filing an employee override and a department schedule draft, previewing impact, and publishing from a different HRMO Head account. Exclude and restore a completed import and reconcile the daily punches, DTR, and monthly report with the original punch count and audit entries.
+
+Before backout, preserve the schedule draft records and import exclusion state. Reverting the schema removes those records and flags, and older application code can treat excluded punches as active. Restore the approved pre-release backup or use a reviewed data reconciliation plan before serving attendance from the rolled-back release.
+
 ### A12. CI and reviewer guardrail for documentation changes
 
 **Repository setup to implement (not present or verified in the uploads):**
@@ -252,6 +256,9 @@ A change is **MAJOR** if it affects any of the following, even when the code dif
 | CHG-0003  | 2026-11-18 | Add HRMO Head employee spreadsheet preview/import and show existing departments alongside fixed offices                                                                     | Employee records, organization directory, UI                 | Municipal approval and production release verification pending | A3-A4, A7, A14                                      | **IMPLEMENTED** - validation evidence pending                                              |
 | CHG-0004  | 2026-11-18 | Allow HRMO Head to manage employee import workbook columns and show added fields on employee profiles                                                                       | Employee records, schema, import workflow, UI                | Municipal approval and production release verification pending | A3-A4, A7, A14                                      | **IMPLEMENTED** - validation pending                                                       |
 | CHG-0005  | 2026-11-18 | Limit employee account imports to core identity/status fields and create single-employee accounts with one-time credentials                                                 | Employee records, account setup, import workflow, UI         | Municipal approval and production release verification pending | A3-A4, A7, A14                                      | **TESTED** - 23 focused feature tests, TypeScript, formatting, and targeted PHPStan passed |
+| CHG-0006 | 2026-12-02 | Require HRMO Head approval and a current attendance impact preview before publishing schedule drafts | Schedules, attendance calculation, audit | HRMO and release owner | A11, A14 | **TESTED** locally, commit `e2412e7`. Staging pending. |
+| CHG-0007 | 2026-12-02 | Replace attendance import deletion with reversible exclusion and restoration | Attendance imports, DTR, attendance reports, audit | HRMO, DPO, and release owner | A7, A11, A14 | **TESTED** locally, commits `b1bca08` and `4cbebb1`. Staging pending. |
+| CHG-0008 | 2026-12-02 | Remove demo employee seeding from production startup and require successful migrations before serving traffic | Production container, release checks | MIS and release owner | A11, A14 | **TESTED** with mocked startup commands. Container and staging verification pending. |
 
 #### CHG-0002 - Fixed offices and account setup
 

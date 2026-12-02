@@ -2,9 +2,9 @@
 
 namespace App\Jobs;
 
+use App\Attendance\Services\AttendanceLogParser;
 use App\Models\AttendanceImport;
 use App\Models\User;
-use App\Attendance\Services\AttendanceLogParser;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
