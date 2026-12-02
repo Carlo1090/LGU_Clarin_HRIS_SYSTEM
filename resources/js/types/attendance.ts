@@ -9,6 +9,7 @@ export type ImportBatchSummary = {
     id: number;
     file_name: string;
     status: 'pending' | 'processing' | 'completed' | 'failed';
+    excluded_at: string | null;
     error_message?: string | null;
     total_lines: number;
     inserted_count: number;

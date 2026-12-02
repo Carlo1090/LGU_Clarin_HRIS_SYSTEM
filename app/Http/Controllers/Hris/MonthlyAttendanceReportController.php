@@ -86,7 +86,7 @@ class MonthlyAttendanceReportController
     /** @param array{string, string} $range */
     private function dailyEntries(array $range): Builder
     {
-        $matched = AttendancePunch::query()->whereBetween('punched_at', $range)->toBase()
+        $matched = AttendancePunch::query()->included()->whereBetween('punched_at', $range)->toBase()
             ->selectRaw(AttendancePunch::employeeIdSql().' AS employee_id, punched_at');
         $punches = DB::query()->fromSub($matched, 'matched')
             ->whereNotNull('employee_id')

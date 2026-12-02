@@ -178,11 +178,16 @@ test('attendance log list can filter assigned biometric IDs', function () {
             ->where('groups.data.0.employee_number', $employee->employee_number));
 });
 
-test('attendance imports can be deleted by HR and retain manual attendance records', function () {
+test('HR can exclude and restore an import without deleting source punches or manual attendance', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['date_hired' => '2020-01-01', 'biometric_id' => 15, 'biometric_locked' => true]);
     $otherEmployee = Employee::factory()->create(['date_hired' => '2020-01-01', 'biometric_id' => 16]);
+    DepartmentSchedule::query()->create([
+        'department_id' => $employee->department_id,
+        'effective_from' => '2026-10-01',
+        'am_in' => '08:00', 'am_out' => '12:00', 'pm_in' => '13:00', 'pm_out' => '17:00',
+    ]);
     $manual = AttendanceRecord::factory()->for($employee)->create();
     $url = '/hris/attendance/logs';
     $file = "15\t2026-10-19 08:00:00\t1\t0\t1\t0\n16\t2026-10-19 08:00:00\t1\t0\t1\t0\n";
@@ -193,11 +198,29 @@ test('attendance imports can be deleted by HR and retain manual attendance recor
     $this->get($url.'?batch='.$batch->id)->assertInertia(fn (Assert $page) => $page->where('batch.id', $batch->id));
     expect($employee->refresh()->biometric_status)->toBe('verified');
 
-    $deleteUrl = $url.'/'.$batch->id;
-    $this->actingAs($head)->delete($deleteUrl)->assertForbidden();
-    $this->actingAs($hr)->delete($deleteUrl)->assertRedirect($url)->assertSessionHasNoErrors();
-    $this->assertDatabaseMissing('attendance_imports', ['id' => $batch->id]);
-    $this->assertDatabaseMissing('attendance_punches', ['attendance_import_id' => $batch->id]);
+    $day = fn () => \App\Attendance\Models\AttendanceDaily::query()
+        ->where('employee_id', $employee->id)->whereDate('work_date', '2026-10-19')->sole();
+    expect($day()->status)->toBe('incomplete');
+
+    $exclusionUrl = $url.'/'.$batch->id.'/exclusion';
+    $summaryUrl = $url.'?batch='.$batch->id;
+    $this->actingAs($head)->patch($exclusionUrl, ['excluded' => true])->assertForbidden();
+    $this->actingAs($hr)->patch($exclusionUrl, ['excluded' => true])->assertRedirect($summaryUrl);
+    expect($batch->refresh()->excluded_at)->not->toBeNull()
+        ->and(AttendancePunch::query()->count())->toBe(3)
+        ->and(AttendancePunch::query()->included()->count())->toBe(1)
+        ->and($day()->status)->toBe('absent');
+    $this->get($summaryUrl)->assertInertia(fn (Assert $page) => $page
+        ->where('completedBatches.1.id', $batch->id)
+        ->where('completedBatches.1.excluded_at', $batch->excluded_at)
+        ->where('groups.data.0.punch_count', 1));
+    $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.logs_excluded', 'model_id' => $batch->id]);
+
+    $this->patch($exclusionUrl, ['excluded' => false])->assertRedirect($summaryUrl);
+    expect($batch->refresh()->excluded_at)->toBeNull()
+        ->and(AttendancePunch::query()->included()->count())->toBe(3)
+        ->and($day()->status)->toBe('incomplete');
+    $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.logs_restored', 'model_id' => $batch->id]);
     $this->assertDatabaseHas('attendance_punches', ['biometric_id' => 16, 'punched_at' => '2026-10-20 08:00:00']);
     $this->assertDatabaseHas('attendance_records', ['id' => $manual->id]);
     expect($employee->refresh()->biometric_status)->toBe('verified')

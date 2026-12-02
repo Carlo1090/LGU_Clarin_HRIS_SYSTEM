@@ -106,7 +106,7 @@ class DailyPunchController
 
         $attendance = app(AttendanceRecomputer::class);
         $owner = DB::raw(AttendancePunch::employeeIdSql());
-        $query = AttendancePunch::query()->withEffectiveEmployee()
+        $query = AttendancePunch::query()->included()->withEffectiveEmployee()
             ->with('effectiveEmployee.department')
             ->when(isset($input['employee']), fn (Builder $builder) => $builder->ownedBy((int) $input['employee']))
             ->when(isset($input['department']), fn (Builder $builder) => $builder->whereIn($owner, Employee::query()->select('id')->where('department_id', $input['department'])))

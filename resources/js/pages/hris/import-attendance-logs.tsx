@@ -46,6 +46,7 @@ function Paging({
 
 export default function ImportAttendanceLogs({
     batch,
+    completedBatches,
     groups,
     canLink,
     unassigned,
@@ -55,6 +56,7 @@ export default function ImportAttendanceLogs({
     punches,
 }: {
     batch: ImportBatchSummary | null;
+    completedBatches: Pick<ImportBatchSummary, 'id' | 'file_name' | 'excluded_at'>[];
     groups: Page<BiometricPunchGroup>;
     canLink: boolean;
     unassigned: boolean;
@@ -130,17 +132,16 @@ export default function ImportAttendanceLogs({
         });
     }
 
-    async function deleteImport() {
+    async function updateExclusion() {
         if (!batch) return;
-        if (
-            !(await feedback.confirm(
-                `Delete imported logs from "${batch.file_name}"?`,
-                'Remove import',
-            ))
-        )
-            return;
+        const excluded = !batch.excluded_at;
+        const action = excluded ? 'Exclude' : 'Restore';
 
-        router.delete(`/hris/attendance/logs/${batch.id}`, {
+        if (!(await feedback.confirm(`${action} imported logs from "${batch.file_name}"?`, action))) {
+            return;
+        }
+
+        router.patch(`${logsUrl}/${batch.id}/exclusion`, { excluded }, {
             preserveScroll: true,
         });
     }
@@ -202,11 +203,29 @@ export default function ImportAttendanceLogs({
                         >
                             {form.progress && form.progress.percentage !== 100
                                 ? `Uploading ${form.progress.percentage ?? 0}%`
-                                : 'Processing attendance log…'}
+                                : 'Processing attendance logâ€¦'}
                         </p>
                     )}
                 </div>
             </div>
+
+            {completedBatches.length > 0 && (
+                <label className="flex flex-col gap-1 text-sm">
+                    Completed imports
+                    <select
+                        className="rounded-md border bg-background p-2"
+                        value={batch?.status === 'completed' ? batch.id : ''}
+                        onChange={(event) => router.get(logsUrl, event.target.value ? { batch: event.target.value } : {})}
+                    >
+                        <option value="">Select an import</option>
+                        {completedBatches.map((item) => (
+                            <option key={item.id} value={item.id}>
+                                #{item.id} {item.file_name}{item.excluded_at && ' (excluded)'}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
 
             {batch && (
                 <section
@@ -230,18 +249,20 @@ export default function ImportAttendanceLogs({
                                     Confirm and show all IDs
                                 </Button>
                             )}
-                            <Button
-                                type="button"
-                                variant="destructive"
-                                size="sm"
-                                onClick={deleteImport}
-                            >
-                                Delete imported logs
-                            </Button>
+                            {batch.status === 'completed' && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={updateExclusion}
+                                >
+                                    {batch.excluded_at ? 'Restore imported logs' : 'Exclude imported logs'}
+                                </Button>
+                            )}
                         </div>
                     </div>
                     <p className="text-sm break-all text-muted-foreground">
-                        {batch.file_name}
+                        {batch.file_name}{batch.excluded_at && ' (excluded)'}
                     </p>
                     {batch.status === 'processing' && (
                         <p
@@ -302,7 +323,7 @@ export default function ImportAttendanceLogs({
                             <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto">
                                 {batch.invalid_lines.map(({ line, reason }) => (
                                     <li key={line}>
-                                        Line {line} — {reason}
+                                        Line {line} â€” {reason}
                                     </li>
                                 ))}
                             </ul>
@@ -323,18 +344,18 @@ export default function ImportAttendanceLogs({
                         <ol className="grid gap-2 text-sm tabular-nums sm:grid-cols-2 lg:grid-cols-3">
                             {punches.data.map((punch) => (
                                 <li key={punch.id}>
-                                    {punch.punched_at} · state{' '}
+                                    {punch.punched_at} Â· state{' '}
                                     {punch.raw_status ??
                                         punch.punch_state ??
                                         'unknown'}{' '}
-                                    · verify{' '}
+                                    Â· verify{' '}
                                     {punch.verify_mode === 1
                                         ? 'fingerprint'
                                         : punch.verify_mode === 0
                                           ? 'PIN'
                                           : (punch.verify_mode ??
                                             'unknown')}{' '}
-                                    · device {punch.device_id ?? '—'}
+                                    Â· device {punch.device_id ?? 'â€”'}
                                 </li>
                             ))}
                         </ol>
@@ -354,7 +375,7 @@ export default function ImportAttendanceLogs({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 id="biometric-groups" className="text-lg font-semibold">
                         Imported punches by Biometric ID
-                        {month ? ` · ${month}` : ''}
+                        {month ? ` Â· ${month}` : ''}
                     </h2>
                     <div className="flex flex-wrap items-center gap-2">
                         <Button

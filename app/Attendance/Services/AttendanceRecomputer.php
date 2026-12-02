@@ -128,7 +128,7 @@ class AttendanceRecomputer
         $start = Carbon::parse($workDate)->startOfDay();
         $end = $start->copy()->endOfDay();
 
-        $rawPunches = AttendancePunch::query()->ownedBy($employeeId)
+        $rawPunches = AttendancePunch::query()->included()->ownedBy($employeeId)
             ->whereBetween('punched_at', [
                 $start->min($bounds['am_in_window_start'] ?? $start),
                 $end->max($bounds['pm_out_window_end'] ?? $end),
@@ -215,7 +215,7 @@ class AttendanceRecomputer
     /** @return list<string> */
     public function recordedWorkDates(int $employeeId, ?string $from, ?string $to): array
     {
-        $punchQuery = AttendancePunch::query()->ownedBy($employeeId)
+        $punchQuery = AttendancePunch::query()->included()->ownedBy($employeeId)
             ->when($from !== null, fn ($query) => $query->where('punched_at', '>=', Carbon::parse($from)->subDays($this->earlyDays())->startOfDay()))
             ->when($to !== null, fn ($query) => $query->where('punched_at', '<', Carbon::parse($to)->addDays($this->lateDays() + 1)->startOfDay()));
         $windows = [];

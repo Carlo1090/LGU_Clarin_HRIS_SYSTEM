@@ -72,6 +72,16 @@ class AttendancePunch extends Model
         $query->select('attendance_punches.*')->selectRaw(self::employeeIdSql().' as effective_employee_id');
     }
 
+    /** @param Builder<AttendancePunch> $query */
+    public function scopeIncluded(Builder $query): void
+    {
+        $query->whereNotExists(fn ($imports) => $imports->selectRaw('1')
+            ->from('attendance_imports')
+            ->whereNotNull('excluded_at')
+            ->where(fn ($batch) => $batch->whereColumn('attendance_imports.id', 'attendance_punches.attendance_import_id')
+                ->orWhereColumn('attendance_imports.id', 'attendance_punches.import_batch_id')));
+    }
+
     /** @return literal-string */
     public static function employeeIdSql(): string
     {
