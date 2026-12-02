@@ -35,8 +35,20 @@ jobs:
       - name: Setup Application
         run: composer setup
 
-      - name: Run CI Checks
-        run: composer ci:check
+      - name: Frontend formatting and lint
+        run: npm run check
+
+      - name: TypeScript
+        run: npm run types:check
+
+      - name: PHP formatting
+        run: composer lint:check
+
+      - name: PHPStan
+        run: composer types:check
+
+      - name: Laravel tests
+        run: php artisan test
 
       - name: Dependency vulnerability scan
         run: |
@@ -67,10 +79,22 @@ jobs:
           docker compose config --quiet
           docker compose up -d --build nginx
 
-      - name: Check application health and sign-in through Nginx
+      - name: Check application health through Nginx
         run: |
-          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 http://localhost:8080/up > /dev/null
-          test "$(curl --fail --silent --show-error --output /dev/null --write-out '%{http_code}' http://localhost:8080/login)" = 200
+          code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --retry 30 --retry-all-errors --retry-delay 2 --fail http://localhost:8080/up) || true
+          if [[ "$code" != *200 ]]; then
+            echo "::error::Health endpoint /up returned HTTP ${code:-000}."
+            docker compose ps -a
+            exit 1
+          fi
+
+      - name: Check sign-in through Nginx
+        run: |
+          code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' http://localhost:8080/login) || true
+          if [[ "$code" != 200 ]]; then
+            echo "::error::Sign-in endpoint /login returned HTTP ${code:-000}."
+            exit 1
+          fi
 
       - name: Print container diagnostics on failure
         if: failure()
