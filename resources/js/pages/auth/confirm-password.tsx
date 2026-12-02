@@ -50,6 +50,7 @@ export default function ConfirmPassword() {
                         </Label>
                         <PasswordInput
                             id="current_password"
+                            name="current_password"
                             value={form.data.current_password}
                             onChange={(event) =>
                                 form.setData(
