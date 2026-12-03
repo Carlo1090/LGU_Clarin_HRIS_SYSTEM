@@ -18,42 +18,74 @@ function formatHeader(sheet: Worksheet, rowNumber: number) {
     });
 }
 
-function addSheet(
-    workbook: Workbook,
+function addTable(
+    sheet: Worksheet,
     name: string,
-    widths: number[],
-    frozenRows: number,
+    headers: string[],
+    rows: (string | number)[][],
+    numberFormats: Record<number, string> = {},
+    filter = false,
 ) {
-    const sheet = workbook.addWorksheet(name, {
-        views: [{ state: 'frozen', ySplit: frozenRows, showGridLines: false }],
-        pageSetup: { fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
-        properties: { defaultRowHeight: 20 },
+    const firstRow = sheet.rowCount + 2;
+    sheet.addTable({
+        name,
+        ref: `A${firstRow}`,
+        columns: headers.map((name) => ({ name, filterButton: filter })),
+        rows,
+        style: { theme: 'TableStyleMedium4', showRowStripes: true },
     });
-    sheet.columns = widths.map((width) => ({
-        width,
-        style: {
-            alignment: { vertical: 'middle', wrapText: true },
-        },
-    }));
-    return sheet;
-}
-
-function stripeRows(sheet: Worksheet, firstRow: number) {
-    for (let index = firstRow; index <= sheet.rowCount; index++) {
-        if ((index - firstRow) % 2 !== 0) continue;
-        sheet.getRow(index).eachCell((cell) => {
-            cell.fill = {
-                type: 'pattern',
-                pattern: 'solid',
-                fgColor: { argb: 'FFF0F6F2' },
+    sheet.getRow(firstRow).height = 32;
+    formatHeader(sheet, firstRow);
+    rows.forEach((values, index) => {
+        const row = sheet.getRow(firstRow + index + 1);
+        const estimatedLines = Math.max(
+            1,
+            ...values.map((value, column) =>
+                typeof value === 'string'
+                    ? value
+                          .split(/\r?\n/)
+                          .reduce(
+                              (lines, line) =>
+                                  lines +
+                                  Math.max(
+                                      1,
+                                      Math.ceil(
+                                          line.length /
+                                              ((sheet.getColumn(column + 1)
+                                                  .width ?? 17) -
+                                                  4),
+                                      ),
+                                  ),
+                              0,
+                          )
+                    : 1,
+            ),
+        );
+        row.height = Math.min(409, 8 + 15 * estimatedLines);
+        row.eachCell({ includeEmpty: true }, (cell, column) => {
+            cell.numFmt = numberFormats[column] ?? 'General';
+            if (index % 2 === 0) {
+                cell.fill = {
+                    type: 'pattern',
+                    pattern: 'solid',
+                    fgColor: { argb: 'FFF0F6F2' },
+                };
+            }
+            cell.border = {
+                bottom: { style: 'thin', color: { argb: 'FFDCE8E0' } },
             };
         });
+    });
+    if (!rows.length) {
+        const empty = sheet.addRow(['No records in this period.']);
+        sheet.mergeCells(empty.number, 1, empty.number, headers.length);
     }
 }
 
 function addChart(
     workbook: Workbook,
     sheet: Worksheet,
+    title: string,
     series: string[],
     rows: ReportRow[],
     currency: boolean,
@@ -121,9 +153,15 @@ function addChart(
         });
     });
 
-    const legend = sheet.addRow(series.length > 1 ? series : ['Chart']);
-    formatHeader(sheet, legend.number);
+    const heading = sheet.getRow(sheet.rowCount + 2);
+    heading.getCell(1).value = title;
+    sheet.mergeCells(heading.number, 1, heading.number, 4);
+    heading.height = 26;
+    formatHeader(sheet, heading.number);
+    const legend = series.length > 1 ? sheet.addRow(series) : heading;
     if (series.length > 1) {
+        legend.height = 32;
+        formatHeader(sheet, legend.number);
         legend.eachCell((cell, column) => {
             cell.fill = {
                 type: 'pattern',
@@ -149,7 +187,7 @@ function addChart(
     });
     // Include the drawing in print output even when it extends below the data.
     const lastRow = legend.number + Math.ceil(height / ((20 * 96) / 72));
-    sheet.pageSetup.printArea = `A1:${sheet.getColumn(sheet.columns.length).letter}${lastRow}`;
+    sheet.getRow(lastRow).height = 20;
 }
 
 export async function downloadDashboardReport(
@@ -159,92 +197,99 @@ export async function downloadDashboardReport(
 ) {
     const { default: ExcelJS } = await import('exceljs');
     const workbook = new ExcelJS.Workbook();
-    const overview = addSheet(workbook, 'Overview', [31, 35], 4);
-    overview.addRows([
+    const sheet = workbook.addWorksheet('Dashboard Report', {
+        views: [{ state: 'frozen', ySplit: 3, showGridLines: false }],
+        pageSetup: {
+            fitToPage: true,
+            fitToWidth: 1,
+            fitToHeight: 0,
+            orientation: 'landscape',
+        },
+        properties: { defaultRowHeight: 20 },
+    });
+    const widths = [32, 25, 19, 21, 19, 17];
+    sheet.columns = widths.map((width) => ({
+        width,
+        style: { alignment: { vertical: 'middle', wrapText: true } },
+    }));
+    sheet.addRows([
         ['LGU Clarin HRIS dashboard'],
         ['Scope', analytics.scope],
         ['Reporting period', analytics.period.label],
-        ['Current metric', 'Value'],
-        ...cards.map((card) => [card.label, card.value]),
     ]);
-    overview.mergeCells('A1:B1');
-    overview.getRow(1).height = 28;
-    overview.getRow(2).height = 32;
-    overview.getRow(3).height = 32;
-    formatHeader(overview, 1);
-    formatHeader(overview, 4);
-    stripeRows(overview, 5);
+    sheet.mergeCells('A1:F1');
+    sheet.mergeCells('B2:F2');
+    sheet.mergeCells('B3:F3');
+    sheet.getRow(1).height = 28;
+    sheet.getCell('A2').font = sheet.getCell('A3').font = { bold: true };
+    formatHeader(sheet, 1);
 
-    const addTrendSheet = (
-        name: string,
-        title: string,
-        category: string,
-        series: string[],
-        rows: ReportRow[],
-        currency = false,
-    ) => {
-        const sheet = addSheet(
-            workbook,
-            name,
-            [34, 18, ...series.slice(1).map(() => 15)],
-            2,
+    addTable(
+        sheet,
+        'CurrentMetrics',
+        ['Current metric', 'Value'],
+        cards.map(({ label, value }) => [label, value]),
+    );
+
+    const sections: {
+        name: string;
+        title: string;
+        series: string[];
+        rows: ReportRow[];
+        currency?: boolean;
+    }[] = [
+        {
+            name: 'DistributionData',
+            title: analytics.distribution.title,
+            series: ['Count'],
+            rows: analytics.distribution.data.map(({ label, value }) => [
+                label,
+                value,
+            ]),
+        },
+        {
+            name: 'TrendData',
+            title: analytics.bars.title,
+            series: analytics.bars.series.map(({ label }) => label),
+            rows: analytics.bars.data.map((item) => [
+                item.period,
+                ...analytics.bars.series.map(({ key }) =>
+                    Number(item[key] ?? 0),
+                ),
+            ]),
+            currency: analytics.bars.currency,
+        },
+        {
+            name: 'ActivityData',
+            title: analytics.activity.title,
+            series: ['Count'],
+            rows: analytics.activity.data.map((item) => [
+                item.period,
+                Number(item.value ?? 0),
+            ]),
+        },
+    ];
+    for (const { name, title, series, rows, currency } of sections) {
+        const formats = Object.fromEntries(
+            series.map((_, index) => [
+                index + 2,
+                currency ? currencyFormat : countFormat,
+            ]),
         );
-        sheet.addRow([title]);
-        sheet.mergeCells(1, 1, 1, sheet.columns.length);
-        sheet.getRow(1).height = 28;
-        sheet.addRow([category, ...series]).height = 34;
-        for (const row of rows) {
-            sheet.addRow(row).height = 28;
-        }
-        for (let index = 2; index <= sheet.columns.length; index++) {
-            sheet.getColumn(index).numFmt = currency
-                ? currencyFormat
-                : countFormat;
-        }
-        formatHeader(sheet, 1);
-        formatHeader(sheet, 2);
-        stripeRows(sheet, 3);
-        if (rows.length) {
-            sheet.addRow([]);
-            addChart(workbook, sheet, series, rows, currency);
-        } else {
-            sheet.addRow(['No records in this period.']);
-        }
-    };
+        addTable(sheet, name, [title, ...series], rows, formats);
+    }
 
-    addTrendSheet(
-        'Distribution',
-        analytics.distribution.title,
-        'Category',
-        [analytics.distribution.unit],
-        analytics.distribution.data.map(({ label, value }) => [label, value]),
-    );
-    addTrendSheet(
-        'Trends',
-        analytics.bars.title,
-        'Month',
-        analytics.bars.series.map(({ label }) => label),
-        analytics.bars.data.map((item) => [
-            item.period,
-            ...analytics.bars.series.map(({ key }) => Number(item[key] ?? 0)),
-        ]),
-        analytics.bars.currency,
-    );
-    addTrendSheet(
-        'Activity',
-        analytics.activity.title,
-        'Month',
-        ['Count'],
-        analytics.activity.data.map((item) => [
-            item.period,
-            Number(item.value ?? 0),
-        ]),
-    );
-
-    const records = addSheet(workbook, 'Records', [20, 25, 29, 14, 20, 18], 3);
-    records.addRows([
-        [analytics.records.title],
-        [analytics.records.description],
+    const recordTitle = sheet.getRow(sheet.rowCount + 2);
+    recordTitle.getCell(1).value = analytics.records.title;
+    recordTitle.height = 26;
+    sheet.mergeCells(recordTitle.number, 1, recordTitle.number, 6);
+    formatHeader(sheet, recordTitle.number);
+    const description = sheet.addRow([analytics.records.description]);
+    description.height = 30;
+    sheet.mergeCells(description.number, 1, description.number, 6);
+    addTable(
+        sheet,
+        'ReportRecords',
         [
             'Reference',
             'Name / record',
@@ -253,7 +298,7 @@ export async function downloadDashboardReport(
             'Status',
             analytics.records.valueLabel,
         ],
-        ...analytics.records.data.map((row) => [
+        analytics.records.data.map((row) => [
             row.reference,
             row.subject,
             row.description,
@@ -261,17 +306,14 @@ export async function downloadDashboardReport(
             statusLabel(row.status),
             row.value,
         ]),
-    ]);
-    records.mergeCells('A1:F1');
-    records.mergeCells('A2:F2');
-    records.getRow(1).height = 28;
-    records.getRow(2).height = 32;
-    records.getRow(3).height = 32;
-    formatHeader(records, 1);
-    formatHeader(records, 3);
-    stripeRows(records, 4);
-    records.autoFilter = `A3:F${records.rowCount}`;
-    records.getColumn(6).numFmt = '#,##0.##';
+        { 6: '#,##0.##' },
+        true,
+    );
+
+    for (const { title, series, rows, currency } of sections) {
+        addChart(workbook, sheet, title, series, rows, currency ?? false);
+    }
+    sheet.pageSetup.printArea = `A1:F${sheet.rowCount}`;
 
     const buffer = await workbook.xlsx.writeBuffer();
     const url = URL.createObjectURL(
