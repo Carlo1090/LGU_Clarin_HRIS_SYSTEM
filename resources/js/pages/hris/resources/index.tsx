@@ -94,6 +94,11 @@ const statusSuggestions: Partial<Record<string, string[]>> = {
 const emptyValue = (field: Field): string | number | boolean | null =>
     field.type === 'checkbox' ? false : '';
 
+const noSelection = '__none__';
+
+const hidesAppointment = (status: FormData[string]) =>
+    !status || status === 'job order' || status === 'contract of service';
+
 /* ---------- Employee form field overrides ---------- */
 
 const SUFFIX_OPTIONS = ['Jr.', 'Sr.', 'I', 'II', 'III', 'IV', 'V'].map(
@@ -247,23 +252,8 @@ function ResourceRecords({
         setConfirmationPassword('');
     }, [resource]);
 
-    const submit = async (event: FormEvent<HTMLFormElement>) => {
+    const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        if (
-            resource === 'employees' &&
-            editingId &&
-            String(form.data.employment_status).toLowerCase() ===
-                'terminated' &&
-            String(
-                records.data.find((row) => row.id === editingId)
-                    ?.employment_status,
-            ).toLowerCase() !== 'terminated' &&
-            !(await feedback.confirm(
-                `Mark ${[form.data.first_name, form.data.last_name].filter(Boolean).join(' ') || 'employee #' + editingId} as terminated?`,
-                'Terminate employee',
-            ))
-        )
-            return;
         const url = `/hris/${resource}`;
 
         form.transform((data) =>
@@ -625,148 +615,217 @@ function ResourceRecords({
                                     ))}
                                 </datalist>
                             )}
-                            {fields.map((field) => (
-                                <label
-                                    key={field.name}
-                                    data-field={field.name}
-                                    className={`space-y-1 text-sm ${field.type === 'textarea' ? '@min-[34rem]/workspace:col-span-2 @min-[56rem]/workspace:col-span-3' : ''}`}
-                                >
-                                    <span>
-                                        {field.label}
-                                        {field.required ? ' *' : ''}
-                                    </span>
-                                    {field.type === 'select' ? (
-                                        <Select
-                                            value={
-                                                form.data[field.name] == null
-                                                    ? ''
-                                                    : String(
-                                                          form.data[field.name],
-                                                      )
-                                            }
-                                            onValueChange={(value) => {
-                                                form.setData(
-                                                    field.name,
-                                                    field.options?.find(
-                                                        (option) =>
-                                                            String(
-                                                                option.value,
-                                                            ) === value,
-                                                    )?.value ?? null,
-                                                );
-                                                form.clearErrors(field.name);
-                                            }}
-                                            required={field.required}
-                                        >
-                                            <SelectTrigger
-                                                aria-label={field.label}
-                                                aria-invalid={Boolean(
-                                                    form.errors[field.name],
-                                                )}
-                                                className="w-full rounded-xl"
-                                            >
-                                                <SelectValue placeholder="Select…" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {field.options?.map(
-                                                    (option) => (
-                                                        <SelectItem
-                                                            key={option.value}
-                                                            value={String(
-                                                                option.value,
-                                                            )}
-                                                        >
-                                                            {option.label}
-                                                        </SelectItem>
-                                                    ),
-                                                )}
-                                            </SelectContent>
-                                        </Select>
-                                    ) : field.type === 'textarea' ? (
-                                        <textarea
-                                            value={String(
-                                                form.data[field.name] ?? '',
-                                            )}
-                                            onChange={(event) =>
-                                                form.setData(
-                                                    field.name,
-                                                    event.target.value,
-                                                )
-                                            }
-                                            required={field.required}
-                                            className="min-h-24 w-full rounded-xl border border-input bg-background px-3 py-2 focus-visible:outline-2 focus-visible:outline-ring"
-                                        />
-                                    ) : field.type === 'checkbox' ? (
-                                        <input
-                                            type="checkbox"
-                                            checked={Boolean(
-                                                form.data[field.name],
-                                            )}
-                                            onChange={(event) =>
-                                                form.setData(
-                                                    field.name,
-                                                    event.target.checked,
-                                                )
-                                            }
-                                            className="ml-2 size-4 align-middle accent-primary"
-                                        />
-                                    ) : (
-                                        <input
-                                            type={field.type}
-                                            list={
-                                                field.name === 'status' &&
-                                                availableStatuses
-                                                    ? statusListId
-                                                    : undefined
-                                            }
-                                            placeholder={
-                                                field.name === 'status' &&
-                                                availableStatuses
-                                                    ? 'Choose or type a status'
-                                                    : undefined
-                                            }
-                                            step={
-                                                field.type === 'number'
-                                                    ? 'any'
-                                                    : undefined
-                                            }
-                                            value={(() => {
-                                                const value =
-                                                    form.data[field.name];
-
-                                                return field.type ===
-                                                    'datetime-local' &&
-                                                    typeof value === 'string'
-                                                    ? value
-                                                          .replace(' ', 'T')
-                                                          .slice(0, 16)
-                                                    : String(value ?? '');
-                                            })()}
-                                            onChange={(event) =>
-                                                form.setData(
-                                                    field.name,
-                                                    field.type === 'number'
-                                                        ? event.target.value ===
-                                                          ''
-                                                            ? ''
-                                                            : Number(
-                                                                  event.target
-                                                                      .value,
-                                                              )
-                                                        : event.target.value,
-                                                )
-                                            }
-                                            required={field.required}
-                                            className="w-full rounded-xl border border-input bg-background px-3 py-2 focus-visible:outline-2 focus-visible:outline-ring"
-                                        />
-                                    )}
-                                    {form.errors[field.name] && (
-                                        <span className="block text-sm text-destructive">
-                                            {form.errors[field.name]}
+                            {fields
+                                .filter(
+                                    (field) =>
+                                        resource !== 'employees' ||
+                                        field.name !== 'appointment_status' ||
+                                        !hidesAppointment(
+                                            form.data.employment_status,
+                                        ),
+                                )
+                                .map((field) => (
+                                    <label
+                                        key={field.name}
+                                        data-field={field.name}
+                                        className={`space-y-1 text-sm ${field.type === 'textarea' ? '@min-[34rem]/workspace:col-span-2 @min-[56rem]/workspace:col-span-3' : ''}`}
+                                    >
+                                        <span>
+                                            {field.label}
+                                            {field.required ? ' *' : ''}
                                         </span>
-                                    )}
-                                </label>
-                            ))}
+                                        {field.type === 'select' ? (
+                                            <Select
+                                                value={
+                                                    form.data[field.name] ==
+                                                        null ||
+                                                    form.data[field.name] === ''
+                                                        ? noSelection
+                                                        : String(
+                                                              form.data[
+                                                                  field.name
+                                                              ],
+                                                          )
+                                                }
+                                                onValueChange={(value) => {
+                                                    const selected =
+                                                        field.options?.find(
+                                                            (option) =>
+                                                                String(
+                                                                    option.value,
+                                                                ) === value,
+                                                        )?.value ?? null;
+                                                    if (
+                                                        resource ===
+                                                            'employees' &&
+                                                        field.name ===
+                                                            'employment_status' &&
+                                                        hidesAppointment(
+                                                            selected,
+                                                        )
+                                                    ) {
+                                                        form.setData(
+                                                            (data) => ({
+                                                                ...data,
+                                                                employment_status:
+                                                                    selected,
+                                                                appointment_status:
+                                                                    null,
+                                                            }),
+                                                        );
+                                                        form.clearErrors(
+                                                            'appointment_status',
+                                                        );
+                                                    } else {
+                                                        form.setData(
+                                                            field.name,
+                                                            selected,
+                                                        );
+                                                    }
+                                                    form.clearErrors(
+                                                        field.name,
+                                                    );
+                                                }}
+                                                required={field.required}
+                                            >
+                                                <SelectTrigger
+                                                    aria-label={field.label}
+                                                    aria-invalid={Boolean(
+                                                        form.errors[field.name],
+                                                    )}
+                                                    className="w-full rounded-xl"
+                                                >
+                                                    <SelectValue placeholder="Select…">
+                                                        {resource ===
+                                                            'employees' &&
+                                                        field.name ===
+                                                            'employment_status' &&
+                                                        form.data[field.name] &&
+                                                        !field.options?.some(
+                                                            (option) =>
+                                                                option.value ===
+                                                                form.data[
+                                                                    field.name
+                                                                ],
+                                                        )
+                                                            ? String(
+                                                                  form.data[
+                                                                      field.name
+                                                                  ],
+                                                              )
+                                                            : undefined}
+                                                    </SelectValue>
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem
+                                                        value={noSelection}
+                                                    >
+                                                        None
+                                                    </SelectItem>
+                                                    {field.options?.map(
+                                                        (option) => (
+                                                            <SelectItem
+                                                                key={
+                                                                    option.value
+                                                                }
+                                                                value={String(
+                                                                    option.value,
+                                                                )}
+                                                            >
+                                                                {option.label}
+                                                            </SelectItem>
+                                                        ),
+                                                    )}
+                                                </SelectContent>
+                                            </Select>
+                                        ) : field.type === 'textarea' ? (
+                                            <textarea
+                                                value={String(
+                                                    form.data[field.name] ?? '',
+                                                )}
+                                                onChange={(event) =>
+                                                    form.setData(
+                                                        field.name,
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                required={field.required}
+                                                className="min-h-24 w-full rounded-xl border border-input bg-background px-3 py-2 focus-visible:outline-2 focus-visible:outline-ring"
+                                            />
+                                        ) : field.type === 'checkbox' ? (
+                                            <input
+                                                type="checkbox"
+                                                checked={Boolean(
+                                                    form.data[field.name],
+                                                )}
+                                                onChange={(event) =>
+                                                    form.setData(
+                                                        field.name,
+                                                        event.target.checked,
+                                                    )
+                                                }
+                                                className="ml-2 size-4 align-middle accent-primary"
+                                            />
+                                        ) : (
+                                            <input
+                                                type={field.type}
+                                                list={
+                                                    field.name === 'status' &&
+                                                    availableStatuses
+                                                        ? statusListId
+                                                        : undefined
+                                                }
+                                                placeholder={
+                                                    field.name === 'status' &&
+                                                    availableStatuses
+                                                        ? 'Choose or type a status'
+                                                        : undefined
+                                                }
+                                                step={
+                                                    field.type === 'number'
+                                                        ? 'any'
+                                                        : undefined
+                                                }
+                                                value={(() => {
+                                                    const value =
+                                                        form.data[field.name];
+
+                                                    return field.type ===
+                                                        'datetime-local' &&
+                                                        typeof value ===
+                                                            'string'
+                                                        ? value
+                                                              .replace(' ', 'T')
+                                                              .slice(0, 16)
+                                                        : String(value ?? '');
+                                                })()}
+                                                onChange={(event) =>
+                                                    form.setData(
+                                                        field.name,
+                                                        field.type === 'number'
+                                                            ? event.target
+                                                                  .value === ''
+                                                                ? ''
+                                                                : Number(
+                                                                      event
+                                                                          .target
+                                                                          .value,
+                                                                  )
+                                                            : event.target
+                                                                  .value,
+                                                    )
+                                                }
+                                                required={field.required}
+                                                className="w-full rounded-xl border border-input bg-background px-3 py-2 focus-visible:outline-2 focus-visible:outline-ring"
+                                            />
+                                        )}
+                                        {form.errors[field.name] && (
+                                            <span className="block text-sm text-destructive">
+                                                {form.errors[field.name]}
+                                            </span>
+                                        )}
+                                    </label>
+                                ))}
                             {resource === 'employees' &&
                                 accountEmail !== null && (
                                     <label

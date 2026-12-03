@@ -55,12 +55,17 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class HrisResourceController extends Controller
 {
+    private const EMPLOYMENT_STATUS_OPTIONS = [
+        'job order' => 'Job Order', 'regular' => 'Regular',
+        'contract of service' => 'Contract of Service',
+    ];
+
+    private const WITHOUT_APPOINTMENT = ['job order', 'contract of service', null];
+
     private const APPOINTMENT_STATUS_OPTIONS = [
         'P' => 'Permanent', 'E' => 'Elected', 'T' => 'Temporary', 'S' => 'Substitute',
         'CT' => 'Coterminous', 'PA' => 'Presidential Appointee', 'FT' => 'Fixed Term',
     ];
-
-    public function __construct(private EmployeeImportTemplate $employeeTemplate) {}
 
     private const PLANTILLA_FIELDS = [
         ['name' => 'organizational_unit', 'label' => 'Organizational Unit'],
@@ -159,7 +164,7 @@ class HrisResourceController extends Controller
                 ['name' => 'birth_date', 'label' => 'Birth date', 'type' => 'date'],
                 ['name' => 'department_id', 'label' => 'Department', 'type' => 'select', 'required' => true, 'options' => 'departments'],
                 ['name' => 'position_id', 'label' => 'Position', 'type' => 'select', 'options' => 'positions'],
-                ['name' => 'employment_status', 'label' => 'Employment status', 'type' => 'select', 'required' => true, 'options' => 'employment-statuses'],
+                ['name' => 'employment_status', 'label' => 'Employment status', 'type' => 'select', 'options' => 'employment-statuses'],
                 ['name' => 'appointment_status', 'label' => 'Appointment status', 'type' => 'select', 'options' => 'appointment-statuses'],
                 ['name' => 'date_hired', 'label' => 'Date hired', 'type' => 'date'],
                 ['name' => 'date_regularized', 'label' => 'Date regularized', 'type' => 'date'],
@@ -542,7 +547,7 @@ class HrisResourceController extends Controller
 
         $statusSummary = $resource === 'employees'
             ? (clone $query)->select('employment_status', DB::raw('count(*) as total'))->groupBy('employment_status')->orderByRaw("CASE LOWER(employment_status) WHEN 'active' THEN 1 WHEN 'on leave' THEN 2 WHEN 'inactive' THEN 3 WHEN 'terminated' THEN 4 ELSE 5 END")->orderBy('employment_status')->toBase()->get()
-                ->map(fn ($status) => ['status' => $status->employment_status, 'total' => $status->total])->values()
+                ->map(fn ($status) => ['status' => self::EMPLOYMENT_STATUS_OPTIONS[$status->employment_status] ?? $status->employment_status ?? 'None', 'total' => $status->total])->values()
             : [];
 
         if ($term !== '') {
@@ -754,6 +759,10 @@ class HrisResourceController extends Controller
                 'account_email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')],
                 'biometric_id' => ['nullable', 'integer', 'between:1,4294967295'],
             ]);
+            $input['employment_status'] ??= null;
+            if (in_array($input['employment_status'], self::WITHOUT_APPOINTMENT, true)) {
+                $input['appointment_status'] = null;
+            }
             HrisPasswordConfirmation::require($request);
             $email = filled($input['account_email'] ?? null) ? Str::lower($input['account_email']) : null;
             unset($input['account_email']);
@@ -796,6 +805,13 @@ class HrisResourceController extends Controller
         $model = $config['model'];
         $entry = $model::query()->findOrFail($record);
         $data = $request->validate($this->validationRules($config, $entry));
+        if ($entry instanceof Employee && in_array(
+            array_key_exists('employment_status', $data) ? $data['employment_status'] : $entry->employment_status,
+            self::WITHOUT_APPOINTMENT,
+            true,
+        )) {
+            $data['appointment_status'] = null;
+        }
         if ($entry instanceof Announcement) {
             $data = $this->announcementSchedule($data, $entry);
         }
@@ -1016,7 +1032,11 @@ class HrisResourceController extends Controller
         $rules = $config['rules'];
 
         if ($config['model'] === Employee::class) {
-            $rules['employment_status'] = 'required|string|in:'.implode(',', $this->employeeTemplate->statuses());
+            $statuses = array_keys(self::EMPLOYMENT_STATUS_OPTIONS);
+            if ($record instanceof Employee && is_string($record->employment_status)) {
+                $statuses[] = $record->employment_status;
+            }
+            $rules['employment_status'] = 'nullable|string|'.Rule::in($statuses);
             $rules['appointment_status'] = 'nullable|in:'.implode(',', array_keys(self::APPOINTMENT_STATUS_OPTIONS));
         }
 
@@ -1047,7 +1067,7 @@ class HrisResourceController extends Controller
             'vacancies' => Vacancy::query()->orderBy('title')->pluck('title', 'id'),
             'evaluation-periods' => EvaluationPeriod::query()->orderByDesc('start_date')->pluck('name', 'id'),
             'users' => User::query()->when($departmentId !== null, fn ($query) => $query->whereHas('employee', fn ($employee) => $employee->where('department_id', $departmentId)))->orderBy('name')->pluck('name', 'id'),
-            'employment-statuses' => collect($this->employeeTemplate->statuses())->mapWithKeys(fn (string $status) => [$status => ucfirst($status)]),
+            'employment-statuses' => collect(self::EMPLOYMENT_STATUS_OPTIONS),
             'appointment-statuses' => collect(self::APPOINTMENT_STATUS_OPTIONS),
         ];
 
