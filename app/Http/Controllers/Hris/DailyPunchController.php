@@ -505,16 +505,18 @@ class DailyPunchController
             $xml .= '</Row>';
         }
 
-        $xml .= count($rows) === 1
-            ? '<Row ss:Height="25">'.$this->cell('No attendance punches match the selected filters.', 'Note', $columns).'</Row>'
-            : '';
+        $hasRecords = count($rows) > 1;
+        if (! $hasRecords) {
+            $xml .= '<Row ss:Height="25">'.$this->cell('No attendance punches match the selected filters.', 'Note', $columns).'</Row>';
+        }
 
-        $xml .= '</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">'
-            .'<FreezePanes/><FrozenNoSplit/><SplitHorizontal>4</SplitHorizontal><TopRowBottomPane>4</TopRowBottomPane>'
-            .'<SplitVertical>1</SplitVertical><LeftColumnRightPane>1</LeftColumnRightPane><ActivePane>0</ActivePane><DoNotDisplayGridlines/>'
-            .'</WorksheetOptions>';
+        $xml .= '</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">';
+        if ($hasRecords) {
+            $xml .= '<FreezePanes/><FrozenNoSplit/><SplitHorizontal>4</SplitHorizontal><TopRowBottomPane>4</TopRowBottomPane><ActivePane>2</ActivePane>';
+        }
+        $xml .= '<DoNotDisplayGridlines/></WorksheetOptions>';
 
-        if (count($rows) > 1) {
+        if ($hasRecords) {
             $xml .= '<AutoFilter x:Range="R4C1:R'.(count($rows) + 3).'C'.$columns.'" xmlns="urn:schemas-microsoft-com:office:excel"/>';
         }
 

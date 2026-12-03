@@ -1,7 +1,7 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-03)
 
 ## Corpus Check
-- 412 files · ~149,331 words
+- 412 files · ~149,343 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 37 file(s) not represented in the graph (top: (none) 30, .conf 2, .example 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7a8c9f6e`
+- Built from commit: `0a14f9b6`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -614,15 +614,15 @@ Nodes (4): {closure#17}(), {closure#19}(), {closure#4}(), {closure#5}()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Employee` connect `Employee` to `Illuminate\Database\Eloquent\Model`, `HrisEmployeeDirectory.php`, `Inertia\Testing\AssertableInertia`, `Role`, `LeaveApplication`, `HrisResourceController.php`, `DashboardInsights.php`, `TestCase`, `EmployeeProfileReviewController.php`, `AttendanceRecomputer.php`, `AttendanceDailyPunchTest.php`, `AttendanceRecomputer`, `DashboardInsights.php`, `EmployeeProfileReviewTest.php`, `HrisResourceController`, `User`, `Part A — Mandatory production engineering rules`, `EmployeeProfileReviewController`, `Architecture Decision Log`, `BootstrapHrmoHead.php`, `Illuminate\Http\RedirectResponse`, `Illuminate\Support\Facades\DB`, `Inertia\Inertia`, `HrisSessionSecurityTest.php`, `Illuminate\Database\Eloquent\Factories\Factory`, `.validatedPlantillaData`, `Illuminate\Http\RedirectResponse`, `AttendanceLogImportController.php`?**
-  _High betweenness centrality (0.097) - this node is a cross-community bridge._
+  _High betweenness centrality (0.077) - this node is a cross-community bridge._
 - **Should `Illuminate\Database\Eloquent\Model` be split into smaller, more focused modules?**
   _Cohesion score 0.03807390817469205 - nodes in this community are weakly interconnected._
 - **Why does `User` connect `User` to `Illuminate\Database\Eloquent\Model`, `Inertia\Testing\AssertableInertia`, `Role`, `HrisResourceController.php`, `DashboardInsights.php`, `TestCase`, `EmployeeProfileReviewController.php`, `DemoEmployeeImportDirectorySeederTest.php`, `Employee`, `AttendanceDailyPunchTest.php`, `app-sidebar-header.tsx`, `AttendanceRecomputer`, `EmailVerificationTest`, `DashboardInsights.php`, `EmployeeProfileReviewTest.php`, `AppServiceProvider.php`, `HandleInertiaRequests.php`, `ProfileUpdateTest`, `AuthenticationTest`, `BootstrapHrmoHead.php`, `Laravel\Fortify\Features`, `PasswordValidationRules`, `Illuminate\Support\Facades\DB`, `Inertia\Inertia`, `HrisSessionSecurityTest.php`, `Illuminate\Database\Eloquent\Factories\Factory`, `Illuminate\Http\RedirectResponse`, `AttendanceLogImportController.php`?**
-  _High betweenness centrality (0.073) - this node is a cross-community bridge._
+  _High betweenness centrality (0.065) - this node is a cross-community bridge._
 - **Should `react` be split into smaller, more focused modules?**
   _Cohesion score 0.0764423076923077 - nodes in this community are weakly interconnected._
-- **Why does `Part A — Mandatory production engineering rules` connect `Part A — Mandatory production engineering rules` to `2025_01_01_000005_create_hris_system_tables.php`, `Part B — Functional HRIS overview (preserved project scope)`?**
-  _High betweenness centrality (0.037) - this node is a cross-community bridge._
+- **Why does `react` connect `react` to `index.tsx`, `dependencies`, `leave-form-preview-dialog.tsx`, `cn`, `package.json`, `react`, `use-appearance.tsx`, `toggle-group.tsx`, `chart.tsx`, `plantilla-items.tsx`, `placeholder-pattern.tsx`, `welcome.tsx`, `dashboard.tsx`, `DashboardAnalyticsTest.php`, `@inertiajs/react`, `two-factor-setup-modal.tsx`, `breadcrumbs.tsx`, `Button`, `import-attendance-logs.tsx`, `scheduled-hr-reminders.tsx`, `employee-profile-draft.tsx`, `ProfileCard.jsx`, `2026_11_23_000001_expand_attendance_punches_for_zkteco.php`, `login.tsx`, `Illuminate\Foundation\Http\FormRequest`, `dashboard-announcements.tsx`, `useIsMobile`?**
+  _High betweenness centrality (0.020) - this node is a cross-community bridge._
 - **Should `index.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.07164404223227752 - nodes in this community are weakly interconnected._
 - **Should `dependencies` be split into smaller, more focused modules?**

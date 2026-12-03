@@ -99,14 +99,16 @@ test('daily punches use schedules and show all raw punches including duplicates 
         ->toContain('Device details')
         ->toContain('ss:MergeAcross="3"')
         ->toContain('<FreezePanes/>')
-        ->toContain('<AutoFilter x:Range="R4C1:');
+        ->toContain('<SplitHorizontal>4</SplitHorizontal>')
+        ->toContain('<AutoFilter x:Range="R4C1:')
+        ->not->toContain('<SplitVertical>');
 
     $emptyExport = $this->get('/hris/attendance/daily-punches/export?start_date=2026-10-20&end_date=2026-10-20')
         ->assertOk();
     expect($emptyExport->streamedContent())
         ->toContain('2026-10-20 to 2026-10-20')
         ->toContain('No attendance punches match the selected filters.')
-        ->not->toContain('<AutoFilter');
+        ->not->toContain('<AutoFilter', '<FreezePanes/>');
 
     $this->post($url, [
         'file' => UploadedFile::fake()->createWithContent('re-upload.dat', $file),
