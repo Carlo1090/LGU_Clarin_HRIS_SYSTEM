@@ -4,7 +4,9 @@ import EmployeeAccountStatusAction from '@/components/employee-account-status-ac
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import WorkspaceHeader from '@/components/workspace-header';
+import { index } from '@/routes/hris/resources';
 import { Head, Link, useForm } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 
 type ReviewRecord = {
     id: number;
@@ -357,7 +359,19 @@ export default function EmployeeProfileReview({
     return (
         <main className="workspace-page max-w-4xl">
             <Head title="Employee profile review" />
-            <WorkspaceHeader title="Employee profile review" />
+            <WorkspaceHeader title="Employee profile review">
+                <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    className="text-foreground"
+                >
+                    <Link href={index('employees')}>
+                        <ArrowLeft aria-hidden="true" />
+                        Back to Employees
+                    </Link>
+                </Button>
+            </WorkspaceHeader>
             <ProfileSettings settings={settings} />
             {records.data.length === 0 && <p>No fields awaiting review.</p>}
             {records.data.map((record) => (

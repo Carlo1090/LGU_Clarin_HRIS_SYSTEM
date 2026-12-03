@@ -1,17 +1,17 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-03)
 
 ## Corpus Check
-- 412 files · ~149,507 words
+- 412 files · ~149,535 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 37 file(s) not represented in the graph (top: (none) 30, .conf 2, .example 1)
 
 ## Summary
-- 2973 nodes · 7112 edges · 173 communities (108 shown, 65 thin omitted)
+- 2973 nodes · 7116 edges · 174 communities (109 shown, 65 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 91 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `857a8174`
+- Built from commit: `f578f6c6`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -167,6 +167,7 @@
 - 2026_12_01_000002_create_employee_privacy_notice_tables.php
 - 2026_12_02_000001_add_excluded_at_to_attendance_imports.php
 - Clarin Municipal HRIS — Production Implementation & Governance Guide
+- layout.tsx
 - Props
 - employee-identifier-encryption.md
 
@@ -174,12 +175,12 @@
 1. `cn()` - 152 edges
 2. `User` - 121 edges
 3. `Employee` - 108 edges
-4. `Button()` - 107 edges
+4. `Button()` - 108 edges
 5. `react` - 93 edges
 6. `@inertiajs/react` - 68 edges
 7. `Input()` - 59 edges
-8. `TestCase` - 53 edges
-9. `lucide-react` - 53 edges
+8. `lucide-react` - 54 edges
+9. `TestCase` - 53 edges
 10. `Dashboard()` - 42 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -197,15 +198,15 @@
 ## Import Cycles
 - None detected.
 
-## Communities (173 total, 65 thin omitted)
+## Communities (174 total, 65 thin omitted)
 
 ### Community 0 - "Illuminate\Database\Eloquent\Model"
 Cohesion: 0.04
 Nodes (30): DepartmentAssignment, {closure#6}(), {closure#28}(), {closure#30}(), {closure#10}(), ApplicantDocument, ApplicantEvaluation, AttendanceClockInRule (+22 more)
 
 ### Community 1 - "react"
-Cohesion: 0.07
-Nodes (29): @laravel/passkeys, react, fields, PrivacyNotice, InputError(), PasskeyRegistration(), Props, PasskeyVerify() (+21 more)
+Cohesion: 0.08
+Nodes (25): react, fields, PrivacyNotice, InputError(), PasskeyRegistration(), Props, PasswordInput(), Props (+17 more)
 
 ### Community 2 - "index.tsx"
 Cohesion: 0.08
@@ -460,8 +461,8 @@ Cohesion: 0.09
 Nodes (41): AnnouncementFeedCard(), AppHeader(), Props, AppSidebarHeader(), Destination, AppearanceToggle(), options, NavUser() (+33 more)
 
 ### Community 74 - "layout.tsx"
-Cohesion: 0.08
-Nodes (17): withApp(), useFeedback(), Heading(), EmptyState(), ManagePasskeys(), Props, ManageTwoFactor(), Props (+9 more)
+Cohesion: 0.12
+Nodes (13): useFeedback(), Heading(), EmptyState(), ManagePasskeys(), Props, ManageTwoFactor(), Props, PasskeyItem() (+5 more)
 
 ### Community 75 - "2026_11_18_000002_expand_plantilla_items_for_hrmo_form.php"
 Cohesion: 0.20
@@ -631,6 +632,10 @@ Nodes (8): environment, DB_CONNECTION, DB_DATABASE, DB_HOST, DB_PASSWORD, DB_POR
 Cohesion: 0.33
 Nodes (3): {closure#1}(), {closure#5}(), AttendanceImport
 
+### Community 169 - "layout.tsx"
+Cohesion: 0.16
+Nodes (8): @laravel/passkeys, withApp(), PasskeyVerify(), Props, Separator(), TooltipProvider(), SettingsLayout(), sidebarNavItems
+
 ## Knowledge Gaps
 - **65 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -638,15 +643,15 @@ Nodes (3): {closure#1}(), {closure#5}(), AttendanceImport
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Employee` connect `Employee` to `Illuminate\Database\Eloquent\Model`, `HrisEmployeeDirectory.php`, `Inertia\Testing\AssertableInertia`, `Role`, `LeaveApplication`, `HrisResourceController.php`, `Illuminate\Http\Request`, `DashboardInsights.php`, `BiometricAttendanceTest.php`, `EmployeeProfileReviewController.php`, `AttendanceRecomputer.php`, `EmployeeSpreadsheetImport.php`, `EmployeeDirectory`, `DashboardInsights.php`, `AccountInvitationTest.php`, `EmployeeProfileReviewTest.php`, `HrisResourceController`, `EmployeeActivationTest.php`, `DailyTimeRecordController.php`, `User`, `AttendanceCorrection`, `Part A — Mandatory production engineering rules`, `AttendanceRecomputer`, `EmployeeProfileReviewController`, `Architecture Decision Log`, `DailyPunchController.php`, `Vacancy`, `Illuminate\Support\Facades\DB`, `Inertia\Inertia`, `DashboardAnalyticsTest.php`, `Department`, `Illuminate\Http\RedirectResponse`, `EmployeeOnboardingSchemaTest.php`?**
-  _High betweenness centrality (0.067) - this node is a cross-community bridge._
+  _High betweenness centrality (0.093) - this node is a cross-community bridge._
 - **Should `Illuminate\Database\Eloquent\Model` be split into smaller, more focused modules?**
   _Cohesion score 0.0351388079984469 - nodes in this community are weakly interconnected._
 - **Why does `User` connect `User` to `Illuminate\Database\Eloquent\Model`, `Inertia\Testing\AssertableInertia`, `Role`, `HrisResourceController.php`, `Illuminate\Http\Request`, `DashboardInsights.php`, `BiometricAttendanceTest.php`, `TestCase`, `EmployeeProfileReviewController.php`, `DemoEmployeeImportDirectorySeederTest.php`, `.store`, `Employee`, `EmployeeSpreadsheetImport.php`, `app-sidebar-header.tsx`, `EmailVerificationTest`, `AccountInvitationTest.php`, `EmployeeProfileReviewTest.php`, `EmployeeActivationTest.php`, `DailyTimeRecordController.php`, `AttendanceCorrection`, `Illuminate\Foundation\Http\FormRequest`, `HandleInertiaRequests.php`, `EmployeeProfileReviewController`, `ProfileUpdateTest`, `BootstrapHrmoHead.php`, `Illuminate\Support\Facades\DB`, `Inertia\Inertia`, `DashboardAnalyticsTest.php`, `Department`, `DashboardInsights`, `Illuminate\Http\RedirectResponse`, `AttendanceLogParser`, `EmployeeOnboardingSchemaTest.php`, `ImportAttendanceLogJob.php`?**
-  _High betweenness centrality (0.055) - this node is a cross-community bridge._
+  _High betweenness centrality (0.065) - this node is a cross-community bridge._
 - **Should `react` be split into smaller, more focused modules?**
-  _Cohesion score 0.06997408367271381 - nodes in this community are weakly interconnected._
-- **Why does `react` connect `react` to `index.tsx`, `dependencies`, `leave-form-preview-dialog.tsx`, `cn`, `package.json`, `react`, `use-appearance.tsx`, `plantilla-items.tsx`, `placeholder-pattern.tsx`, `welcome.tsx`, `dashboard.tsx`, `DashboardAnalyticsTest.php`, `two-factor-recovery-codes.tsx`, `two-factor-setup-modal.tsx`, `breadcrumbs.tsx`, `Button`, `Button`, `scheduled-hr-reminders.tsx`, `ProfileCard.jsx`, `2026_11_23_000001_expand_attendance_punches_for_zkteco.php`, `layout.tsx`, `profile.tsx`, `Illuminate\Foundation\Http\FormRequest`, `useIsMobile`?**
-  _High betweenness centrality (0.028) - this node is a cross-community bridge._
+  _Cohesion score 0.07688828584350972 - nodes in this community are weakly interconnected._
+- **Why does `react` connect `react` to `index.tsx`, `dependencies`, `leave-form-preview-dialog.tsx`, `cn`, `package.json`, `react`, `use-appearance.tsx`, `plantilla-items.tsx`, `placeholder-pattern.tsx`, `welcome.tsx`, `dashboard.tsx`, `DashboardAnalyticsTest.php`, `two-factor-recovery-codes.tsx`, `two-factor-setup-modal.tsx`, `layout.tsx`, `breadcrumbs.tsx`, `Button`, `Button`, `scheduled-hr-reminders.tsx`, `ProfileCard.jsx`, `2026_11_23_000001_expand_attendance_punches_for_zkteco.php`, `layout.tsx`, `profile.tsx`, `Illuminate\Foundation\Http\FormRequest`, `useIsMobile`?**
+  _High betweenness centrality (0.025) - this node is a cross-community bridge._
 - **Should `index.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.0796221322537112 - nodes in this community are weakly interconnected._
 - **Should `dependencies` be split into smaller, more focused modules?**
