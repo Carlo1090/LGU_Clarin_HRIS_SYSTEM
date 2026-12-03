@@ -65,7 +65,7 @@ class DailyPunchController
     public function export(Request $request): StreamedResponse
     {
         $data = $this->pageData($request);
-        $xml = $this->workbook($data['allRows']);
+        $xml = $this->workbook($data['allRows'], $data['filters']['start_date'].' to '.$data['filters']['end_date'], $data['timezone']);
         $filename = 'attendance-punches-'.$data['filters']['start_date'].'-to-'.$data['filters']['end_date'].'.xml';
 
         return response()->streamDownload(
@@ -408,10 +408,10 @@ class DailyPunchController
     /**
      * @param  list<array<string, mixed>>  $rows
      */
-    private function workbook(array $rows): string
+    private function workbook(array $rows, string $period, string $timezone): string
     {
-        $daily = [['Employee', 'Employee Number', 'Department', 'Date', 'Morning IN', 'Lunch/Morning OUT', 'Afternoon IN', 'Afternoon/Evening OUT', 'AM late (min)', 'PM late (min)', 'Undertime (min)', 'Status', 'Schedule', 'Flags']];
-        $raw = [['Employee', 'Employee Number', 'Machine User ID', 'Date and Time', 'Punch State', 'Verify Mode', 'Device ID', 'Work Code', 'Derived Slot', 'Duplicate', 'Flags']];
+        $daily = [['Employee', 'Employee No.', 'Department', 'Date', 'Morning in', 'Morning / lunch out', 'Afternoon in', 'Afternoon / evening out', 'AM late (min)', 'PM late (min)', 'Undertime (min)', 'Status', 'Schedule', 'Flags']];
+        $raw = [['Employee', 'Employee No.', 'Machine User ID', 'Date and Time', 'Punch State', 'Verify Mode', 'Device ID', 'Work Code', 'Derived Slot', 'Duplicate', 'Flags']];
 
         foreach ($rows as $row) {
             $slotValues = [];
@@ -457,24 +457,75 @@ class DailyPunchController
 
         return '<?xml version="1.0" encoding="UTF-8"?>'
             .'<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'
-            .$this->worksheet('Daily Punches', $daily)
-            .$this->worksheet('Raw Punches', $raw)
+            .'<Styles>'
+            .'<Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Font ss:FontName="Arial" ss:Size="11" ss:Color="#183028"/></Style>'
+            .'<Style ss:ID="Title"><Font ss:Size="15" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#174934" ss:Pattern="Solid"/></Style>'
+            .'<Style ss:ID="Note"><Font ss:Color="#416052"/></Style>'
+            .'<Style ss:ID="Group"><Font ss:Bold="1"/><Interior ss:Color="#DCEBE2" ss:Pattern="Solid"/></Style>'
+            .'<Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#286049" ss:Pattern="Solid"/></Style>'
+            .'<Style ss:ID="Stripe"><Interior ss:Color="#F0F6F2" ss:Pattern="Solid"/></Style>'
+            .'</Styles>'
+            .$this->worksheet('Daily Punches', "$period | $timezone", $daily,
+                [145, 90, 125, 81, 78, 94, 78, 100, 65, 65, 72, 94, 105, 170],
+                ['Employee and date' => 4, 'Scheduled punch slots' => 4, 'Time exceptions (minutes)' => 3, 'Status and review' => 3],
+            )
+            .$this->worksheet('Raw Punches', "$period | $timezone", $raw,
+                [145, 90, 86, 120, 75, 85, 65, 70, 85, 66, 170],
+                ['Employee and timestamp' => 4, 'Device details' => 4, 'Review details' => 3],
+            )
             .'</Workbook>';
     }
 
-    /** @param list<list<string>> $rows */
-    private function worksheet(string $name, array $rows): string
+    /**
+     * @param  list<list<string>>  $rows
+     * @param  list<int>  $widths
+     * @param  array<string, int>  $groups
+     */
+    private function worksheet(string $name, string $subtitle, array $rows, array $widths, array $groups): string
     {
-        $xml = '<Worksheet ss:Name="'.$this->xml($name).'"><Table>';
-        foreach ($rows as $row) {
-            $xml .= '<Row>';
+        $columns = count($widths);
+        $xml = '<Worksheet ss:Name="'.$this->xml($name).'"><Table ss:DefaultRowHeight="19">';
+        foreach ($widths as $width) {
+            $xml .= '<Column ss:AutoFitWidth="0" ss:Width="'.$width.'"/>';
+        }
+        $xml .= '<Row ss:Height="28">'.$this->cell($name, 'Title', $columns).'</Row>'
+            .'<Row ss:Height="22">'.$this->cell($subtitle, 'Note', $columns).'</Row>'
+            .'<Row ss:Height="23">';
+        foreach ($groups as $label => $span) {
+            $xml .= $this->cell($label, 'Group', $span);
+        }
+        $xml .= '</Row>';
+
+        foreach ($rows as $index => $row) {
+            $style = $index === 0 ? 'Header' : ($index % 2 === 1 ? 'Stripe' : 'Default');
+            $xml .= $index === 0 ? '<Row ss:Height="34">' : '<Row>';
             foreach ($row as $value) {
-                $xml .= '<Cell><Data ss:Type="String">'.$this->xml((string) $value).'</Data></Cell>';
+                $xml .= $this->cell($value, $style);
             }
             $xml .= '</Row>';
         }
 
-        return $xml.'</Table></Worksheet>';
+        $xml .= count($rows) === 1
+            ? '<Row ss:Height="25">'.$this->cell('No attendance punches match the selected filters.', 'Note', $columns).'</Row>'
+            : '';
+
+        $xml .= '</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">'
+            .'<FreezePanes/><FrozenNoSplit/><SplitHorizontal>4</SplitHorizontal><TopRowBottomPane>4</TopRowBottomPane>'
+            .'<SplitVertical>1</SplitVertical><LeftColumnRightPane>1</LeftColumnRightPane><ActivePane>0</ActivePane><DoNotDisplayGridlines/>'
+            .'</WorksheetOptions>';
+
+        if (count($rows) > 1) {
+            $xml .= '<AutoFilter x:Range="R4C1:R'.(count($rows) + 3).'C'.$columns.'" xmlns="urn:schemas-microsoft-com:office:excel"/>';
+        }
+
+        return $xml.'</Worksheet>';
+    }
+
+    private function cell(string $value, string $style, int $span = 1): string
+    {
+        $merge = $span > 1 ? ' ss:MergeAcross="'.($span - 1).'"' : '';
+
+        return '<Cell ss:StyleID="'.$style.'"'.$merge.'><Data ss:Type="String">'.$this->xml($value).'</Data></Cell>';
     }
 
     private function xml(string $value): string
