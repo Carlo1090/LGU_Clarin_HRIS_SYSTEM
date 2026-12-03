@@ -67,12 +67,28 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $this->assertStringNotContainsString('EligibilityOptions', $workbook);
         $this->assertStringContainsString('name="Departments"', $workbook);
         $this->assertStringContainsString('Departments!$A$2:$A$15', $workbook);
-        $this->assertStringContainsString('<x:formula1>DepartmentOptions</x:formula1>', $worksheet);
+        $this->assertStringContainsString('<formula1>DepartmentOptions</formula1>', $worksheet);
         $this->assertStringContainsString('Office of the Municipal Mayor', $zip->getFromName('xl/worksheets/sheet2.xml'));
-        $this->assertStringContainsString('<x:formula1>"active,on leave,inactive,terminated"</x:formula1>', $worksheet);
+        $this->assertStringContainsString('<formula1>"active,on leave,inactive,terminated"</formula1>', $worksheet);
         $this->assertStringContainsString('Employee Number', $worksheet);
         $this->assertStringContainsString('Department', $worksheet);
+        $this->assertStringContainsString('r="A1" s="1"', $worksheet);
+        $this->assertStringContainsString('r="C1" s="2"', $worksheet);
+        $this->assertStringContainsString('customWidth="1" style="3"', $worksheet);
+        $row = '<row r="2"><c r="A2" t="inlineStr"><is><t>00042</t></is></c>'
+            .'<c r="B2" t="inlineStr"><is><t>Jordan</t></is></c>'
+            .'<c r="D2" t="inlineStr"><is><t>Sample</t></is></c>'
+            .'<c r="G2" t="inlineStr"><is><t>Office of the Municipal Mayor</t></is></c>'
+            .'<c r="I2" t="inlineStr"><is><t>active</t></is></c></row>';
+        $zip->addFromString('xl/worksheets/sheet1.xml', str_replace('</sheetData>', $row.'</sheetData>', $worksheet));
         $zip->close();
+
+        $preview = $this->post(route('hris.employees.import.preview'), [
+            'file' => new UploadedFile($path, 'employees.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', UPLOAD_ERR_OK, true),
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->withoutVite();
+        $this->get($preview->headers->get('Location'))->assertOk()->assertInertia(fn ($page) => $page
+            ->has('rows', 1)->where('rows.0.valid', true)->where('rows.0.employee_number', '00042'));
         unlink($path);
     }
 
@@ -94,7 +110,7 @@ class EmployeeSpreadsheetImportTest extends TestCase
             $zip = new ZipArchive;
             $this->assertTrue($zip->open($path) === true);
             $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
-            $this->assertStringContainsString('<x:formula1>"Active,Seasonal"</x:formula1>', $sheet);
+            $this->assertStringContainsString('<formula1>"Active,Seasonal"</formula1>', $sheet);
             $zip->close();
             $this->actingAs($hrmo)->get(route('hris.employees.import'))->assertOk()->assertInertia(fn ($page) => $page
                 ->where('statusOptions.0', 'Active')

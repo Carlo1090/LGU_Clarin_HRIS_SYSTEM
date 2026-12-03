@@ -112,11 +112,11 @@ class EmployeeImportTemplate
     {
         $columns = $this->columns();
         $departments = Department::query()->orderBy('name')->pluck('name')->unique()->values();
-        $departmentRows = '<x:row r="1"><x:c r="A1" t="inlineStr"><x:is><x:t>Department</x:t></x:is></x:c></x:row>';
+        $departmentRows = '<row r="1"><c r="A1" s="1" t="inlineStr"><is><t>Department</t></is></c></row>';
         foreach ($departments as $index => $name) {
             $row = $index + 2;
             $escaped = htmlspecialchars($name, ENT_XML1 | ENT_QUOTES, 'UTF-8');
-            $departmentRows .= '<x:row r="'.$row.'"><x:c r="A'.$row.'" t="inlineStr"><x:is><x:t>'.$escaped.'</x:t></x:is></x:c></x:row>';
+            $departmentRows .= '<row r="'.$row.'"><c r="A'.$row.'" t="inlineStr"><is><t>'.$escaped.'</t></is></c></row>';
         }
         $zip = new ZipArchive;
         if ($zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
@@ -124,32 +124,62 @@ class EmployeeImportTemplate
         }
         $zip->addFromString('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
         $zip->addFromString('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
-        $departmentRange = $departments->isEmpty() ? '' : '<x:definedNames><x:definedName name="DepartmentOptions">Departments!$A$2:$A$'.($departments->count() + 1).'</x:definedName></x:definedNames>';
-        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0"?><x:workbook xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><x:sheets><x:sheet name="EMPLOYEES" sheetId="1" r:id="rId1"/><x:sheet name="Departments" sheetId="2" r:id="rId3"/></x:sheets>'.$departmentRange.'</x:workbook>');
+        $departmentRange = $departments->isEmpty() ? '' : '<definedNames><definedName name="DepartmentOptions">Departments!$A$2:$A$'.($departments->count() + 1).'</definedName></definedNames>';
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="EMPLOYEES" sheetId="1" r:id="rId1"/><sheet name="Departments" sheetId="2" r:id="rId3"/></sheets>'.$departmentRange.'</workbook>');
         $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>');
-        $zip->addFromString('xl/worksheets/sheet2.xml', '<?xml version="1.0"?><x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData>'.$departmentRows.'</x:sheetData></x:worksheet>');
+        $zip->addFromString('xl/worksheets/sheet2.xml', '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="60" customWidth="1"/></cols><sheetData>'.$departmentRows.'</sheetData></worksheet>');
 
-        $widths = [20, 18, 18, 18, 14, 28, 22, 22, 30];
+        $widths = [
+            'suffix' => 14, 'gender' => 16, 'department' => 42,
+            'position' => 30, 'date_hired' => 18, 'email' => 34,
+        ];
         $cols = $header = '';
         foreach ($columns as $index => $column) {
             $number = $index + 1;
             $letter = $this->columnName($number);
-            $cols .= '<x:col min="'.$number.'" max="'.$number.'" width="'.($widths[$index] ?? 22).'" customWidth="1"/>';
-            $header .= '<x:c r="'.$letter.'1" s="1" t="inlineStr"><x:is><x:t>'.htmlspecialchars($column['label'], ENT_XML1 | ENT_QUOTES, 'UTF-8').'</x:t></x:is></x:c>';
+            $width = max($widths[$column['key']] ?? 22, min(42, mb_strlen($column['label']) + 2));
+            $textStyle = in_array($column['key'], ['employee_number', 'biometric_id'], true) ? ' style="3"' : '';
+            $headerStyle = in_array($column['key'], self::REQUIRED, true) ? 1 : 2;
+            $cols .= '<col min="'.$number.'" max="'.$number.'" width="'.$width.'" customWidth="1"'.$textStyle.'/>';
+            $header .= '<c r="'.$letter.'1" s="'.$headerStyle.'" t="inlineStr"><is><t>'.htmlspecialchars($column['label'], ENT_XML1 | ENT_QUOTES, 'UTF-8').'</t></is></c>';
         }
         $last = $this->columnName(count($columns));
         $validations = '';
         foreach ($columns as $index => $column) {
             $letter = $this->columnName($index + 1);
             if ($column['key'] === 'employment_status') {
-                $validations .= '<x:dataValidation type="list" allowBlank="1" sqref="'.$letter.'2:'.$letter.'5001"><x:formula1>"'.htmlspecialchars(implode(',', $statuses), ENT_XML1 | ENT_QUOTES, 'UTF-8').'"</x:formula1></x:dataValidation>';
+                $validations .= '<dataValidation type="list" allowBlank="1" sqref="'.$letter.'2:'.$letter.'5001"><formula1>"'.htmlspecialchars(implode(',', $statuses), ENT_XML1 | ENT_QUOTES, 'UTF-8').'"</formula1></dataValidation>';
             }
             if ($column['key'] === 'department' && $departments->isNotEmpty()) {
-                $validations .= '<x:dataValidation type="list" showErrorMessage="1" sqref="'.$letter.'2:'.$letter.'5001"><x:formula1>DepartmentOptions</x:formula1></x:dataValidation>';
+                $validations .= '<dataValidation type="list" showErrorMessage="1" sqref="'.$letter.'2:'.$letter.'5001"><formula1>DepartmentOptions</formula1></dataValidation>';
             }
         }
-        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0"?><x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:dimension ref="A1:'.$last.'5001"/><x:sheetViews><x:sheetView workbookViewId="0"><x:pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></x:sheetView></x:sheetViews><x:cols>'.$cols.'</x:cols><x:sheetData><x:row r="1" ht="56" customHeight="1">'.$header.'</x:row></x:sheetData><x:dataValidations count="'.substr_count($validations, '<x:dataValidation ').'">'.$validations.'</x:dataValidations></x:worksheet>');
-        $zip->addFromString('xl/styles.xml', '<?xml version="1.0"?><x:styleSheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:fonts count="2"><x:font><x:sz val="11"/><x:name val="Calibri"/></x:font><x:font><x:b/><x:color rgb="FFFFFFFF"/><x:sz val="11"/><x:name val="Calibri"/></x:font></x:fonts><x:fills count="3"><x:fill><x:patternFill patternType="none"/></x:fill><x:fill><x:patternFill patternType="gray125"/></x:fill><x:fill><x:patternFill patternType="solid"><x:fgColor rgb="FF1F4E78"/><x:bgColor indexed="64"/></x:patternFill></x:fill></x:fills><x:borders count="1"><x:border><x:left/><x:right/><x:top/><x:bottom/><x:diagonal/></x:border></x:borders><x:cellStyleXfs count="1"><x:xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></x:cellStyleXfs><x:cellXfs count="2"><x:xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><x:xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></x:cellXfs></x:styleSheet>');
+        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:'.$last.'5001"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'.$cols.'</cols><sheetData><row r="1" ht="38" customHeight="1">'.$header.'</row></sheetData><dataValidations count="'.substr_count($validations, '<dataValidation ').'">'.$validations.'</dataValidations></worksheet>');
+        $zip->addFromString('xl/styles.xml', <<<'XML'
+            <?xml version="1.0"?>
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+                <fonts count="3">
+                    <font><sz val="11"/><name val="Calibri"/></font>
+                    <font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font>
+                    <font><b/><color rgb="FF183028"/><sz val="11"/><name val="Calibri"/></font>
+                </fonts>
+                <fills count="4">
+                    <fill><patternFill patternType="none"/></fill>
+                    <fill><patternFill patternType="gray125"/></fill>
+                    <fill><patternFill patternType="solid"><fgColor rgb="FF174934"/><bgColor indexed="64"/></patternFill></fill>
+                    <fill><patternFill patternType="solid"><fgColor rgb="FFDCEBE2"/><bgColor indexed="64"/></patternFill></fill>
+                </fills>
+                <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+                <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+                <cellXfs count="4">
+                    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+                    <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+                    <xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+                    <xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+                </cellXfs>
+                <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+            </styleSheet>
+            XML);
         $zip->close();
     }
 

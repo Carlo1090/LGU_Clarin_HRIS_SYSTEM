@@ -122,9 +122,10 @@ export default function ImportEmployees({
                             Employee import template
                         </h2>
                         <p className="mt-1 text-sm text-muted-foreground">
-                            The required columns are Employee Number, First
-                            Name, Last Name, Department, and Employment Status.
-                            Other fields and Email are optional.
+                            Dark green headers mark required fields. Fill in
+                            Employee Number, First Name, Last Name, Department,
+                            and Employment Status. Light green headers mark
+                            optional fields.
                         </p>
                     </div>
                     <div className="flex gap-2">
@@ -155,9 +156,9 @@ export default function ImportEmployees({
                         Required spreadsheet columns
                     </h2>
                     <p className="text-muted-foreground">
-                        Enter account setup details only. Plantilla and other
-                        profile information can be added later. Keep employee
-                        numbers as text.
+                        Enter one employee per row on the EMPLOYEES tab,
+                        starting at row 2. Use the Department and Employment
+                        Status dropdowns, then upload the workbook for preview.
                     </p>
                 </section>
                 {editTemplate && (
