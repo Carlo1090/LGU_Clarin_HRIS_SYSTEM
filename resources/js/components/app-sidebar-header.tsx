@@ -81,8 +81,8 @@ export function AppSidebarHeader() {
     useEffect(() => {
         const handleKey = (event: KeyboardEvent) => {
             if (
-                event.key.toLowerCase() === 'k' &&
-                (event.metaKey || event.ctrlKey)
+                (event.metaKey || event.ctrlKey) &&
+                (event.key === 'k' || event.key === 'K')
             ) {
                 event.preventDefault();
                 setSearchOpen((open) => !open);
