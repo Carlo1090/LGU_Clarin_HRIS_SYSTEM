@@ -70,9 +70,10 @@ class SecurityController extends Controller
                 'model_type' => User::class, 'model_id' => $user->id,
             ]);
         });
+        $request->session()->put('auth.password_confirmed_at', now()->timestamp);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Password updated.')]);
 
-        return back();
+        return redirect()->intended(route('security.edit'));
     }
 }

@@ -70,13 +70,13 @@ export default function BiometricIdField({
                     autoComplete="off"
                     pattern="[0-9]*"
                     maxLength={10}
-                    className="h-8 w-26 tabular-nums"
+                    className="h-8 w-26 tabular-nums read-only:cursor-not-allowed read-only:bg-muted"
                     aria-label={`Biometric ID for ${employeeNumber}`}
                     aria-invalid={Boolean(error)}
                     aria-describedby={noteId}
                     disabled={busy}
                     readOnly={link.locked}
-                    value={form.data.biometric_id}
+                    value={link.locked ? savedId : form.data.biometric_id}
                     onChange={(event) => {
                         const value = event.target.value;
                         if (!/^[0-9]*$/.test(value)) return;
@@ -110,8 +110,8 @@ export default function BiometricIdField({
 
                         title={
                             link.locked
-                                ? 'Unlock biometric ID'
-                                : 'Lock biometric ID'
+                                ? 'Locked. Click to unlock biometric ID.'
+                                : 'Unlocked. Click to lock biometric ID.'
                         }
                         aria-label={`${link.locked ? 'Unlock' : 'Lock'} biometric ID for ${employeeNumber}`}
                         disabled={busy || dirty}
@@ -122,9 +122,9 @@ export default function BiometricIdField({
                         }
                     >
                         {link.locked ? (
-                            <LockOpen aria-hidden="true" />
-                        ) : (
                             <Lock aria-hidden="true" />
+                        ) : (
+                            <LockOpen aria-hidden="true" />
                         )}
                     </Button>
                 )}
@@ -192,7 +192,7 @@ export default function BiometricIdField({
                             {link.status === 'verified'
                                 ? 'Verified'
                                 : 'Pending verification'}
-                            {link.locked && ' · Locked'}
+                            {link.locked ? ' · Locked' : ' · Unlocked'}
                         </p>
                         <p>
                             {link.note ??

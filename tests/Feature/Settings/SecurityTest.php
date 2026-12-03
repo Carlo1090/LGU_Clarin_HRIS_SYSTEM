@@ -95,6 +95,7 @@ class SecurityTest extends TestCase
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('security.edit'));
 
+        $response->assertSessionHas('auth.password_confirmed_at');
         $this->assertTrue(Hash::check('new-password', $user->refresh()->password));
     }
 
