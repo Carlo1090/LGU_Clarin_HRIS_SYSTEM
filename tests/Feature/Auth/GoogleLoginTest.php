@@ -10,6 +10,7 @@ use Tests\TestCase;
 uses(TestCase::class, RefreshDatabase::class);
 
 beforeEach(function () {
+    config()->set('auth.google_login_enabled', true);
     config()->set('services.google', [
         'client_id' => 'test-client',
         'client_secret' => 'test-secret',
@@ -23,6 +24,13 @@ beforeEach(function () {
             'email_verified' => true,
         ]),
     ]);
+});
+
+test('google sign-in is hidden and inaccessible when disabled', function () {
+    config()->set('auth.google_login_enabled', false);
+    $this->withoutVite();
+    $this->get(route('login'))->assertInertia(fn ($page) => $page->where('canSignInWithGoogle', false));
+    $this->get(route('google.redirect'))->assertNotFound();
 });
 
 test('google signs in an existing verified account with matching callback state', function () {

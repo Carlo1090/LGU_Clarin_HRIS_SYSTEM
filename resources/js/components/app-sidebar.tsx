@@ -23,12 +23,13 @@ const mainNavItems: NavItem[] = [
 ];
 
 export function AppSidebar() {
-    const { hrisNavigation, isHrmoWorkspace } = usePage<{
+    const { hrisNavigation, isHrmoWorkspace, needsProfileApproval } = usePage<{
         isHrmoWorkspace: boolean;
+        needsProfileApproval: boolean;
         hrisNavigation: { title: string; href: string }[];
     }>().props;
     const items: NavItem[] = [
-        ...mainNavItems,
+        ...(needsProfileApproval ? [] : mainNavItems),
         ...hrisNavigation.map((item) => ({
             ...item,
             icon: hrisResourceIcon(item.href.replace('/hris/', '')),
@@ -45,7 +46,14 @@ export function AppSidebar() {
                 <SidebarMenu>
                     <SidebarMenuItem>
                         <SidebarMenuButton size="lg" asChild>
-                            <Link href={dashboard()} prefetch>
+                            <Link
+                                href={
+                                    needsProfileApproval
+                                        ? '/hris/my-profile'
+                                        : dashboard()
+                                }
+                                prefetch
+                            >
                                 <AppLogo />
                             </Link>
                         </SidebarMenuButton>

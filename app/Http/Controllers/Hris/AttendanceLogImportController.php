@@ -51,13 +51,12 @@ class AttendanceLogImportController
             'imported_at' => now(config('attendance.timezone', 'Asia/Manila')),
         ]);
 
-        ImportAttendanceLogJob::dispatch(
+        ImportAttendanceLogJob::dispatchSync(
             $batch->id,
             $request->user()->id,
             $storedPath,
             $file->getClientOriginalName(),
         );
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Attendance log import started.']);
 
         return to_route('hris.attendance-logs.index', ['batch' => $batch->id] + $request->only(['month', 'assigned', 'unassigned', 'biometric_id']));
     }
@@ -198,9 +197,16 @@ class AttendanceLogImportController
             ];
         });
 
+        $range = $batch?->recompute_summary['date_range'] ?? null;
+
         return [
             'batch' => $batch ? $batch->only(['id', 'file_name', 'status', 'error_message', 'total_lines', 'inserted_count', 'duplicate_count', 'invalid_count', 'recompute_summary', 'excluded_at', 'acknowledged_at'])
-                + ['invalid_lines' => $batch->invalid_lines ?? []] : null,
+                + [
+                    'invalid_lines' => $batch->invalid_lines ?? [],
+                    'daily_url' => $range === null ? null : route('hris.attendance.daily-punches.index', [
+                        'start_date' => $range['from'], 'end_date' => $range['to'],
+                    ], absolute: false),
+                ] : null,
             'completedBatches' => AttendanceImport::query()->where('status', 'completed')->latest('id')->get(['id', 'file_name', 'excluded_at']),
             'groups' => $groups,
             'canLink' => in_array($request->user()->role?->name, ['HR Office', 'HRMO Head'], true),

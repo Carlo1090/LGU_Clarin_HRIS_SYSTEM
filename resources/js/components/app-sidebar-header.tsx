@@ -40,10 +40,12 @@ import type { NotificationFeed } from '@/types/dashboard';
 type Destination = { title: string; href: string };
 
 export function AppSidebarHeader() {
-    const { auth, hrisNavigation, notifications } = usePage<{
-        hrisNavigation: Destination[];
-        notifications: NotificationFeed;
-    }>().props;
+    const { auth, hrisNavigation, notifications, needsProfileApproval } =
+        usePage<{
+            hrisNavigation: Destination[];
+            notifications: NotificationFeed;
+            needsProfileApproval: boolean;
+        }>().props;
     const surface = 'public-surface dashboard-popover';
     const [searchOpen, setSearchOpen] = useState(false);
     const [updating, setUpdating] = useState(false);
@@ -70,7 +72,9 @@ export function AppSidebarHeader() {
     }, [latestAnnouncement]);
 
     const destinations: Destination[] = [
-        { title: 'Dashboard', href: '/dashboard' },
+        ...(needsProfileApproval
+            ? []
+            : [{ title: 'Dashboard', href: '/dashboard' }]),
         ...(hrisNavigation ?? []),
     ];
 

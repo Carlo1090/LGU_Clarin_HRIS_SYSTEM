@@ -68,6 +68,7 @@ export default function MyProfile({
     employee,
     customFields = [],
     draft,
+    reviewStatusMessage,
     identifierRevealEmployeeId,
     reviewFields = {},
     eligibilities = [],
@@ -78,6 +79,7 @@ export default function MyProfile({
 }: {
     employee: EmployeeProfile;
     customFields?: { label: string; value: string | null }[];
+    reviewStatusMessage?: string | null;
     draft?: Record<string, string | null> | null;
     identifierRevealEmployeeId?: number | null;
     reviewFields?: ReviewFields;
@@ -100,6 +102,9 @@ export default function MyProfile({
                     title="My HR Profile"
                     description="Employee information maintained by HRMO."
                 />
+                {reviewStatusMessage && (
+                    <p role="status">{reviewStatusMessage}</p>
+                )}
                 {draft != null && (
                     <EmployeeProfileDraft
                         draft={draft}

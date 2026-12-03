@@ -142,7 +142,7 @@ test('clock-in rules are effective-dated, reversible and restricted to attendanc
     expect(AttendanceClockInRule::query()->count())->toBe(3);
     $this->assertDatabaseHas('audit_logs', ['user_id' => $hr->id, 'action' => 'attendance.clock_in_rule_saved']);
 
-    $employee = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $employee = User::factory()->for(Employee::factory()->state(['profile_review_status' => 'approved']))->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $this->actingAs($employee)->get($url)->assertForbidden();
     $this->put($rule, ['effective_from' => '2026-10-22', 'starts_at' => '08:00', 'grace_minutes' => 0])->assertForbidden();
 });

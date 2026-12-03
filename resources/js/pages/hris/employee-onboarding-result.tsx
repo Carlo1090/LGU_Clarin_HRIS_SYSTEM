@@ -2,15 +2,13 @@ import { downloadEmployeeImportErrors } from '@/lib/employee-import-errors';
 import { Button } from '@/components/ui/button';
 import WorkspaceHeader from '@/components/workspace-header';
 import { Head, Link, usePage } from '@inertiajs/react';
-import { useState } from 'react';
 
 type Slip = {
     employee_number: string;
     name: string;
     department: string;
-    activation_code: string;
+    temporary_password: string;
     expires_at: string;
-    issuance_id: number;
 };
 
 type RejectedRow = { row: number; errors: string[] };
@@ -20,59 +18,22 @@ export default function EmployeeOnboardingResult({
     reissued = false,
     created,
     rejected,
-    activationUrl,
 }: {
     imported: boolean;
     reissued?: boolean;
     created: number;
     rejected: RejectedRow[];
-    activationUrl: string;
 }) {
-    const slips = (usePage().flash.activationSlips ?? []) as Slip[];
+    const {
+        props: { onboardingCopy: copy },
+        flash,
+    } = usePage<{ onboardingCopy: Record<string, string> }>();
+    const slips = (flash.temporaryPasswordSlips ?? []) as Slip[];
     const title = imported
         ? 'Employee import complete'
         : reissued
-          ? 'Activation code reissued'
+          ? copy.password_reset
           : 'Employee account created';
-    const [printing, setPrinting] = useState(false);
-    const [printError, setPrintError] = useState('');
-
-    async function printSlips() {
-        const csrfCookie = document.cookie
-            .split('; ')
-            .find((cookie) => cookie.startsWith('XSRF-TOKEN='));
-        setPrinting(true);
-        setPrintError('');
-        try {
-            const response = await fetch(
-                '/hris/employees/activation-slips/print',
-                {
-                    method: 'POST',
-                    headers: {
-                        Accept: 'application/json',
-                        'Content-Type': 'application/json',
-                        'X-XSRF-TOKEN': decodeURIComponent(
-                            csrfCookie?.slice('XSRF-TOKEN='.length) ?? '',
-                        ),
-                    },
-                    body: JSON.stringify({
-                        issuances: slips.map((slip) => slip.issuance_id),
-                    }),
-                },
-            );
-            if (response.status !== 204) {
-                throw new Error('Print audit failed');
-            }
-            window.print();
-        } catch {
-            setPrintError(
-                'The print request could not be recorded. Try again before leaving this page.',
-            );
-        } finally {
-            setPrinting(false);
-        }
-    }
-
     return (
         <main className="workspace-page max-w-5xl">
             <Head title={title} />
@@ -108,25 +69,15 @@ export default function EmployeeOnboardingResult({
                     </Button>
                 )}
                 {slips.length > 0 && (
-                    <Button
-                        type="button"
-                        disabled={printing}
-                        onClick={printSlips}
-                    >
-                        Print activation slips
+                    <Button type="button" onClick={() => window.print()}>
+                        {copy.print_password_slips}
                     </Button>
-                )}
-                {printError && (
-                    <p role="alert" className="text-sm text-destructive">
-                        {printError}
-                    </p>
                 )}
             </div>
             {slips.length > 0 && (
-                <section data-activation-slip-sheet className="space-y-4">
+                <section data-password-slip-sheet className="space-y-4">
                     <p className="text-sm print:hidden">
-                        Print or distribute these codes privately before leaving
-                        this page.
+                        {copy.distribute_passwords}
                     </p>
                     {slips.map((slip) => (
                         <article
@@ -135,12 +86,16 @@ export default function EmployeeOnboardingResult({
                         >
                             <h2 className="font-semibold">{slip.name}</h2>
                             <p>{slip.department}</p>
-                            <p>Employee Number {slip.employee_number}</p>
-                            <p className="font-mono text-lg">
-                                Code {slip.activation_code}
+                            <p>
+                                {copy.employee_number} {slip.employee_number}
                             </p>
-                            <p>Expires {slip.expires_at}</p>
-                            <p className="break-all">{activationUrl}</p>
+                            <p className="font-mono text-lg">
+                                {copy.temporary_password}{' '}
+                                {slip.temporary_password}
+                            </p>
+                            <p>
+                                {copy.expires} {slip.expires_at}
+                            </p>
                         </article>
                     ))}
                     <section className="mt-6 break-inside-avoid">

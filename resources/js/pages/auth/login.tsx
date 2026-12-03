@@ -1,4 +1,4 @@
-import { Form, Head, Link, usePage } from '@inertiajs/react';
+import { Form, Head, usePage } from '@inertiajs/react';
 import { ArrowRight } from 'lucide-react';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
@@ -153,16 +153,16 @@ export default function Login({
                     </>
                 )}
             </Form>
-            <div className="mt-6 space-y-4">
-                <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                    <Separator className="flex-1" />
-                    Or continue with
-                    <Separator className="flex-1" />
-                </div>
-                {googleError && (
-                    <InputError message={googleError} role="alert" />
-                )}
-                {canSignInWithGoogle ? (
+            {canSignInWithGoogle && (
+                <div className="mt-6 space-y-4">
+                    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                        <Separator className="flex-1" />
+                        Or continue with
+                        <Separator className="flex-1" />
+                    </div>
+                    {googleError && (
+                        <InputError message={googleError} role="alert" />
+                    )}
                     <Button
                         asChild
                         variant="outline"
@@ -172,37 +172,8 @@ export default function Login({
                             <GoogleIcon /> Continue with Google
                         </a>
                     </Button>
-                ) : (
-                    <Button
-                        type="button"
-                        variant="outline"
-                        className="h-11 w-full rounded-full border border-black bg-background text-foreground dark:border-white/70"
-                        disabled
-                    >
-                        <GoogleIcon /> Continue with Google
-                    </Button>
-                )}
-                {!canSignInWithGoogle && (
-                    <p className="text-center text-xs text-muted-foreground">
-                        Google sign-in is currently unavailable.
-                    </p>
-                )}
-            </div>
-            <div className="mt-6 space-y-3">
-                <p className="text-center text-sm leading-6 text-muted-foreground">
-                    Have an activation code from HR?
-                </p>
-                <Button
-                    asChild
-                    variant="outline"
-                    className="h-11 w-full rounded-full border border-black bg-background text-foreground hover:bg-muted dark:border-white/70"
-                >
-                    <Link href="/activate">
-                        Activate employee account
-                        <ArrowRight aria-hidden="true" className="size-4" />
-                    </Link>
-                </Button>
-            </div>
+                </div>
+            )}
         </>
     );
 }

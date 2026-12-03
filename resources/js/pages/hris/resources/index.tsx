@@ -12,11 +12,11 @@ import {
     type HrisRow,
 } from '@/components/resource-directory';
 import WorkspaceHeader from '@/components/workspace-header';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Check, FileUp, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
-import EmployeeCodeReissue from '@/components/employee-code-reissue';
+import EmployeePasswordReset from '@/components/employee-password-reset';
 import EmployeeAccountStatusAction from '@/components/employee-account-status-action';
 import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import LeaveFormPreviewDialog from '@/components/leave-form-preview-dialog';
@@ -97,7 +97,10 @@ const emptyValue = (field: Field): string | number | boolean | null =>
 /* ---------- Employee form field overrides ---------- */
 
 const SUFFIX_OPTIONS = ['Jr.', 'Sr.', 'I', 'II', 'III', 'IV', 'V'].map(
-    (value) => ({ value, label: value }),
+    (value) => ({
+        value,
+        label: value,
+    }),
 );
 
 const SEX_OPTIONS = [
@@ -174,6 +177,9 @@ function ResourceRecords({
     statusSummary = [],
     records,
 }: Props) {
+    const { onboardingCopy: copy } = usePage<{
+        onboardingCopy: Record<string, string>;
+    }>().props;
     const statusListId = useId();
     const availableStatuses = statusSuggestions[resource];
     const fields = useMemo(
@@ -440,13 +446,8 @@ function ResourceRecords({
                     </span>
                 )}
                 {resource === 'employees' &&
-                    row.can_reissue_activation === true && (
-                        <EmployeeCodeReissue
-                            employeeId={Number(row.id)}
-                            canRevokeNow={
-                                row.can_revoke_activation_sessions === true
-                            }
-                        />
+                    row.can_reset_password === true && (
+                        <EmployeePasswordReset employeeId={Number(row.id)} />
                     )}
                 {resource === 'employees' &&
                     row.can_deactivate_account === true && (
@@ -581,13 +582,7 @@ function ResourceRecords({
                         )}
                         {resource === 'employees' && (
                             <div className="mb-4 rounded-lg bg-muted p-3 text-sm text-muted-foreground">
-                                <p>
-                                    Creating this record also creates a login
-                                    account. The employee number is the
-                                    username. A one-time activation code is
-                                    shown after saving so the employee can set
-                                    their own password.
-                                </p>
+                                <p>{copy.manual_creation_description}</p>
                                 {canImport && (
                                     <p className="mt-1">
                                         For multiple accounts, use{' '}

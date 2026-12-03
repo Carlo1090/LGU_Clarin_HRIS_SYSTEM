@@ -58,25 +58,34 @@ export default function AttendanceWorkspaceHeader({
                 variant={current ? 'default' : 'outline'}
                 className={current ? 'border border-transparent' : undefined}
             >
-                <Link
-                    href={view.href}
-                    data={{
-                        ...importFilters,
-                        ...(view.id === 'import'
-                            ? explicitMonth
-                                ? { month: explicitMonth }
-                                : {}
-                            : explicitMonth || month
-                              ? { month: explicitMonth || month }
-                              : {}),
-                        ...(!explicitMonth && view.id !== 'import' && month
-                            ? { month_default: 1 }
-                            : {}),
-                    }}
-                    aria-current={current ? 'page' : undefined}
-                >
-                    {view.label}
-                </Link>
+                {view.id === 'daily' ? (
+                    <a
+                        href={current ? url : view.href}
+                        aria-current={current ? 'page' : undefined}
+                    >
+                        {view.label}
+                    </a>
+                ) : (
+                    <Link
+                        href={view.href}
+                        data={{
+                            ...importFilters,
+                            ...(view.id === 'import'
+                                ? explicitMonth
+                                    ? { month: explicitMonth }
+                                    : {}
+                                : explicitMonth || month
+                                  ? { month: explicitMonth || month }
+                                  : {}),
+                            ...(!explicitMonth && view.id !== 'import' && month
+                                ? { month_default: 1 }
+                                : {}),
+                        }}
+                        aria-current={current ? 'page' : undefined}
+                    >
+                        {view.label}
+                    </Link>
+                )}
             </Button>
         );
     }

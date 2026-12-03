@@ -15,9 +15,11 @@ export type ImportBatchSummary = {
     total_lines: number;
     inserted_count: number;
     duplicate_count: number;
+    daily_url: string | null;
     recompute_summary: {
         employees_affected: number;
         unlinked_machine_ids: number[];
+        date_range?: { from: string; to: string } | null;
     } | null;
     invalid_count: number;
     invalid_lines: { line: number; reason: string }[];

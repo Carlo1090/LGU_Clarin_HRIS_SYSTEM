@@ -60,7 +60,6 @@ class EmployeeAccountDeactivation
             abort_unless($employee->is_active, 409, 'This employee account is already deactivated.');
 
             $employee->forceFill(['is_active' => false])->save();
-            $employee->activationCodes()->whereNull('used_at')->whereNull('revoked_at')->update(['revoked_at' => now()]);
             $revoked = $this->revokeSessions($employee);
 
             $this->audit($actor, $employee, 'employee.account_deactivated', [
@@ -71,7 +70,7 @@ class EmployeeAccountDeactivation
         }, attempts: 3);
     }
 
-    /** @return array{employee_number: string, name: string, department: string, activation_code: string, expires_at: string, issuance_id: int} */
+    /** @return array{employee_number: string, name: string, department: string, temporary_password: string, expires_at: string} */
     public function reactivate(User $head, Employee $employee, #[\SensitiveParameter] string $password): array
     {
         return DB::transaction(function () use ($head, $employee, $password): array {
@@ -84,7 +83,7 @@ class EmployeeAccountDeactivation
 
             $account->forceFill(['is_active' => true, 'password' => null])->save();
             $revoked = $this->revokeSessions($account);
-            $slip = $this->accounts->reissue($employee, $head);
+            $slip = $this->accounts->issuePassword($employee, $account);
             $this->audit($head, $account, 'employee.account_reactivation_started', [
                 'employee_id' => $employee->id,
                 'sessions_revoked' => $revoked,

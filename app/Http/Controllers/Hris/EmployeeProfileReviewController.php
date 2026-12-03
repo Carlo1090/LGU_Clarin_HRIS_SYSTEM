@@ -125,16 +125,17 @@ class EmployeeProfileReviewController
 
             $draft = EmployeeProfileDraft::query()->find($employee->id);
             $values = $draft->values ?? [];
-            $existing = Revision::query()->where('employee_id', $employee->id)->get()->groupBy('field');
+            $existing = Revision::query()->where('employee_id', $employee->id)
+                ->latest('id')->get()->unique('field')->keyBy('field');
             $allowedNa = self::naFields($employee);
             $ready = [];
 
             foreach (Revision::FIELDS as $field) {
-                $revisions = $existing->get($field, collect());
-                if (! array_key_exists($field, $values) && $revisions->contains(fn (Revision $revision) => in_array($revision->status, ['approved', 'superseded', 'submitted'], true))) {
+                $status = $existing->get($field)?->status;
+                if (! array_key_exists($field, $values) && in_array($status, ['approved', 'superseded', 'submitted'], true)) {
                     continue;
                 }
-                if ($revisions->contains('status', 'submitted')) {
+                if ($status === 'submitted') {
                     throw ValidationException::withMessages([$field => 'Wait for the current review before submitting another change to this field.']);
                 }
                 $value = $values[$field] ?? null;
@@ -168,6 +169,7 @@ class EmployeeProfileReviewController
                 ]);
                 $this->audit($actor->id, $revision, 'submitted');
             }
+            $employee->forceFill(['profile_review_status' => 'submitted'])->save();
             $draft?->delete();
         }, attempts: 3);
 
@@ -210,7 +212,7 @@ class EmployeeProfileReviewController
         ]));
 
         $audit = AuditLog::query()->with('user:id,name')->whereIn('action', [
-            'employee.identifier_revealed', 'employee.activation_code_reissued', 'employee.sessions_revoked',
+            'employee.identifier_revealed', 'employee.password_reset', 'employee.sessions_revoked',
             'employee.activation_recovery_used', 'employee.account_deactivated', 'employee.account_reactivation_started',
             'employee.privacy_notice_version_created', 'employee.privacy_notice_accepted',
         ])->latest('id')->simplePaginate(20, pageName: 'audit_page')->withQueryString();
@@ -544,9 +546,17 @@ class EmployeeProfileReviewController
 
     private function recordProfileApprovalIfComplete(User $actor, int $employeeId): void
     {
-        $approved = Revision::query()->where('employee_id', $employeeId)
-            ->whereIn('status', ['approved', 'superseded'])->distinct()->pluck('field')->all();
-        if (array_diff(Revision::FIELDS, $approved) === []) {
+        $latest = Revision::query()->where('employee_id', $employeeId)
+            ->latest('id')->get(['field', 'status'])->unique('field');
+        $status = match (true) {
+            $latest->contains('status', 'returned') => 'returned',
+            $latest->contains('status', 'submitted') => 'submitted',
+            count(Revision::FIELDS) === $latest->count() => 'approved',
+            default => 'incomplete',
+        };
+        Employee::query()->whereKey($employeeId)->update(['profile_review_status' => $status]);
+
+        if ($status === 'approved') {
             AuditLog::query()->firstOrCreate([
                 'action' => 'employee.profile_approved',
                 'model_type' => Employee::class,

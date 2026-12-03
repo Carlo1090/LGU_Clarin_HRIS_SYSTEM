@@ -17,14 +17,13 @@ use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
 
-test('HRMO Head deactivation requires a password and reason and revokes employee sessions and codes', function () {
+test('HRMO Head deactivation requires a password and reason and revokes employee sessions', function () {
     config()->set('session.driver', 'database');
     $this->withoutVite();
     $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $record = Employee::factory()->create();
     $employee = User::factory()->for($record)->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $record->forceFill(['user_id' => $employee->id])->save();
-    $code = $employee->activationCodes()->create(['code_hash' => 'fixture-hash', 'expires_at' => now()->addDay()]);
     DB::table('sessions')->insert([
         'id' => 'employee-session', 'user_id' => $employee->id, 'payload' => 'fixture', 'last_activity' => now()->timestamp,
     ]);
@@ -42,7 +41,6 @@ test('HRMO Head deactivation requires a password and reason and revokes employee
 
     $entry = AuditLog::query()->where('action', 'employee.account_deactivated')->sole();
     expect($employee->fresh()->is_active)->toBeFalse()
-        ->and($code->fresh()->revoked_at)->not->toBeNull()
         ->and($entry->user_id)->toBe($head->id)
         ->and($entry->model_id)->toBe($employee->id)
         ->and(json_decode($entry->getRawOriginal('metadata'), true))->toMatchArray([
@@ -55,11 +53,10 @@ test('HRMO Head deactivation requires a password and reason and revokes employee
     expect(Passkeys::allowsLogin(request(), $passkey->setRelation('user', $employee->fresh())))->toBeFalse();
 
     $slip = $this->post(route('hris.employees.reactivate', $record), ['password' => 'password'], ['X-Inertia' => 'true'])
-        ->assertOk()->json('flash.activationSlips.0');
-    $freshCode = $employee->activationCodes()->whereNull('revoked_at')->sole();
+        ->assertOk()->json('flash.temporaryPasswordSlips.0');
     expect($employee->fresh()->is_active)->toBeTrue()
-        ->and($employee->fresh()->password)->toBeNull()
-        ->and(Hash::check(str_replace('-', '', $slip['activation_code']), $freshCode->code_hash))->toBeTrue();
+        ->and($employee->fresh()->must_change_password)->toBeTrue()
+        ->and(Hash::check($slip['temporary_password'], $employee->fresh()->password))->toBeTrue();
     expect(Passkeys::allowsLogin(request(), $passkey->setRelation('user', $employee->fresh())))->toBeFalse();
 });
 

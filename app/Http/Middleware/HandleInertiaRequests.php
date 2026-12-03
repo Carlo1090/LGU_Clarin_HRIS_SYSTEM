@@ -54,15 +54,19 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            'onboardingCopy' => fn () => trans('onboarding'),
             'auth' => [
                 'user' => $request->user(),
             ],
             'isHrmoWorkspace' => fn (): bool => in_array($request->user()?->role?->name, ['HRMO Head', 'HR Office'], true),
             'canViewAttendanceCorrections' => fn (): bool => $request->user() && AttendanceCorrectionController::available($request->user()),
-            'notifications' => fn (): array => $this->notificationFeed($request->user()),
+            'needsProfileApproval' => fn (): bool => $request->user()?->needsProfileApproval() ?? false,
+            'notifications' => fn (): array => $this->notificationFeed($request->user()?->needsProfileApproval() ? null : $request->user()),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'hrisNavigation' => fn (): array => $request->user()
-                ? collect([...PortalController::navigation($request->user()), ...HrisResourceController::navigation()])
+                ? collect($request->user()->needsProfileApproval()
+                    ? [['title' => 'My HR profile', 'href' => route('hris.my-profile', absolute: false)]]
+                    : [...PortalController::navigation($request->user()), ...HrisResourceController::navigation()])
                     ->sortBy(fn (array $item) => self::NAVIGATION_PRIORITY[$item['href']] ?? PHP_INT_MAX)
                     ->values()->all()
                 : [],

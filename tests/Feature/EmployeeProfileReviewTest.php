@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\EmployeePrivacyNoticeVersion;
 use App\Models\EmployeeProfileRevision;
@@ -41,12 +40,6 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
     $save = route('hris.my-profile.draft');
     $queue = route('hris.profile-review.index');
     $this->actingAs($owner)->patchJson($save, $draft)->assertNoContent();
-    AuditLog::query()->create([
-        'user_id' => $owner->id,
-        'action' => 'employee.activation_completed',
-        'model_type' => EmployeePrivacyNoticeVersion::class,
-        'model_id' => $notice->id,
-    ]);
     $this->post($acceptNotice, ['privacy_notice_version_id' => $notice->id])
         ->assertRedirect(route('hris.my-profile'));
     $this->post($submit, ['privacy_notice_version_id' => $notice->id])->assertRedirect(route('hris.my-profile'));
@@ -59,7 +52,7 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
     $this->assertDatabaseCount('employee_profile_revisions', 10);
     $this->actingAs($officer)->get($queue)->assertForbidden();
     $this->actingAs($head);
-    $readQueue = function () use ($queue, $employee): array {
+    $readQueue = function () use ($employee): array {
         $records = [];
         $this->get(route('hris.profile-review.index', ['employee_id' => $employee->id]))
             ->assertOk()->assertInertia(function (AssertableInertia $page) use (&$records): void {

@@ -8,7 +8,6 @@ use App\Http\Controllers\Hris\AttendanceLogImportController;
 use App\Http\Controllers\Hris\BiometricLinkController;
 use App\Http\Controllers\Hris\DailyPunchController;
 use App\Http\Controllers\Hris\DailyTimeRecordController;
-use App\Http\Controllers\Hris\EmployeeActivationController;
 use App\Http\Controllers\Hris\EmployeeCredentialController;
 use App\Http\Controllers\Hris\EmployeeIdentifierRevealController;
 use App\Http\Controllers\Hris\EmployeeImportController;
@@ -24,11 +23,6 @@ use App\Http\Middleware\EnsureHrisAccountReady;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
-
-Route::middleware('guest')->group(function () {
-    Route::get('activate', [EmployeeActivationController::class, 'create'])->name('employee.activate');
-    Route::post('activate', [EmployeeActivationController::class, 'store'])->name('employee.activate.store');
-});
 
 Route::middleware(['guest', 'throttle:10,1'])->group(function () {
     Route::get('auth/google', [GoogleLoginController::class, 'redirect'])->name('google.redirect');
@@ -78,10 +72,8 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
     Route::put('hris/employees/import/template', [EmployeeImportController::class, 'updateTemplate'])->name('hris.employees.import.template.update');
     Route::post('hris/employees/import/preview', [EmployeeImportController::class, 'preview'])->name('hris.employees.import.preview');
     Route::post('hris/employees/import', [EmployeeImportController::class, 'store'])->name('hris.employees.import.store');
-    Route::post('hris/employees/{employee}/activation-code', [EmployeeCredentialController::class, 'reissue'])
-        ->middleware('throttle:10,1')->whereNumber('employee')->name('hris.employees.activation.reissue');
-    Route::post('hris/employees/activation-slips/print', [EmployeeCredentialController::class, 'print'])
-        ->name('hris.employees.activation.print');
+    Route::post('hris/employees/{employee}/reset-password', [EmployeeCredentialController::class, 'resetPassword'])
+        ->middleware('throttle:10,1')->whereNumber('employee')->name('hris.employees.password.reset');
 
     Route::prefix('hris')->name('hris.')->group(function () {
         require app_path('Attendance/routes.php');

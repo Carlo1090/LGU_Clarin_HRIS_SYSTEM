@@ -3,6 +3,9 @@
 use App\Models\User;
 
 return [
+    'temp_password_ttl_days' => (int) env('AUTH_TEMP_PASSWORD_TTL_DAYS', 7),
+    'require_2fa_roles' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_REQUIRE_2FA_ROLES', ''))))),
+    'google_login_enabled' => (bool) env('AUTH_GOOGLE_LOGIN_ENABLED', false),
 
     /*
     |--------------------------------------------------------------------------

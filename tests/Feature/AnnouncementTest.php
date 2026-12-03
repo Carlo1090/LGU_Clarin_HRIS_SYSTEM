@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\ExpireIdleHrisSession;
 use App\Models\Announcement;
+use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -34,7 +35,11 @@ class AnnouncementTest extends TestCase
         }
 
         foreach (Role::query()->get() as $role) {
-            $this->actingAs(User::factory()->for($role)->create())
+            $factory = User::factory()->for($role);
+            if ($role->name === 'Employee') {
+                $factory = $factory->for(Employee::factory()->state(['profile_review_status' => 'approved']));
+            }
+            $this->actingAs($factory->create())
                 ->get(route('dashboard'))->assertOk()
                 ->assertInertia(fn ($page) => $page->component('dashboard')
                     ->has('announcements', 2)
@@ -50,7 +55,7 @@ class AnnouncementTest extends TestCase
         $this->withoutVite();
         $this->travelTo(Date::parse('2026-11-24 04:00:00 UTC'));
         $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
-        $employee = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+        $employee = User::factory()->for(Employee::factory()->state(['profile_review_status' => 'approved']))->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
         $store = route('hris.resources.store', ['resource' => 'announcements']);
         $data = [
             'title' => 'Office assembly',

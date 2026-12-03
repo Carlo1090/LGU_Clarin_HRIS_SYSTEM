@@ -32,7 +32,7 @@ test('identifier encryption can be counted, resumed, and reversed', function () 
 });
 
 test('full identifiers require password re-entry and authorized ownership', function () {
-    $employee = Employee::factory()->create(['tin' => '001234567']);
+    $employee = Employee::factory()->create(['profile_review_status' => 'approved', 'tin' => '001234567']);
     $owner = User::factory()->for($employee)->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $officer = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);

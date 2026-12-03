@@ -1,5 +1,5 @@
 import WorkspaceHeader from '@/components/workspace-header';
-import { Head, useForm } from '@inertiajs/react';
+import { Head, useForm, usePage } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,9 @@ import { Label } from '@/components/ui/label';
 import { store } from '@/routes/hris/invitations';
 
 export default function InviteAccount({ roles }: { roles: string[] }) {
+    const { onboardingCopy: copy } = usePage<{
+        onboardingCopy: Record<string, string>;
+    }>().props;
     const form = useForm({
         employee_number: '',
         email: '',
@@ -26,7 +29,7 @@ export default function InviteAccount({ roles }: { roles: string[] }) {
             <main className="workspace-page workspace-invite max-w-xl">
                 <WorkspaceHeader
                     title="Invite an employee"
-                    description="Use an existing employee record. The employee will set a password, verify their email, and enroll in two-factor authentication."
+                    description="Use an existing employee record to set up an account."
                 />
                 <form
                     onSubmit={submit}
@@ -96,11 +99,14 @@ export default function InviteAccount({ roles }: { roles: string[] }) {
                         <InputError message={form.errors.approval_reference} />
                     </div>
                     <p className="text-sm text-muted-foreground">
-                        An email address is needed to deliver the one-time
-                        password setup link.
+                        {form.data.role === 'Employee'
+                            ? copy.employee_invite_slip
+                            : 'Enter an email address to send a password setup link.'}
                     </p>
                     <Button disabled={form.processing}>
-                        Send account setup email
+                        {form.data.role === 'Employee'
+                            ? copy.create_employee_account
+                            : 'Send account setup email'}
                     </Button>
                 </form>
             </main>

@@ -6,7 +6,6 @@ use App\Models\Employee;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -32,23 +31,6 @@ test('a pending account cannot sign in with its employee number and a password',
     ])->assertSessionHasErrors('email');
 
     $this->assertGuest();
-});
-
-test('activation codes keep the issuer and hide the stored hash from serialization', function () {
-    $employeeAccount = User::factory()->create();
-    $issuer = User::factory()->create();
-
-    $code = $employeeAccount->activationCodes()->create([
-        'issued_by' => $issuer->id,
-        'code_hash' => Hash::make('test-code'),
-        'expires_at' => now()->addDay(),
-    ])->refresh();
-
-    expect((int) $code->issued_by)->toBe($issuer->id)
-        ->and(Hash::check('test-code', $code->code_hash))->toBeTrue()
-        ->and($code->toArray())->not->toHaveKey('code_hash')
-        ->and($code->used_at)->toBeNull()
-        ->and($code->revoked_at)->toBeNull();
 });
 
 test('biometric matching uses effective boundaries independently of audit timestamps', function () {

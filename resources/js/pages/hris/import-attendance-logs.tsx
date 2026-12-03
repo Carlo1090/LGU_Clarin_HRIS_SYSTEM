@@ -191,7 +191,7 @@ export default function ImportAttendanceLogs({
                 // The connection listener explains the uncertain result; the server may have received the file.
             },
             onSuccess: () => {
-                notification.success('Attendance log submitted.');
+                notification.success('Attendance log imported.');
                 form.reset();
                 if (inputRef.current) {
                     inputRef.current.value = '';
@@ -200,13 +200,15 @@ export default function ImportAttendanceLogs({
         });
     }
 
-    async function updateExclusion() {
-        if (!batch || changingExclusion) return;
-        const excluded = !batch.excluded_at;
+    async function updateExclusion(
+        file: Pick<ImportBatchSummary, 'id' | 'file_name' | 'excluded_at'>,
+    ) {
+        if (changingExclusion) return;
+        const excluded = !file.excluded_at;
         const action = excluded ? 'Exclude' : 'Restore';
 
         const reason = window
-            .prompt(`${action} "${batch.file_name}". Enter the reason.`)
+            .prompt(`${action} "${file.file_name}". Enter the reason.`)
             ?.trim();
         if (reason === undefined) return;
         if (reason.length === 0 || reason.length > 1000) {
@@ -219,7 +221,7 @@ export default function ImportAttendanceLogs({
         if (
             excluded &&
             !(await feedback.confirm(
-                `Remove "${batch.file_name}" from attendance calculations? Its original punches will stay in import history and can be restored.`,
+                `Remove "${file.file_name}" from attendance calculations? Its original punches will stay in import history and can be restored.`,
                 'Remove from attendance',
             ))
         ) {
@@ -228,7 +230,7 @@ export default function ImportAttendanceLogs({
 
         setActionError('');
         router.patch(
-            `${logsUrl}/${batch.id}/exclusion`,
+            `${logsUrl}/${file.id}/exclusion`,
             { ...currentFilters, excluded, reason },
             {
                 preserveScroll: true,
@@ -350,6 +352,53 @@ export default function ImportAttendanceLogs({
                 </div>
             )}
 
+            {completedBatches.length > 0 && (
+                <section className="workspace-panel space-y-3 p-4">
+                    <h2 className="font-semibold">Manage imported files</h2>
+                    {actionError && (
+                        <p role="alert" className="text-sm text-destructive">
+                            {actionError}
+                        </p>
+                    )}
+                    {matchingFiles.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                            No matching files.
+                        </p>
+                    ) : (
+                        <ul className="divide-y">
+                            {matchingFiles.map((file) => (
+                                <li
+                                    key={file.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 py-2"
+                                >
+                                    <span className="break-all">
+                                        #{file.id} {file.file_name}
+                                    </span>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                            file.excluded_at
+                                                ? 'outline'
+                                                : 'destructive'
+                                        }
+                                        aria-label={`${file.excluded_at ? 'Restore' : 'Remove'} import #${file.id} ${file.file_name}`}
+                                        onClick={() =>
+                                            void updateExclusion(file)
+                                        }
+                                        disabled={changingExclusion}
+                                    >
+                                        {file.excluded_at
+                                            ? 'Restore'
+                                            : 'Remove from attendance'}
+                                    </Button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </section>
+            )}
+
             {batch && (
                 <section
                     className="workspace-panel space-y-3 p-5"
@@ -372,19 +421,6 @@ export default function ImportAttendanceLogs({
                                     Confirm and show all IDs
                                 </Button>
                             )}
-                            {batch.status === 'completed' && (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={updateExclusion}
-                                    disabled={changingExclusion}
-                                >
-                                    {batch.excluded_at
-                                        ? 'Restore imported logs'
-                                        : 'Remove from attendance'}
-                                </Button>
-                            )}
                         </div>
                     </div>
                     <p className="text-sm break-all text-muted-foreground">
@@ -393,11 +429,6 @@ export default function ImportAttendanceLogs({
                     </p>
                     {batch.acknowledged_at && (
                         <p className="text-sm">Confirmed</p>
-                    )}
-                    {actionError && (
-                        <p role="alert" className="text-sm text-destructive">
-                            {actionError}
-                        </p>
                     )}
                     {batch.status === 'processing' && (
                         <p
@@ -414,6 +445,27 @@ export default function ImportAttendanceLogs({
                                 ? `: ${batch.error_message}`
                                 : '.'}
                         </p>
+                    )}
+                    {batch.status === 'completed' && (
+                        <div role="status" className="space-y-2 text-sm">
+                            <p>
+                                Import complete. {batch.inserted_count} rows
+                                imported and{' '}
+                                {batch.duplicate_count + batch.invalid_count}{' '}
+                                skipped.
+                                {batch.recompute_summary?.date_range
+                                    ? ` Dates covered: ${batch.recompute_summary.date_range.from} to ${batch.recompute_summary.date_range.to}.`
+                                    : ' No punch dates available for this batch.'}
+                            </p>
+                            {batch.daily_url && (
+                                <a
+                                    className="font-medium underline"
+                                    href={batch.daily_url}
+                                >
+                                    View daily punches for this import
+                                </a>
+                            )}
+                        </div>
                     )}
                     <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
                         {[

@@ -8,7 +8,7 @@ use App\Attendance\Services\AttendanceRecomputer;
 use App\Attendance\Services\ScheduleResolver;
 use App\Casts\EmployeeIdentifier;
 use App\Http\Controllers\Controller;
-use App\Http\Responses\EmployeeActivationSlips;
+use App\Http\Responses\EmployeePasswordSlips;
 use App\Models\Announcement;
 use App\Models\Applicant;
 use App\Models\AttendanceCorrection;
@@ -577,7 +577,7 @@ class HrisResourceController extends Controller
 
         $canManage = $resource !== 'leave-applications' && Gate::allows('manage-hris-resource', $resource);
         $canEditEmployeeEmail = $resource === 'employees' && $canManage;
-        $canIssueCodes = $resource === 'employees' && in_array($request->user()->role?->name, ['HR Office', 'HRMO Head'], true);
+        $canResetPasswords = $resource === 'employees' && in_array($request->user()->role?->name, ['HR Office', 'HRMO Head'], true);
         if ($canEditEmployeeEmail) {
             $query->with('user:id,email,role_id,password,is_active', 'user.role:id,name');
         }
@@ -619,9 +619,8 @@ class HrisResourceController extends Controller
                 + collect($accountFields)->mapWithKeys(fn ($field) => [$field.'_avatar' => $accountAvatars->get($record->getAttribute($field))])->all()
                 + ($canLinkBiometricIds ? $record->only(['biometric_id', 'biometric_status', 'biometric_note', 'biometric_locked']) : [])
                 + ($canEditEmployeeEmail && $record instanceof Employee && $record->user?->role?->name === 'Employee' ? ['account_email' => $record->user->email] : [])
-                + ($canIssueCodes && $record instanceof Employee && $record->user?->role?->name === 'Employee' && $record->user->is_active ? [
-                    'can_reissue_activation' => true,
-                    'can_revoke_activation_sessions' => $request->user()->role->name === 'HRMO Head',
+                + ($canResetPasswords && $record instanceof Employee && $record->user?->role?->name === 'Employee' && $record->user->is_active ? [
+                    'can_reset_password' => true,
                     'can_deactivate_account' => $request->user()->role->name === 'HRMO Head',
                 ] : [])
                 + ($resource === 'employees' ? ['work_schedule' => $scheduleLabels->get($record->getKey())] : [])
@@ -646,7 +645,8 @@ class HrisResourceController extends Controller
         abort_unless($employee !== null, 404);
         $employee->load(['department', 'plantillaItem.department']);
         $item = $employee->plantillaItem;
-        $draft = $request->user()->role?->name === 'Employee'
+        $waitingForReview = $employee->profile_review_status === 'submitted';
+        $draft = $request->user()->role?->name === 'Employee' && ! $waitingForReview
             ? (EmployeeProfileDraft::query()->find($employee->id)->values ?? [])
             : null;
         $privateDraftFields = ['tin', 'gsis_bp_number', 'pwd_id_number', 'solo_parent_id_number'];
@@ -659,7 +659,8 @@ class HrisResourceController extends Controller
             ->where('employee_id', $employee->id)->where('notice_version_id', $notice->id)->first()?->accepted_at;
 
         return Inertia::render('hris/my-profile', [
-            'identifierRevealEmployeeId' => $request->user()->role?->name === 'Employee' ? $employee->id : null,
+            'reviewStatusMessage' => $waitingForReview ? __('onboarding.waiting_for_review') : null,
+            'identifierRevealEmployeeId' => $request->user()->role?->name === 'Employee' && ! $request->user()->needsProfileApproval() ? $employee->id : null,
             'draft' => $draft === null ? null : collect($draft)->except($privateDraftFields)->all(),
             'savedPrivateDraftFields' => $draft === null ? [] : collect($draft)->only($privateDraftFields)->filter()->keys()->all(),
             'reviewFields' => $draft === null ? [] : EmployeeProfileRevision::query()->where('employee_id', $employee->id)
@@ -757,7 +758,7 @@ class HrisResourceController extends Controller
             $email = filled($input['account_email'] ?? null) ? Str::lower($input['account_email']) : null;
             unset($input['account_email']);
 
-            return EmployeeActivationSlips::respond($request, [$accounts->create($input, $email, $request->user())]);
+            return EmployeePasswordSlips::respond($request, [$accounts->create($input, $email, $request->user())]);
         }
         $config = $this->resourceConfig($resource);
         $model = $config['model'];

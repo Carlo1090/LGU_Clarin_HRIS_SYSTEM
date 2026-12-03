@@ -66,7 +66,6 @@ export default function ImportEmployees({
     const upload = useForm<{ file: File | null }>({ file: null });
     const apply = useForm({
         token: token ?? '',
-        expiry_days: '14',
         password: '',
     });
     const templateForm = useForm({ columns, status_options: statusOptions });
@@ -515,24 +514,6 @@ export default function ImportEmployees({
                             className="workspace-panel flex flex-wrap items-end gap-3 p-4"
                         >
                             <input type="hidden" value={token} readOnly />
-                            <label className="space-y-1 text-sm">
-                                <span>Activation code expiry in days</span>
-                                <Input
-                                    type="number"
-                                    min="1"
-                                    required
-                                    value={apply.data.expiry_days}
-                                    onChange={(event) =>
-                                        apply.setData(
-                                            'expiry_days',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <InputError
-                                    message={apply.errors.expiry_days}
-                                />
-                            </label>
                             <InputError message={apply.errors.token} />
                             <label className="space-y-1 text-sm">
                                 <span>

@@ -491,6 +491,7 @@ class HrisResourceTest extends TestCase
 
     public function test_manual_employee_creation_rejects_status_values_outside_the_dropdowns(): void
     {
+        config(['session.driver' => 'database']);
         $this->seed();
         $user = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
         $url = route('hris.resources.store', ['resource' => 'employees']);
@@ -503,33 +504,27 @@ class HrisResourceTest extends TestCase
         $this->actingAs($user)->post($url, $record)->assertSessionHasErrors(['employment_status', 'appointment_status']);
         $this->actingAs($user)->post($url, array_merge($record, ['employment_status' => 'active', 'appointment_status' => 'CT', 'password' => 'password']))
             ->assertOk()->assertInertia(fn ($page) => $page->component('hris/employee-onboarding-result')
-            ->hasFlash('activationSlips.0.employee_number', '0042')
-            ->hasFlash('activationSlips.0.activation_code'));
+            ->hasFlash('temporaryPasswordSlips.0.employee_number', '0042')
+            ->hasFlash('temporaryPasswordSlips.0.temporary_password'));
         $employee = Employee::query()->where('employee_number', '0042')->firstOrFail();
         $account = User::query()->where('employee_id', $employee->id)->firstOrFail();
         $this->assertSame('CT', $employee->appointment_status);
         $this->assertNull($account->email);
-        $this->assertNull($account->password);
+        $this->assertTrue($account->must_change_password);
         $this->actingAs($user)->get(route('hris.resources.index', ['resource' => 'employees']))
-            ->assertOk()->assertInertia(fn ($page) => $page->missingFlash('activationSlips'));
+            ->assertOk()->assertInertia(fn ($page) => $page->missingFlash('temporaryPasswordSlips'));
 
-        $initialCode = $account->activationCodes()->firstOrFail();
+        $initialHash = $account->password;
         $officer = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Office')->value('id')]);
-        $this->actingAs($officer)->post(route('hris.employees.activation.reissue', $employee), ['password' => 'password'])
-            ->assertOk()->assertInertia(fn ($page) => $page
-            ->where('reissued', true)->hasFlash('activationSlips.0.activation_code'));
-        $this->assertNotNull($initialCode->refresh()->revoked_at);
-        $replacement = $account->activationCodes()->whereNull('revoked_at')->sole();
-        $this->post(route('hris.employees.activation.print'), ['issuances' => [$replacement->id]])->assertNoContent();
-        $this->assertDatabaseHas('audit_logs', ['user_id' => $officer->id, 'action' => 'employee.activation_code_reissued']);
-        $this->assertDatabaseHas('audit_logs', ['user_id' => $officer->id, 'action' => 'employee.activation_slips_print_requested']);
-        $this->post(route('hris.employees.activation.reissue', $employee))->assertOk();
-        $this->travel(5)->minutes();
-        $this->post(route('hris.employees.activation.reissue', $employee))->assertSessionHasErrors('password');
-        $this->actingAs($user)->post(route('hris.employees.activation.print'), ['issuances' => [$replacement->id]])->assertForbidden();
+        $this->actingAs($officer)->post(route('hris.employees.password.reset', $employee), [
+            'password' => 'password', 'reason' => 'New credential requested',
+        ])->assertOk()->assertInertia(fn ($page) => $page
+            ->where('reissued', true)->hasFlash('temporaryPasswordSlips.0.temporary_password'));
+        $this->assertNotSame($initialHash, $account->refresh()->password);
+        $this->assertDatabaseHas('audit_logs', ['user_id' => $officer->id, 'action' => 'employee.password_reset']);
 
         $account->forceFill(['email' => 'old@example.com', 'email_verified_at' => now()])->save();
-        $this->actingAs($user)->get(route('hris.resources.index', ['resource' => 'employees']))
+        $this->actingAs($user)->withSession(['password_hash_web' => $user->password])->get(route('hris.resources.index', ['resource' => 'employees']))
             ->assertOk()->assertInertia(fn ($page) => $page
             ->where('records.data.0.account_email', 'old@example.com'));
 

@@ -84,7 +84,7 @@ class AccountInvitationTest extends TestCase
         $this->assertDatabaseCount('users', 1);
     }
 
-    public function test_hrmo_head_can_invite_employee_accounts_by_email(): void
+    public function test_hrmo_head_can_create_employee_accounts_without_email(): void
     {
         $this->seed();
         $actor = User::factory()->create([
@@ -96,10 +96,10 @@ class AccountInvitationTest extends TestCase
         $employee = Employee::factory()->for(Department::query()->where('code', 'HEALTH')->firstOrFail())->create();
         $this->actingAs($actor)->withSession(['auth.password_confirmed_at' => time()])->post(route('hris.invitations.store'), [
             'employee_number' => $employee->employee_number,
-            'email' => 'employee@example.com',
             'role' => 'Employee',
             'approval_reference' => 'TEST-APPROVAL',
-        ])->assertSessionHasNoErrors()->assertRedirect();
+        ], ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('flash.temporaryPasswordSlips.0.employee_number', $employee->employee_number);
         $this->assertDatabaseCount('users', 2);
+        $this->assertNull($employee->refresh()->user->email);
     }
 }

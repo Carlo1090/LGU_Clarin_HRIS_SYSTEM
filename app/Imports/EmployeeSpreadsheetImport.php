@@ -20,7 +20,7 @@ use SimpleXMLElement;
 use XMLReader;
 use ZipArchive;
 
-/** @phpstan-import-type ActivationSlip from EmployeeAccountCreator */
+/** @phpstan-import-type PasswordSlip from EmployeeAccountCreator */
 class EmployeeSpreadsheetImport
 {
     public function __construct(private EmployeeImportTemplate $template, private EmployeeAccountCreator $accounts) {}
@@ -166,9 +166,9 @@ class EmployeeSpreadsheetImport
 
     /**
      * @param  list<array<string, mixed>>  $rows
-     * @return array{rejected: list<array{row: int, errors: list<string>}>, credentials: list<ActivationSlip>}
+     * @return array{rejected: list<array{row: int, errors: list<string>}>, credentials: list<PasswordSlip>}
      */
-    public function commit(array $rows, User $actor, int $expiryDays): array
+    public function commit(array $rows, User $actor): array
     {
         $credentials = $rejected = [];
 
@@ -185,7 +185,7 @@ class EmployeeSpreadsheetImport
                 }
 
                 try {
-                    $credentials[] = $this->accounts->create($attributes, $data['email'], $actor, $expiryDays);
+                    $credentials[] = $this->accounts->create($attributes, $data['email'], $actor);
 
                     continue;
                 } catch (ValidationException $exception) {

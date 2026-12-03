@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
-use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -42,10 +42,35 @@ class DailyPunchController
 
     public function index(Request $request): Response
     {
+        Gate::authorize('view-hris-resource', 'attendance');
+        $sessionKey = 'attendance.daily_filters.'.$request->user()->id;
+        $explicit = $request->hasAny(['start_date', 'end_date', 'employee', 'department', 'flags_only'])
+            || ($request->has('month') && ! $request->has('month_default'));
+        if (! $explicit && ($saved = $request->session()->get($sessionKey))) {
+            if (isset($saved['employee']) && ! Employee::query()->whereKey($saved['employee'])->exists()) {
+                unset($saved['employee']);
+            }
+            if (isset($saved['department']) && ! Department::query()->whereKey($saved['department'])->exists()) {
+                unset($saved['department']);
+            }
+
+            return to_route('hris.attendance.daily-punches.index', $saved)
+                ->header('Cache-Control', 'private, no-store');
+        }
         $data = $this->pageData($request);
         unset($data['allRows']);
+        $bounds = AttendancePunch::query()->included()->toBase()
+            ->selectRaw('MIN(punched_at) AS first_punch, MAX(punched_at) AS last_punch')->first();
+        $data['dataRange'] = $bounds?->last_punch === null ? null : [
+            'from' => substr($bounds->first_punch, 0, 10),
+            'to' => substr($bounds->last_punch, 0, 10),
+        ];
+        if ($explicit) {
+            $request->session()->put($sessionKey, array_filter($data['filters'], static fn ($value) => $value !== null));
+        }
 
-        return Inertia::render('hris/daily-punches', $data);
+        return Inertia::render('hris/daily-punches', $data)->toResponse($request)
+            ->header('Cache-Control', 'private, no-store');
     }
 
     private function dateFromGroupKey(string $key): string
@@ -64,6 +89,7 @@ class DailyPunchController
 
     public function export(Request $request): StreamedResponse
     {
+        Gate::authorize('view-hris-resource', 'attendance');
         $data = $this->pageData($request);
         $xml = $this->workbook($data['allRows']);
         $filename = 'attendance-punches-'.$data['filters']['start_date'].'-to-'.$data['filters']['end_date'].'.xml';
@@ -90,7 +116,6 @@ class DailyPunchController
     private function pageData(Request $request): array
     {
         $user = $request->user();
-        Gate::authorize('view-hris-resource', 'attendance');
         $input = $request->validate([
             'start_date' => ['sometimes', 'required', 'date_format:Y-m-d', 'regex:/^[1-9][0-9]{3}-/'],
             'end_date' => ['sometimes', 'required', 'date_format:Y-m-d', 'regex:/^[1-9][0-9]{3}-/'],
@@ -124,14 +149,14 @@ class DailyPunchController
             return $attendance->workDateFor($employee->id, $punch->punched_at, $windows[$employee->id]);
         };
         $fallbackDate = now(config('attendance.timezone'))->toDateString();
-        if (! isset($input['start_date']) && ! isset($input['end_date']) && ! isset($input['month'])) {
-            $latest = (clone $query)->reorder('punched_at', 'desc')->first();
+        $explicitMonth = $request->has('month_default') ? null : ($input['month'] ?? null);
+        if (! isset($input['start_date']) && ! isset($input['end_date']) && $explicitMonth === null) {
+            $latest = AttendancePunch::query()->included()->withEffectiveEmployee()->latest('punched_at')->first();
             $fallbackDate = $latest === null ? $fallbackDate : $workDateFor($latest);
         }
-        $monthStart = isset($input['month']) ? $input['month'].'-01' : null;
-        $monthEnd = $monthStart ? Date::parse($monthStart)->endOfMonth()->toDateString() : null;
-        $startDate = (string) ($input['start_date'] ?? $input['end_date'] ?? $monthStart ?? $fallbackDate);
-        $endDate = (string) ($input['end_date'] ?? $input['start_date'] ?? $monthEnd ?? $fallbackDate);
+        $monthStart = ($explicitMonth ?? substr($fallbackDate, 0, 7)).'-01';
+        $startDate = (string) ($input['start_date'] ?? $input['end_date'] ?? $monthStart);
+        $endDate = (string) ($input['end_date'] ?? $input['start_date'] ?? Date::parse($monthStart)->endOfMonth()->toDateString());
 
         $groups = $query->whereBetween('punched_at', [
             Date::parse($startDate)->subDays($attendance->earlyDays())->startOfDay(),
@@ -263,8 +288,15 @@ class DailyPunchController
         $lastPage = max(1, (int) ceil($rows->count() / $perPage));
         $firstLink = max(1, $page - 2);
         $lastLink = min($lastPage, $page + 2);
-        $pageUrl = static function (int $number) use ($request): string {
-            $query = [...$request->query(), 'page' => $number];
+        $filters = [
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'employee' => isset($input['employee']) ? (int) $input['employee'] : null,
+            'department' => isset($input['department']) ? (int) $input['department'] : null,
+            'flags_only' => $input['flags_only'] ?? null,
+        ];
+        $pageUrl = static function (int $number) use ($request, $filters): string {
+            $query = [...$filters, 'page' => $number];
 
             return $request->url().'?'.http_build_query($query);
         };
@@ -305,13 +337,7 @@ class DailyPunchController
 
         $data = [
             'rows' => $paginated,
-            'filters' => [
-                'start_date' => $startDate,
-                'end_date' => $endDate,
-                'employee' => isset($input['employee']) ? (int) $input['employee'] : null,
-                'department' => isset($input['department']) ? (int) $input['department'] : null,
-                'flags_only' => isset($input['flags_only']) ? (string) $input['flags_only'] : null,
-            ],
+            'filters' => $filters,
             'employees' => $employees,
             'departments' => $departments,
             'departmentUnavailable' => false,

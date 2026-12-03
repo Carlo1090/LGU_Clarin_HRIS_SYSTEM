@@ -76,7 +76,7 @@ test('attendance logs import directly on selection, reject malformed rows, and s
     ])->assertSessionHasNoErrors()->assertRedirect();
     $this->assertDatabaseHas('attendance_imports', ['file_name' => 'renamed.dat', 'inserted_count' => 0, 'duplicate_count' => 3]);
     expect(AttendanceImport::query()->where('file_name', 'renamed.dat')->firstOrFail()->recompute_summary)
-        ->toBe(['employees_affected' => 0, 'unlinked_machine_ids' => [15, 7]]);
+        ->toBe(['employees_affected' => 0, 'unlinked_machine_ids' => [15, 7], 'date_range' => ['from' => '2026-10-18', 'to' => '2026-10-19']]);
     $this->assertDatabaseCount('attendance_punches', 3);
 
     $this->post($url, [
@@ -147,7 +147,7 @@ test('an overnight out punch imported separately recomputes the shift start date
     $this->get('/hris/attendance/daily-punches?start_date=2026-11-25&end_date=2026-11-25')
         ->assertInertia(fn (Assert $page) => $page->has('rows.data', 0));
     expect(AttendanceImport::query()->where('file_name', 'night-end.dat')->firstOrFail()->recompute_summary)
-        ->toBe(['employees_affected' => 1, 'unlinked_machine_ids' => []]);
+        ->toBe(['employees_affected' => 1, 'unlinked_machine_ids' => [], 'date_range' => ['from' => '2026-11-24', 'to' => '2026-11-25']]);
 });
 
 test('attendance log list can filter assigned biometric IDs', function () {
@@ -184,7 +184,7 @@ test('import acknowledgement survives tab changes and implicit month follows inc
     $this->withoutVite();
     $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 2));
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
-    $employee = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $employee = User::factory()->for(Employee::factory()->state(['profile_review_status' => 'approved']))->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $url = '/hris/attendance/logs';
     $before = AttendancePunch::query()->count();
     $this->actingAs($hr)->post($url, [
@@ -214,7 +214,7 @@ test('import acknowledgement survives tab changes and implicit month follows inc
 
 test('HR can exclude and restore an import without deleting source punches or manual attendance', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
-    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $head = User::factory()->for(Employee::factory()->state(['profile_review_status' => 'approved']))->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['date_hired' => '2020-01-01', 'biometric_id' => 15, 'biometric_locked' => true]);
     $otherEmployee = Employee::factory()->create(['date_hired' => '2020-01-01', 'biometric_id' => 16]);
     DepartmentSchedule::query()->create([
@@ -433,7 +433,7 @@ test('pending biometric links can be verified without changing a locked or stale
 });
 
 test('employees cannot import logs or view or edit biometric IDs', function () {
-    $employee = Employee::factory()->create();
+    $employee = Employee::factory()->create(['profile_review_status' => 'approved']);
     $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id, 'employee_id' => $employee->id]);
     $this->actingAs($head)->get('/hris/attendance/logs')->assertForbidden();
     $this->post('/hris/attendance/logs')->assertForbidden();

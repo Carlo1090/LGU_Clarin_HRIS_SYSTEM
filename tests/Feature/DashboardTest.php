@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -32,7 +33,11 @@ class DashboardTest extends TestCase
         $this->seed();
 
         foreach (Role::query()->get() as $role) {
-            $this->actingAs(User::factory()->for($role)->create())
+            $factory = User::factory()->for($role);
+            if ($role->name === 'Employee') {
+                $factory = $factory->for(Employee::factory()->state(['profile_review_status' => 'approved']));
+            }
+            $this->actingAs($factory->create())
                 ->get(route('dashboard'))->assertOk()
                 ->assertInertia(fn ($page) => $page->component('dashboard')
                     ->where('role', $role->name)
