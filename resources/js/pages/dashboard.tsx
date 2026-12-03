@@ -79,7 +79,9 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { downloadDashboardReport } from '@/lib/dashboard-report';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
 import type { DashboardAnalytics, DashboardMetric } from '@/types/dashboard';
 
 type Props = {
@@ -145,76 +147,6 @@ function statusStyle(status: string) {
     )
         return 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300';
     return 'border-border bg-muted text-muted-foreground';
-}
-
-function downloadReport(
-    cards: DashboardMetric[],
-    analytics: DashboardAnalytics,
-) {
-    const rows: (string | number)[][] = [
-        ['LGU Clarin HRIS dashboard'],
-        ['Scope', analytics.scope],
-        ['Reporting period', analytics.period.label],
-        [],
-        ['Current metric', 'Value'],
-        ...cards.map((card) => [card.label, card.value]),
-        [],
-        [analytics.distribution.title, 'Count'],
-        ...analytics.distribution.data.map((item) => [item.label, item.value]),
-        [],
-        [
-            analytics.bars.title,
-            ...analytics.bars.series.map((item) => item.label),
-        ],
-        ...analytics.bars.data.map((item) => [
-            item.period,
-            ...analytics.bars.series.map((series) => item[series.key] ?? 0),
-        ]),
-        [],
-        [analytics.activity.title, 'Count'],
-        ...analytics.activity.data.map((item) => [
-            item.period,
-            item.value ?? 0,
-        ]),
-        [],
-        [analytics.records.title, analytics.records.description],
-        [
-            'Reference',
-            'Name / record',
-            'Type',
-            'Date',
-            'Status',
-            analytics.records.valueLabel,
-        ],
-        ...analytics.records.data.map((row) => [
-            row.reference,
-            row.subject,
-            row.description,
-            row.date ?? '',
-            statusLabel(row.status),
-            row.value,
-        ]),
-    ];
-    const csv = rows
-        .map((row) =>
-            row
-                .map((value) => {
-                    let cell = String(value);
-                    if (typeof value === 'string' && /^[=+\-@\t\r]/.test(cell))
-                        cell = `'${cell}`;
-                    return `"${cell.replace(/"/g, '""')}"`;
-                })
-                .join(','),
-        )
-        .join('\r\n');
-    const url = URL.createObjectURL(
-        new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' }),
-    );
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `clarin-dashboard-${analytics.period.start}-${analytics.period.end}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function AnalyticsCard({
@@ -331,6 +263,7 @@ export default function Dashboard({
     const [status, setStatus] = useState('all');
     const [page, setPage] = useState(1);
     const [loading, setLoading] = useState(false);
+    const [exporting, setExporting] = useState(false);
     const [columns, setColumns] = useState({
         status: true,
         date: true,
@@ -380,7 +313,11 @@ export default function Dashboard({
         currentPage * 5,
     );
     const statuses = [
-        ...new Set(analytics.records.data.map((row) => row.status).filter(value => value && value !== 'all')),
+        ...new Set(
+            analytics.records.data
+                .map((row) => row.status)
+                .filter((value) => value && value !== 'all'),
+        ),
     ].sort();
     const hasBars = analytics.bars.data.some((row) =>
         analytics.bars.series.some(
@@ -461,13 +398,29 @@ export default function Dashboard({
                             type="button"
                             size="sm"
                             className="dashboard-action h-8 rounded-md text-[11px]"
-                            onClick={() => downloadReport(cards, analytics)}
+                            disabled={exporting || loading}
+                            onClick={async () => {
+                                setExporting(true);
+                                try {
+                                    await downloadDashboardReport(
+                                        cards,
+                                        analytics,
+                                        statusLabel,
+                                    );
+                                } catch {
+                                    toast.error(
+                                        'Could not export the dashboard report.',
+                                    );
+                                } finally {
+                                    setExporting(false);
+                                }
+                            }}
                         >
                             <ArrowDownToLine
                                 className="size-3.5"
                                 aria-hidden="true"
                             />{' '}
-                            Export report
+                            {exporting ? 'Exporting…' : 'Export report'}
                         </Button>
                     </div>
                 </header>
@@ -607,7 +560,6 @@ export default function Dashboard({
                                 })}
                             </div>
                         </section>
-
                     </>
                 )}
 
@@ -663,7 +615,7 @@ export default function Dashboard({
                                 <div className="relative">
                                     <ChartContainer
                                         config={activityConfig}
-                                        className="aspect-auto h-[14.375rem] min-h-[14.375rem] w-full"
+                                        className="aspect-auto h-56 w-full sm:h-64"
                                     >
                                         <AreaChart
                                             accessibilityLayer
@@ -671,7 +623,7 @@ export default function Dashboard({
                                             margin={{
                                                 top: 12,
                                                 right: 8,
-                                                left: -10,
+                                                left: 0,
                                                 bottom: 0,
                                             }}
                                         >
@@ -704,15 +656,15 @@ export default function Dashboard({
                                                 tickLine={false}
                                                 axisLine={false}
                                                 tickMargin={12}
-                                                tick={{ fontSize: 10 }}
-                                                minTickGap={12}
+                                                tick={{ fontSize: 11 }}
+                                                minTickGap={16}
                                             />
                                             <YAxis
                                                 tickLine={false}
                                                 axisLine={false}
                                                 allowDecimals={false}
                                                 width={42}
-                                                tick={{ fontSize: 10 }}
+                                                tick={{ fontSize: 11 }}
                                             />
                                             <ChartTooltip
                                                 content={
@@ -928,15 +880,15 @@ export default function Dashboard({
                                 <div className="relative">
                                     <ChartContainer
                                         config={barsConfig}
-                                        className="aspect-auto h-[11.5625rem] min-h-[11.5625rem] w-full"
+                                        className="aspect-auto h-52 w-full sm:h-60"
                                     >
                                         <BarChart
                                             accessibilityLayer
                                             data={analytics.bars.data}
                                             margin={{
                                                 top: 8,
-                                                right: 2,
-                                                left: -10,
+                                                right: 8,
+                                                left: 0,
                                                 bottom: 0,
                                             }}
                                         >
@@ -949,15 +901,15 @@ export default function Dashboard({
                                                 tickLine={false}
                                                 axisLine={false}
                                                 tickMargin={10}
-                                                tick={{ fontSize: 9 }}
-                                                minTickGap={12}
+                                                tick={{ fontSize: 11 }}
+                                                minTickGap={16}
                                             />
                                             <YAxis
                                                 tickLine={false}
                                                 axisLine={false}
                                                 allowDecimals={false}
                                                 width={42}
-                                                tick={{ fontSize: 9 }}
+                                                tick={{ fontSize: 11 }}
                                                 tickFormatter={(
                                                     value: number,
                                                 ) => compact.format(value)}
@@ -1492,9 +1444,7 @@ export default function Dashboard({
                         </CardContent>
                     </Card>
                 )}
-                <footer
-                    className="dashboard-footer pt-4 pb-8"
-                >
+                <footer className="dashboard-footer pt-4 pb-8">
                     <div className="relative overflow-hidden rounded-[3rem] border border-border/80 bg-muted px-6 pt-16 pb-12 text-foreground shadow-sm sm:px-10 lg:px-14">
                         {/* Top Info & Navigation Row */}
                         <div className="grid items-start gap-12 border-b border-border pb-16 @min-[38rem]/workspace:grid-cols-2 @min-[64rem]/workspace:grid-cols-[1.5fr_1fr_1fr_1.5fr]">
