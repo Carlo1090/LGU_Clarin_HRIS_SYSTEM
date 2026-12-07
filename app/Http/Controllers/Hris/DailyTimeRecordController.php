@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Attendance\Models\AttendanceDaily;
+use App\Attendance\Services\AttendanceRecomputer;
+use App\Attendance\Services\ScheduleResolver;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
@@ -17,7 +19,7 @@ use Inertia\Response;
 
 class DailyTimeRecordController extends Controller
 {
-    public function __invoke(Request $request, Employee $employee): Response|JsonResponse
+    public function __invoke(Request $request, Employee $employee, AttendanceRecomputer $recomputer, ScheduleResolver $schedules): Response|JsonResponse
     {
         $user = $request->user();
         $selfService = $user->role?->name === 'Employee';
@@ -35,6 +37,7 @@ class DailyTimeRecordController extends Controller
 
         $attendance = $employee->attendanceRecords();
         $punches = AttendancePunch::query()->included()->ownedBy($employee->id);
+        $workspace = ! $selfService && ! $request->wantsJson();
         $month = $filters['month'] ?? null;
         $period = $filters['period'] ?? 'full';
         $latestDate = null;
@@ -43,6 +46,15 @@ class DailyTimeRecordController extends Controller
             $latestDate = max((clone $attendance)->max('attendance_date'), $lastPunch ? substr($lastPunch, 0, 10) : null);
         }
         $calendar = Date::parse($month ? $month.'-01' : ($latestDate ?? now()))->startOfMonth();
+        if ($workspace && ! isset($filters['period'])) {
+            $from = $calendar->toDateString();
+            $to = $calendar->copy()->endOfMonth()->toDateString();
+            $latestDate ??= max(
+                (clone $attendance)->whereBetween('attendance_date', [$from, $to])->max('attendance_date'),
+                substr((string) (clone $punches)->whereBetween('punched_at', [$from.' 00:00:00', $to.' 23:59:59'])->max('punched_at'), 0, 10),
+            );
+            $period = $latestDate && (int) substr($latestDate, -2) <= 15 ? 'first' : 'second';
+        }
         $firstDay = $period === 'second' ? 16 : 1;
         $lastDay = $period === 'first' ? 15 : $calendar->daysInMonth;
         $periodLabel = $period === 'full'
@@ -116,8 +128,27 @@ class DailyTimeRecordController extends Controller
             'previewUrl' => route('hris.attendance.dtr', $employee, false),
             'backUrl' => $selfService
                 ? route('hris.portal', 'my-attendance', false)
-                : route('hris.resources.index', 'attendance', false),
+                : route('hris.resources.index', $workspace
+                    ? ['resource' => 'attendance', 'month' => $calendar->format('Y-m'), 'period' => $period]
+                    : 'attendance', false),
         ];
+
+        if ($workspace) {
+            $startSchedule = $schedules->resolve($employee->id, $startDate);
+            $endSchedule = $schedules->resolve($employee->id, $endDate);
+            if ($startSchedule && $startSchedule === $endSchedule) {
+                $preview['officialHours'] = sprintf('%s–%s / %s–%s', $startSchedule['am_in'], $startSchedule['am_out'], $startSchedule['pm_in'], $startSchedule['pm_out']);
+            }
+            $preview['workspace'] = [
+                'employeeNumber' => $employee->employee_number,
+                'biometricId' => $employee->biometric_id,
+                'department' => $employee->department?->name,
+                'reviewDays' => (object) $recomputer->reviewSummary($employee, $startDate, $endDate)['flagged'],
+                'importUrl' => $request->user()->can('manage-hris-resource', 'attendance')
+                    ? route('hris.attendance-logs.index', ['month' => $calendar->format('Y-m')], false)
+                    : null,
+            ];
+        }
 
         return $request->wantsJson()
             ? response()->json($preview)->header('Cache-Control', 'private, no-store')->header('Vary', 'Accept')

@@ -80,6 +80,7 @@ export default function AttendanceDirectory({
     const selectedMonth = search.has('month_default')
         ? null
         : search.get('month');
+    const period = search.get('period');
     const totals = { complete: 0, review: 0, empty: 0 };
     for (const employee of records.data) totals[statusFor(employee)]++;
     const monthLabel = new Intl.DateTimeFormat('en-PH', {
@@ -237,22 +238,19 @@ export default function AttendanceDirectory({
                                             variant="outline"
                                             size="sm"
                                         >
-                                            <a
-                                                href={`/hris/attendance/daily-punches?${new URLSearchParams(
-                                                    {
-                                                        ...(selectedMonth
-                                                            ? {
-                                                                  month: selectedMonth,
-                                                              }
-                                                            : {}),
-                                                        employee: String(
-                                                            employee.id,
-                                                        ),
-                                                    },
-                                                )}`}
+                                            <Link
+                                                href={`/hris/attendance/dtr/${employee.id}`}
+                                                data={{
+                                                    ...(selectedMonth
+                                                        ? { month: selectedMonth }
+                                                        : {}),
+                                                    ...(period === 'first' || period === 'second'
+                                                        ? { period }
+                                                        : {}),
+                                                }}
                                             >
-                                                Daily punches
-                                            </a>
+                                                View DTR
+                                            </Link>
                                         </Button>
                                     </div>
                                     {employee.review_days.length > 0 && (

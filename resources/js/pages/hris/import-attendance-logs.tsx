@@ -457,12 +457,12 @@ export default function ImportAttendanceLogs({
                                     ? ` Dates covered: ${batch.recompute_summary.date_range.from} to ${batch.recompute_summary.date_range.to}.`
                                     : ' No punch dates available for this batch.'}
                             </p>
-                            {batch.daily_url && (
+                            {batch.recompute_summary?.date_range && (
                                 <a
                                     className="font-medium underline"
-                                    href={batch.daily_url}
+                                    href={`/hris/attendance?month=${batch.recompute_summary.date_range.to.slice(0, 7)}&period=${Number(batch.recompute_summary.date_range.to.slice(-2)) <= 15 ? 'first' : 'second'}`}
                                 >
-                                    View daily punches for this import
+                                    Choose an employee to view DTR
                                 </a>
                             )}
                         </div>

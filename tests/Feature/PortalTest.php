@@ -106,7 +106,15 @@ test('DTR preview returns the selected cutoff and respects attendance access', f
 
     $hrRole = Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web']);
     $hr = User::factory()->create(['role_id' => $hrRole->id]);
-    $this->actingAs($hr)->get($url)->assertOk();
+    $this->actingAs($hr)
+        ->get("/hris/attendance/dtr/{$employee->id}?month=2026-10")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('hris/daily-time-record')
+            ->where('period', 'second')
+            ->where('workspace.employeeNumber', $employee->employee_number)
+            ->has('workspace.reviewDays', 0)
+            ->has('records', 1));
 });
 
 test('DTR demo shows a sample workday, undertime and leave without creating attendance', function () {

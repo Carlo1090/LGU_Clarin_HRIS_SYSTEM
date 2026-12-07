@@ -98,7 +98,6 @@ export default function AttendanceWorkspaceHeader({
             />
             <nav aria-label="Attendance views" className="flex flex-wrap gap-2">
                 {viewLink(views[0])}
-                {viewLink(views[1])}
                 <DailyTimeRecordDialog url="/hris/attendance/dtr/demo" demo />
                 {canManage && views.slice(2, 4).map(viewLink)}
                 {canViewAttendanceCorrections && viewLink(views[4])}
