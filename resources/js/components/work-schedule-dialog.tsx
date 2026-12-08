@@ -104,10 +104,12 @@ export default function WorkScheduleDialog({
     id,
     name,
     override = false,
+    triggerLabel,
 }: {
     id: number;
     name: string;
     override?: boolean;
+    triggerLabel?: string;
 }) {
     const [open, setOpen] = useState(false);
     const [history, setHistory] = useState<Schedule[]>([]);
@@ -238,7 +240,7 @@ export default function WorkScheduleDialog({
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
                 <Button type="button" size="sm" variant="outline">
-                    {override ? title : 'Edit schedule'}
+                    {triggerLabel ?? (override ? title : 'Edit schedule')}
                 </Button>
             </DialogTrigger>
             <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">

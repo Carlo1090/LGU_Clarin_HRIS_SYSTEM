@@ -108,13 +108,12 @@ function EmployeeDtr({
                         </div>
                     </div>
                     {reviewDays.length > 0 && (
-                        <section className="rounded-md border border-amber-400 bg-amber-50 p-4 text-amber-950">
+                        <section className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4">
                             <h2 className="font-semibold">
                                 Attendance needs review
                             </h2>
                             <p className="mt-1">
-                                Check the highlighted days against the import
-                                coverage and employee schedule.
+                                Check the raw punches for the highlighted days.
                             </p>
                             <ul className="mt-2 flex flex-wrap gap-2">
                                 {reviewDays.map(([date, status]) => (
@@ -160,7 +159,9 @@ function EmployeeDtr({
                                         key={index}
                                         className="py-1 tabular-nums"
                                     >
-                                        {time}
+                                        <span title={time}>
+                                            {time.slice(0, 5)}
+                                        </span>
                                     </li>
                                 ))}
                             </ul>

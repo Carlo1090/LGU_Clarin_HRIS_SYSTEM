@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Attendance\Models\AttendanceDaily;
-use App\Attendance\Services\AttendanceRecomputer;
+use App\Attendance\Services\DailyPunchDisplay;
 use App\Attendance\Services\ScheduleResolver;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceCorrection;
@@ -19,7 +19,7 @@ use Inertia\Response;
 
 class DailyTimeRecordController extends Controller
 {
-    public function __invoke(Request $request, Employee $employee, AttendanceRecomputer $recomputer, ScheduleResolver $schedules): Response|JsonResponse
+    public function __invoke(Request $request, Employee $employee, ScheduleResolver $schedules): Response|JsonResponse
     {
         $user = $request->user();
         $selfService = $user->role?->name === 'Employee';
@@ -73,22 +73,43 @@ class DailyTimeRecordController extends Controller
                 'amOut' => $record->am_out ? Date::parse($record->am_out)->format('H:i') : null,
                 'pmIn' => $record->pm_in ? Date::parse($record->pm_in)->format('H:i') : null,
                 'pmOut' => $record->time_out ? Date::parse($record->time_out)->format('H:i') : null,
+                'slotTimes' => [
+                    'amIn' => $record->time_in ? Date::parse($record->time_in)->format('H:i:s') : null,
+                    'amOut' => $record->am_out ? Date::parse($record->am_out)->format('H:i:s') : null,
+                    'pmIn' => $record->pm_in ? Date::parse($record->pm_in)->format('H:i:s') : null,
+                    'pmOut' => $record->time_out ? Date::parse($record->time_out)->format('H:i:s') : null,
+                ],
                 'remarks' => $record->status === 'present' ? null : ucfirst(str_replace('_', ' ', $record->status)),
             ])->all();
 
         $punchTimes = $punches->whereBetween('punched_at', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
             ->orderBy('punched_at')->pluck('punched_at')
             ->groupBy(fn (string $time) => (int) substr($time, 8, 2))
-            ->map(fn ($times) => $times->map(fn (string $time) => substr($time, 11))->all());
+            ->map(fn ($times) => array_values($times->map(fn (string $time) => substr($time, 11, 8))->all()));
+        $punchProblems = [];
         foreach ($punchTimes as $day => $times) {
-            if (isset($records[$day])) {
+            $slots = DailyPunchDisplay::slots($times);
+            if (DailyPunchDisplay::isProblem(count($times))) {
+                $punchProblems[$day] = true;
+
                 continue;
             }
-            $count = count($times);
-            // Four ordered punches fill the four slots. Other counts need HR review.
-            $records[$day] = $count === AttendancePunch::DTR_PUNCH_COUNT
-                ? array_combine(['amIn', 'amOut', 'pmIn', 'pmOut'], array_map(fn (string $time) => substr($time, 0, 5), $times))
-                : ['remarks' => "Review {$count} punch(es)"];
+            $records[$day] = [
+                ...($records[$day] ?? []),
+                ...array_map(fn (string $time) => substr($time, 0, 5), $slots),
+                'slotTimes' => $slots,
+            ];
+        }
+
+        $leaves = $employee->leaveApplications()->with('leaveType:id,code,name')
+            ->where('status', 'approved')->where('start_date', '<=', $endDate)->where('end_date', '>=', $startDate)
+            ->orderBy('id')->get();
+        foreach ($leaves as $leave) {
+            $remark = $leave->leaveType?->code ?: $leave->leaveType?->name ?: 'On leave';
+            foreach (Date::parse(max($startDate, $leave->start_date))->daysUntil(min($endDate, $leave->end_date)) as $date) {
+                $records[$date->day]['remarks'] = $remark;
+                $records[$date->day]['approvedRemark'] = $remark;
+            }
         }
 
         $corrected = AttendanceDaily::where('employee_id', $employee->id)
@@ -106,17 +127,33 @@ class DailyTimeRecordController extends Controller
                     $approval->approvedBy->name ?? 'an unavailable approver',
                     $approval->approved_at ? Date::parse($approval->approved_at)->timezone('Asia/Manila')->format('Y-m-d') : 'an unrecorded date',
                 ));
-            $records[$day->work_date->day] = [
-                'amIn' => $day->am_in_at?->format('H:i'),
-                'amOut' => $day->am_out_at?->format('H:i'),
-                'pmIn' => $day->pm_in_at?->format('H:i'),
-                'pmOut' => $day->pm_out_at?->format('H:i'),
-                'remarks' => $day->status === 'complete' ? null : str_replace('_', ' ', $day->status),
+            $number = $day->work_date->day;
+            $slotTimes = [
+                'amIn' => $day->am_in_at?->format('H:i:s'),
+                'amOut' => $day->am_out_at?->format('H:i:s'),
+                'pmIn' => $day->pm_in_at?->format('H:i:s'),
+                'pmOut' => $day->pm_out_at?->format('H:i:s'),
+            ];
+            $orderedSlots = DailyPunchDisplay::slots($punchTimes->get($number, []));
+            if ($orderedSlots !== []) {
+                foreach (['am_in' => 'amIn', 'am_out' => 'amOut', 'pm_in' => 'pmIn', 'pm_out' => 'pmOut'] as $slot => $name) {
+                    $slotTimes[$name] = $notes->has($slot) ? ($slotTimes[$name] ?? $orderedSlots[$name]) : $orderedSlots[$name];
+                }
+            }
+            $records[$number] = [
+                ...array_map(fn (?string $time) => $time === null ? null : substr($time, 0, 5), $slotTimes),
+                'slotTimes' => $slotTimes,
+                'remarks' => $records[$number]['remarks'] ?? null,
+                'approvedRemark' => $records[$number]['approvedRemark'] ?? null,
                 'correctionNotes' => (object) $notes->all(),
             ];
+            if ($day->am_in_at && $day->am_out_at && $day->pm_in_at && $day->pm_out_at) {
+                unset($punchProblems[$number]);
+            }
         }
 
         $givenNames = implode(' ', array_filter([$employee->first_name, $employee->middle_name, $employee->suffix]));
+        $assigned = $schedules->forPeriod($employee->id, $startDate, $endDate);
 
         $preview = [
             'name' => "{$employee->last_name}, {$givenNames}",
@@ -125,6 +162,12 @@ class DailyTimeRecordController extends Controller
             'periodLabel' => $periodLabel,
             'records' => (object) $records,
             'punchTimes' => (object) $punchTimes->all(),
+            'punchProblems' => (object) $punchProblems,
+            'hasSchedule' => $assigned !== [],
+            'scheduleEmployeeId' => Gate::allows('manage-attendance-schedules') ? $employee->id : null,
+            'correctionsUrl' => AttendanceCorrectionController::available($user)
+                ? route('hris.attendance-corrections.index', ['employee' => $employee->id, 'month' => $calendar->format('Y-m')], false)
+                : null,
             'previewUrl' => route('hris.attendance.dtr', $employee, false),
             'backUrl' => $selfService
                 ? route('hris.portal', 'my-attendance', false)
@@ -134,16 +177,17 @@ class DailyTimeRecordController extends Controller
         ];
 
         if ($workspace) {
-            $startSchedule = $schedules->resolve($employee->id, $startDate);
-            $endSchedule = $schedules->resolve($employee->id, $endDate);
-            if ($startSchedule && $startSchedule === $endSchedule) {
+            $startSchedule = $assigned[$startDate] ?? null;
+            if ($startSchedule && count($assigned) === $lastDay - $firstDay + 1 && ! array_filter($assigned, fn (array $schedule) => $schedule !== $startSchedule)) {
                 $preview['officialHours'] = sprintf('%s–%s / %s–%s', $startSchedule['am_in'], $startSchedule['am_out'], $startSchedule['pm_in'], $startSchedule['pm_out']);
             }
             $preview['workspace'] = [
                 'employeeNumber' => $employee->employee_number,
                 'biometricId' => $employee->biometric_id,
                 'department' => $employee->department?->name,
-                'reviewDays' => (object) $recomputer->reviewSummary($employee, $startDate, $endDate)['flagged'],
+                'reviewDays' => (object) collect($punchProblems)->mapWithKeys(fn (bool $problem, int $day) => [
+                    $calendar->copy()->day($day)->toDateString() => 'incomplete',
+                ])->all(),
                 'importUrl' => $request->user()->can('manage-hris-resource', 'attendance')
                     ? route('hris.attendance-logs.index', ['month' => $calendar->format('Y-m')], false)
                     : null,

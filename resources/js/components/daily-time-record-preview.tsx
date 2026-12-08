@@ -1,6 +1,8 @@
 import { useTableSearch } from '@/components/table-search';
 import { Link, router } from '@inertiajs/react';
 import type { FormEvent, ReactNode } from 'react';
+import AttendancePunchReview from '@/components/attendance-punch-review';
+import AttendanceScheduleBanner from '@/components/attendance-schedule-banner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -12,6 +14,10 @@ export type DailyTimeRecordData = {
     periodLabel: string;
     officialHours?: string;
     punchTimes?: Record<string, string[]>;
+    punchProblems?: Record<number, boolean>;
+    correctionsUrl?: string | null;
+    hasSchedule?: boolean;
+    scheduleEmployeeId?: number | null;
     workspace?: {
         employeeNumber: string;
         biometricId: number | null;
@@ -24,12 +30,16 @@ export type DailyTimeRecordData = {
             number,
             {
                 amIn?: string | null;
-                amOut?: string;
-                pmIn?: string;
+                amOut?: string | null;
+                pmIn?: string | null;
                 pmOut?: string | null;
+                slotTimes?: Partial<
+                    Record<'amIn' | 'amOut' | 'pmIn' | 'pmOut', string | null>
+                >;
                 undertimeHours?: number;
                 undertimeMinutes?: number;
                 remarks?: string | null;
+                approvedRemark?: string | null;
                 correctionNotes?: Partial<
                     Record<'am_in' | 'am_out' | 'pm_in' | 'pm_out', string>
                 >;
@@ -39,6 +49,13 @@ export type DailyTimeRecordData = {
     previewUrl?: string;
     backUrl: string;
 };
+
+const timeSlots = [
+    ['amIn', 'am_in'],
+    ['amOut', 'am_out'],
+    ['pmIn', 'pm_in'],
+    ['pmOut', 'pm_out'],
+] as const;
 
 const columns = [
     'Day',
@@ -59,6 +76,11 @@ export default function DailyTimeRecordPreview({
     periodLabel,
     officialHours,
     records,
+    punchTimes = {},
+    punchProblems = {},
+    correctionsUrl,
+    hasSchedule,
+    scheduleEmployeeId,
     previewUrl,
     backUrl,
     workspace,
@@ -194,10 +216,8 @@ export default function DailyTimeRecordPreview({
                                 className="block h-9 rounded-md border border-input bg-background px-3"
                             >
                                 <option value="full">Full month</option>
-                                <option value="first">1â€“15</option>
-                                <option value="second">
-                                    16â€“End of month
-                                </option>
+                                <option value="first">1–15</option>
+                                <option value="second">16–End of month</option>
                             </select>
                         </label>
                         <Button type="submit" variant="outline" disabled={busy}>
@@ -222,6 +242,12 @@ export default function DailyTimeRecordPreview({
                 )}
             </header>
 
+            {hasSchedule === false && (
+                <AttendanceScheduleBanner
+                    employeeId={scheduleEmployeeId}
+                    name={name}
+                />
+            )}
             {!workspace && search.toolbar}
             <div
                 className={
@@ -284,10 +310,10 @@ export default function DailyTimeRecordPreview({
                                             }
                                             className={
                                                 column === 'Day'
-                                                    ? 'w-[7%] py-1'
+                                                    ? 'w-[7%] py-1 whitespace-nowrap'
                                                     : column === 'Remarks'
-                                                      ? 'w-[20%] py-1'
-                                                      : 'py-1'
+                                                      ? 'w-[20%] py-1 whitespace-nowrap'
+                                                      : 'py-1 whitespace-nowrap'
                                             }
                                         >
                                             {column}
@@ -302,8 +328,7 @@ export default function DailyTimeRecordPreview({
                                         day <= monthEnd &&
                                         (period !== 'first' || day <= 15) &&
                                         (period !== 'second' || day >= 16);
-                                    const date = `${month}-${String(day).padStart(2, '0')}`;
-                                    const review = workspace?.reviewDays[date];
+                                    const review = punchProblems[day];
 
                                     return (
                                         <tr
@@ -311,7 +336,7 @@ export default function DailyTimeRecordPreview({
                                             className={
                                                 workspace ||
                                                 search.rows.includes(day)
-                                                    ? `h-6 print:h-[5mm] ${review ? 'bg-amber-100 print:bg-white' : selectedDay === day ? 'bg-slate-100 print:bg-white' : ''}`
+                                                    ? `h-6 print:h-[5mm] ${review ? 'bg-amber-100 print:bg-white' : ''}`
                                                     : 'hidden print:table-row print:h-[5mm]'
                                             }
                                         >
@@ -343,38 +368,96 @@ export default function DailyTimeRecordPreview({
                                                     day
                                                 )}
                                             </th>
+                                            {review && (
+                                                <td
+                                                    colSpan={4}
+                                                    className="text-slate-700 print:hidden"
+                                                >
+                                                    <AttendancePunchReview
+                                                        times={
+                                                            punchTimes[day] ??
+                                                            []
+                                                        }
+                                                    />
+                                                </td>
+                                            )}
+                                            {timeSlots.map(
+                                                ([slot, correction]) => (
+                                                    <td
+                                                        key={slot}
+                                                        className={
+                                                            review
+                                                                ? 'hidden print:table-cell'
+                                                                : undefined
+                                                        }
+                                                        title={
+                                                            review
+                                                                ? undefined
+                                                                : (record
+                                                                      ?.slotTimes?.[
+                                                                      slot
+                                                                  ] ??
+                                                                  undefined)
+                                                        }
+                                                    >
+                                                        {(!review ||
+                                                            record
+                                                                ?.correctionNotes?.[
+                                                                correction
+                                                            ]) &&
+                                                            record?.[slot]}
+                                                        {!review &&
+                                                            record
+                                                                ?.correctionNotes?.[
+                                                                correction
+                                                            ] && (
+                                                                <span className="print:hidden">
+                                                                    *
+                                                                </span>
+                                                            )}
+                                                    </td>
+                                                ),
+                                            )}
                                             <td>
-                                                {record?.amIn}
-                                                {record?.correctionNotes
-                                                    ?.am_in && '*'}
+                                                {!review &&
+                                                    record?.undertimeHours}
                                             </td>
                                             <td>
-                                                {record?.amOut}
-                                                {record?.correctionNotes
-                                                    ?.am_out && '*'}
+                                                {!review &&
+                                                    record?.undertimeMinutes}
                                             </td>
-                                            <td>
-                                                {record?.pmIn}
-                                                {record?.correctionNotes
-                                                    ?.pm_in && '*'}
-                                            </td>
-                                            <td>
-                                                {record?.pmOut}
-                                                {record?.correctionNotes
-                                                    ?.pm_out && '*'}
-                                            </td>
-                                            <td>{record?.undertimeHours}</td>
-                                            <td>{record?.undertimeMinutes}</td>
                                             <td className="break-words">
-                                                {record?.remarks ??
-                                                    (review === 'absent'
-                                                        ? 'No punches'
-                                                        : undefined)}
+                                                {record?.remarks && (
+                                                    <span
+                                                        className={
+                                                            demo
+                                                                ? undefined
+                                                                : 'print:hidden'
+                                                        }
+                                                    >
+                                                        {record.remarks}
+                                                    </span>
+                                                )}
+                                                <span className="hidden print:inline">
+                                                    {record?.approvedRemark}
+                                                </span>
+                                                {review && correctionsUrl && (
+                                                    <Link
+                                                        href={`${correctionsUrl}&date=${month}-${String(day).padStart(2, '0')}`}
+                                                        className="block font-semibold underline print:hidden"
+                                                        aria-label={`Correct day ${day}`}
+                                                    >
+                                                        Correct
+                                                    </Link>
+                                                )}
                                                 {Object.values(
                                                     record?.correctionNotes ??
                                                         {},
                                                 ).map((note) => (
-                                                    <div key={note}>
+                                                    <div
+                                                        key={note}
+                                                        className="print:hidden"
+                                                    >
                                                         * {note}
                                                     </div>
                                                 ))}

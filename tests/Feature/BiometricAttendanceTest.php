@@ -336,7 +336,10 @@ test('saving or correcting an employee biometric ID links historical and future 
     $this->assertDatabaseHas('audit_logs', ['user_id' => $hr->id, 'action' => 'employee.biometric_link_updated', 'model_id' => $employee->id]);
     $this->getJson($dtr)->assertOk()
         ->assertJsonPath('month', '2026-10')
-        ->assertJsonPath('records.19', ['amIn' => '07:56', 'amOut' => '12:03', 'pmIn' => '12:58', 'pmOut' => '17:10']);
+        ->assertJsonPath('records.19', [
+            'amIn' => '07:56', 'amOut' => '12:03', 'pmIn' => '12:58', 'pmOut' => '17:10',
+            'slotTimes' => ['amIn' => '07:56:00', 'amOut' => '12:03:00', 'pmIn' => '12:58:00', 'pmOut' => '17:10:00'],
+        ]);
 
     $this->from('/hris/employees')->patch($lockUrl, ['locked' => true])
         ->assertRedirect('/hris/employees')->assertSessionHasNoErrors();
@@ -358,7 +361,8 @@ test('saving or correcting an employee biometric ID links historical and future 
         ->and($employee->biometric_verified_by)->toBe($hr->id)
         ->and($employee->biometric_note)->toContain('Only 4')
         ->and($employee->attendancePunches()->count())->toBe(5);
-    $this->getJson($dtr)->assertJsonPath('records.20.remarks', 'Review 1 punch(es)')
+    $this->getJson($dtr)->assertJsonMissingPath('records.20.remarks')
+        ->assertJsonPath('punchProblems.20', true)
         ->assertJsonPath('punchTimes.20', ['08:00:00']);
 
     $this->from('/hris/employees')->patch($lockUrl, ['locked' => false])

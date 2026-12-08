@@ -1,8 +1,11 @@
 <?php
 
+use App\Attendance\Models\EmployeeScheduleOverride;
 use App\Models\AttendanceClockInRule;
 use App\Models\AttendanceRecord;
 use App\Models\Employee;
+use App\Models\LeaveApplication;
+use App\Models\LeaveType;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -70,6 +73,12 @@ test('the monthly report groups linked punches by date and preserves unknown lat
         ->has('detail.days', 3)
         ->where('detail.days.0.work_date', '2026-10-19')
         ->where('detail.days.0.clock_in', '08:05:00')
+        ->where('detail.has_schedule', false)
+        ->where('detail.days.0.slots.amIn', '08:05:00')
+        ->where('detail.days.0.worked_minutes', 476)
+        ->where('detail.days.0.punch_problem', false)
+        ->where('detail.days.2.punch_problem', true)
+        ->where('detail.days.2.worked_minutes', null)
         ->where('detail.days.0.lateness', 'on_time')
         ->where('detail.days.1.clock_in', '08:05:01')
         ->where('detail.days.1.lateness', 'late')
@@ -100,6 +109,68 @@ test('the monthly report groups linked punches by date and preserves unknown lat
     ])->assertSessionHasNoErrors();
     $this->get($url."?month=2026-10&employee={$withoutPunches->id}")->assertInertia(fn (Assert $page) => $page
         ->where('unlinkedIds', 0)->has('detail.days', 2));
+});
+
+test('August Form 48 flags only the four irregular punch days without a schedule', function () {
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
+    $employee->forceFill(['biometric_id' => 15])->save();
+    $file = '';
+    foreach ([17 => 3, 18 => 4, 19 => 5, 20 => 4, 24 => 3, 25 => 4, 26 => 5, 27 => 4, 28 => 4] as $day => $count) {
+        foreach (array_slice(['07:32:10', '12:00:00', '12:58:00', '16:23:00', '18:00:00'], 0, $count) as $time) {
+            $file .= "15\t2026-08-{$day} {$time}\t1\t0\t1\t0\n";
+        }
+    }
+    $this->actingAs($hr)->post('/hris/attendance/logs', [
+        'file' => UploadedFile::fake()->createWithContent('august.dat', $file),
+        'confirm' => true,
+    ])->assertSessionHasNoErrors();
+    $leaveType = LeaveType::factory()->create(['code' => 'VL']);
+    LeaveApplication::factory()->for($employee)->for($leaveType)->create([
+        'start_date' => '2026-08-17', 'end_date' => '2026-08-17', 'status' => 'approved', 'approved_by' => $hr->id,
+    ]);
+    LeaveApplication::factory()->for($employee)->for($leaveType)->create([
+        'start_date' => '2026-08-26', 'end_date' => '2026-08-26', 'status' => 'pending',
+    ]);
+
+    $url = "/hris/attendance/dtr/{$employee->id}?month=2026-08&period=second";
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->where('periodLabel', 'August 16–31, 2026')
+        ->where('hasSchedule', false)
+        ->has('punchTimes', 9)
+        ->where('workspace.reviewDays', [
+            '2026-08-17' => 'incomplete',
+            '2026-08-19' => 'incomplete',
+            '2026-08-24' => 'incomplete',
+            '2026-08-26' => 'incomplete',
+        ])
+        ->where('punchTimes.17', ['07:32:10', '12:00:00', '12:58:00'])
+        ->has('punchTimes.19', 5)
+        ->missing('records.17.amIn')
+        ->where('records.17.approvedRemark', 'VL')
+        ->missing('records.19.remarks')
+        ->missing('records.26.approvedRemark')
+        ->where('records.18.slotTimes.amIn', '07:32:10')
+        ->where('records.18.pmOut', '16:23'));
+
+    $this->get("/hris/attendance/corrections?employee={$employee->id}&month=2026-08&date=2026-08-19")
+        ->assertInertia(fn (Assert $page) => $page->where('selectedDate', '2026-08-19'));
+
+    EmployeeScheduleOverride::query()->create([
+        'employee_id' => $employee->id,
+        'effective_from' => '2026-08-18', 'effective_to' => '2026-08-18',
+        'am_in' => '07:30', 'am_out' => '12:00', 'pm_in' => '13:00', 'pm_out' => '17:00',
+        'grace_minutes' => 2, 'crosses_midnight' => false,
+        'reason' => 'August schedule fixture',
+    ]);
+
+    $this->get("/hris/attendance/monthly-report?month=2026-08&employee={$employee->id}")
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('detail.has_schedule', true)
+            ->where('detail.days.0.assigned_start', null)
+            ->where('detail.days.1.assigned_start', '07:30')
+            ->where('detail.days.1.assigned_lateness', 'late')
+            ->where('detail.days.1.worked_minutes', 472));
 });
 
 test('clock-in rules are effective-dated, reversible and restricted to attendance managers', function () {
