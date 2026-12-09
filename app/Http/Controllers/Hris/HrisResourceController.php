@@ -613,6 +613,10 @@ class HrisResourceController extends Controller
             $query->with('user:id,email,role_id,password,is_active', 'user.role:id,name');
         }
 
+        if ($resource === 'leave-applications') {
+            $query->with(['employee.department', 'employee.position', 'employee.plantillaItem', 'leaveType:id,name']);
+        }
+
         $records = ($resource === 'employees' ? $query : $query->latest('id'))->paginate(20)->withQueryString();
 
         $employeeIds = $resource === 'employees'
@@ -639,6 +643,9 @@ class HrisResourceController extends Controller
             'canReviewEmployeeProfiles' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
             ...($resource === 'announcements' ? ['scheduledReminders' => $reminders->sortBy('deadline')->values()] : []),
             'leaveReviewStage' => $resource === 'leave-applications' ? LeaveReviewController::stage($request->user()) : null,
+            ...($resource === 'leave-applications' ? [
+                'leaveForms' => $records->getCollection()->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => $this->leaveForm($leave)]),
+            ] : []),
             'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',
             'canImport' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
             'canManageAttendance' => $canManageAttendance,
@@ -661,6 +668,32 @@ class HrisResourceController extends Controller
                     : $record->getAttribute($field['name'])])->all()),
             'editing' => $request->integer('edit') ?: null,
         ]);
+    }
+
+    private function leaveForm(LeaveApplication $leave): array
+    {
+        $employee = $leave->employee;
+
+        return [
+            'applicant' => [
+                'firstName' => $employee->first_name,
+                'middleName' => $employee->middle_name,
+                'lastName' => $employee->last_name,
+                'suffix' => $employee->suffix,
+                'department' => $employee->plantillaItem->department_name ?? $employee->department?->name,
+                'position' => $employee->plantillaItem->position_title ?? $employee->position?->title,
+                'salary' => $employee->plantillaItem?->actual_annual_salary === null
+                    ? null
+                    : number_format((float) $employee->plantillaItem->actual_annual_salary / 12, 2),
+            ],
+            'filingDate' => $leave->created_at?->copy()->setTimezone('Asia/Manila')->format('F j, Y') ?? '',
+            'leaveType' => $leave->leaveType->name,
+            'startDate' => $leave->start_date,
+            'endDate' => $leave->end_date,
+            'daysRequested' => (string) $leave->days_requested,
+            'reason' => $leave->reason,
+            'commutation' => (bool) $leave->commutation,
+        ];
     }
 
     private function scheduleHours(DepartmentSchedule $schedule): string

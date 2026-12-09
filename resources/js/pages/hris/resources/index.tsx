@@ -22,7 +22,10 @@ import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header'
 import EmployeePasswordReset from '@/components/employee-password-reset';
 import EmployeeAccountStatusAction from '@/components/employee-account-status-action';
 import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
-import LeaveFormPreviewDialog from '@/components/leave-form-preview-dialog';
+import LeaveFormPreviewDialog, {
+    leaveReasons,
+    type LeaveDraft,
+} from '@/components/leave-form-preview-dialog';
 import AttendanceDirectory, {
     type AttendanceDirectoryProps,
 } from '@/components/attendance-directory';
@@ -48,6 +51,7 @@ type Props = {
     title: string;
     fields: Field[];
     canManage: boolean;
+    leaveForms?: Record<number, Omit<LeaveDraft, 'reasonDetails'>>;
     leaveReviewStage?: [string, string, string] | null;
     canCreateLeaveOnBehalf?: boolean;
     canImport?: boolean;
@@ -193,6 +197,7 @@ function ResourceRecords({
     title,
     fields: serverFields,
     canManage,
+    leaveForms = {},
     leaveReviewStage,
     canCreateLeaveOnBehalf = false,
     canImport = false,
@@ -227,7 +232,7 @@ function ResourceRecords({
     const hasActions =
         canManage ||
         canManageSchedules ||
-        Boolean(leaveReviewStage) ||
+        resource === 'leave-applications' ||
         isAttendance;
 
     async function reviewLeave(id: number, decision: 'advance' | 'reject') {
@@ -419,6 +424,83 @@ function ResourceRecords({
     };
 
     function rowActions(row: HrisRow) {
+        const submitted = leaveForms[Number(row.id)];
+        if (submitted) {
+            const reason = leaveReasons
+                .flatMap(({ options }) => options)
+                .find(
+                    ({ label }) =>
+                        submitted.reason === label ||
+                        submitted.reason.startsWith(label + ' - '),
+                )?.label;
+            const reasonDetails = reason
+                ? submitted.reason.slice(reason.length + 3)
+                : submitted.reason;
+            const status = displayValue(
+                { name: 'status', label: 'Status', type: 'text' },
+                row.status,
+            );
+
+            return (
+                <div className="mt-2">
+                    <LeaveFormPreviewDialog
+                        draft={{
+                            ...submitted,
+                            reason: reason ?? 'Other reason',
+                            reasonDetails,
+                        }}
+                        submitted={{
+                            status: String(status),
+                            actions:
+                                leaveReviewStage &&
+                                row.status === leaveReviewStage[0] ? (
+                                    <div className="mt-2 space-y-2">
+                                        <div className="flex flex-wrap gap-1">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                disabled={reviewing}
+                                                onClick={() =>
+                                                    reviewLeave(
+                                                        Number(row.id),
+                                                        'advance',
+                                                    )
+                                                }
+                                            >
+                                                {leaveReviewStage[2]}
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="text-destructive"
+                                                disabled={reviewing}
+                                                onClick={() =>
+                                                    reviewLeave(
+                                                        Number(row.id),
+                                                        'reject',
+                                                    )
+                                                }
+                                            >
+                                                Reject
+                                            </Button>
+                                        </div>
+                                        {reviewError?.id === row.id && (
+                                            <p
+                                                role="alert"
+                                                className="text-xs font-normal text-destructive"
+                                            >
+                                                {reviewError.message}
+                                            </p>
+                                        )}
+                                    </div>
+                                ) : undefined,
+                        }}
+                    />
+                </div>
+            );
+        }
+
         return (
             <>
                 {canManageSchedules && typeof row.id === 'number' && (
@@ -433,44 +515,6 @@ function ResourceRecords({
                         override={resource === 'employees'}
                     />
                 )}
-                {leaveReviewStage &&
-                    typeof row.id === 'number' &&
-                    row.status === leaveReviewStage[0] && (
-                        <div className="mt-2 space-y-2">
-                            <div className="flex flex-wrap gap-1">
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={reviewing}
-                                    onClick={() =>
-                                        reviewLeave(Number(row.id), 'advance')
-                                    }
-                                >
-                                    {leaveReviewStage[2]}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    className="text-destructive"
-                                    disabled={reviewing}
-                                    onClick={() =>
-                                        reviewLeave(Number(row.id), 'reject')
-                                    }
-                                >
-                                    Reject
-                                </Button>
-                            </div>
-                            {reviewError?.id === row.id && (
-                                <p
-                                    role="alert"
-                                    className="text-xs font-normal text-destructive"
-                                >
-                                    {reviewError.message}
-                                </p>
-                            )}
-                        </div>
-                    )}
                 {isAttendance && (
                     <span className="mr-2">
                         <DailyTimeRecordDialog
@@ -571,7 +615,6 @@ function ResourceRecords({
                                         </Link>
                                     </Button>
                                 )}
-                                <LeaveFormPreviewDialog />
                             </div>
                         )}
                     </WorkspaceHeader>

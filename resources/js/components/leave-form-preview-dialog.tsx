@@ -158,7 +158,13 @@ const creditRows = [
     ['Balance', '15.75', '14.50'],
 ];
 
-function LeaveFormPreview({ draft }: { draft?: LeaveDraft }) {
+function LeaveFormPreview({
+    draft,
+    submitted = false,
+}: {
+    draft?: LeaveDraft;
+    submitted?: boolean;
+}) {
     const selectedType = draft
         ? draft.leaveType.trim().toLowerCase()
         : 'vacation leave';
@@ -183,7 +189,11 @@ function LeaveFormPreview({ draft }: { draft?: LeaveDraft }) {
                         <p>Civil Service Form No. 6</p>
                         <p>Revised 2020</p>
                         <p className="mt-1 font-bold not-italic">
-                            {draft ? 'Draft preview' : 'Demo · Fictional data'}
+                            {submitted
+                                ? 'Submitted application'
+                                : draft
+                                  ? 'Draft preview'
+                                  : 'Demo · Fictional data'}
                         </p>
                     </div>
                     <div className="flex items-center justify-center gap-2 text-center">
@@ -483,9 +493,11 @@ function LeaveFormPreview({ draft }: { draft?: LeaveDraft }) {
 export default function LeaveFormPreviewDialog({
     draft,
     disabled = false,
+    submitted,
 }: {
     draft?: LeaveDraft;
     disabled?: boolean;
+    submitted?: { status: string; actions?: ReactNode };
 }) {
     return (
         <Dialog>
@@ -497,7 +509,11 @@ export default function LeaveFormPreviewDialog({
                     className={draft ? undefined : 'ml-auto'}
                 >
                     <Eye aria-hidden="true" />
-                    {draft ? 'Preview request' : 'Preview Leave Form'}
+                    {submitted
+                        ? 'View submitted form'
+                        : draft
+                          ? 'Preview request'
+                          : 'Preview Leave Form'}
                 </Button>
             </DialogTrigger>
             <DialogContent
@@ -506,16 +522,28 @@ export default function LeaveFormPreviewDialog({
                 className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl"
             >
                 <DialogTitle className="pr-8 print:hidden">
-                    {draft
-                        ? 'Review your leave request'
-                        : 'Leave application demo'}
+                    {submitted
+                        ? 'Submitted leave application'
+                        : draft
+                          ? 'Review your leave request'
+                          : 'Leave application demo'}
                 </DialogTitle>
+                {submitted && (
+                    <p className="text-sm text-muted-foreground print:hidden">
+                        {submitted.status}
+                    </p>
+                )}
                 <div className="flex justify-end print:hidden">
                     <Button type="button" onClick={() => window.print()}>
                         Print form
                     </Button>
                 </div>
-                <LeaveFormPreview draft={draft} />
+                <LeaveFormPreview draft={draft} submitted={Boolean(submitted)} />
+                {submitted?.actions && (
+                    <div className="sticky bottom-0 border-t bg-background py-2 print:hidden">
+                        {submitted.actions}
+                    </div>
+                )}
             </DialogContent>
         </Dialog>
     );

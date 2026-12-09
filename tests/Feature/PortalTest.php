@@ -262,7 +262,12 @@ test('leave advances through authorized reviewers and charges the balance once',
 
     $this->actingAs($hrmo)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
         ->where('leaveReviewStage.0', 'hr_validated')
-        ->where('records.data.0.status', 'pending'));
+        ->where('records.data.0.status', 'pending')
+        ->where("leaveForms.{$leave->id}.applicant.firstName", $employee->first_name)
+        ->where("leaveForms.{$leave->id}.leaveType", $type->name)
+        ->where("leaveForms.{$leave->id}.reason", $leave->reason)
+        ->where("leaveForms.{$leave->id}.startDate", $leave->start_date)
+        ->where("leaveForms.{$leave->id}.daysRequested", '2'));
     $this->actingAs($hrmo)->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
     $this->actingAs($hrOffice)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
         ->where('leaveReviewStage.0', 'pending')
