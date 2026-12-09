@@ -240,13 +240,6 @@ test('employees can submit pending leave for themselves and cannot submit overla
 test('only HR Office and HRMO Head can approve leave and each approval charges the balance once', function () {
     $employee = Employee::factory()->create();
     $type = LeaveType::factory()->create(['is_paid' => true]);
-    $credit = $employee->leaveCredits()->create([
-        'leave_type_id' => $type->id,
-        'year' => 2026,
-        'earned_days' => 5,
-        'used_days' => 0,
-        'remaining_days' => 1,
-    ]);
     $leave = $employee->leaveApplications()->create([
         'leave_type_id' => $type->id,
         'start_date' => '2026-11-23',
@@ -277,7 +270,17 @@ test('only HR Office and HRMO Head can approve leave and each approval charges t
         ->where('leaveReviewStages.pending.1', 'Approve leave')
         ->where('records.data.0.status', 'pending'));
     $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors([
-        'decision' => "This request needs one 2026 balance with at least 2 days available for {$type->name}.",
+        'decision' => "No 2026 leave-credit balance is recorded for this employee's {$type->name}. The request requires 2 days. Verify and record the employee's balance before retrying approval.",
+    ]);
+    $credit = $employee->leaveCredits()->create([
+        'leave_type_id' => $type->id,
+        'year' => 2026,
+        'earned_days' => 5,
+        'used_days' => 0,
+        'remaining_days' => 1,
+    ]);
+    $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors([
+        'decision' => "The 2026 {$type->name} balance covers 1 of the 2 days requested. The request exceeds the balance by 1. Verify the balance or ask the employee to submit a request within their available days.",
     ]);
     expect($leave->refresh()->status)->toBe('pending');
     $credit->update(['remaining_days' => 5]);

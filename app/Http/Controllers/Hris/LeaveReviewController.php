@@ -44,20 +44,31 @@ class LeaveReviewController extends Controller
 
             $next = $data['decision'] === 'reject' ? 'rejected' : $stage[0];
             if ($next === 'approved' && $entry->leaveType?->is_paid) {
+                $leaveType = $entry->leaveType->name;
                 $year = (int) substr($entry->start_date, 0, 4);
-                if ($year !== (int) substr($entry->end_date, 0, 4)) {
-                    throw ValidationException::withMessages(['decision' => 'Split this paid leave request into separate requests for each calendar year.']);
+                $endYear = (int) substr($entry->end_date, 0, 4);
+                if ($year !== $endYear) {
+                    throw ValidationException::withMessages(['decision' => "This {$leaveType} request spans {$year} and {$endYear}. Paid leave is deducted from one calendar year's balance. Ask the employee to submit a separate request for each year."]);
                 }
 
                 $credits = $employee->leaveCredits()
                     ->where('leave_type_id', $entry->leave_type_id)->where('year', $year)
                     ->lockForUpdate()->get();
 
-                if ($credits->count() !== 1 || $credits->first()->remaining_days < $entry->days_requested) {
-                    throw ValidationException::withMessages(['decision' => "This request needs one {$year} balance with at least {$entry->days_requested} days available for {$entry->leaveType->name}."]);
+                if ($credits->isEmpty()) {
+                    throw ValidationException::withMessages(['decision' => "No {$year} leave-credit balance is recorded for this employee's {$leaveType}. The request requires {$entry->days_requested} days. Verify and record the employee's balance before retrying approval."]);
+                }
+
+                if ($credits->count() > 1) {
+                    throw ValidationException::withMessages(['decision' => "Found {$credits->count()} {$year} balances for this employee's {$leaveType}. The system needs one verified balance to deduct the requested {$entry->days_requested} days. Reconcile the duplicate balances before retrying approval."]);
                 }
 
                 $credit = $credits->first();
+                if ($credit->remaining_days < $entry->days_requested) {
+                    $shortfall = $entry->days_requested - $credit->remaining_days;
+                    throw ValidationException::withMessages(['decision' => "The {$year} {$leaveType} balance covers {$credit->remaining_days} of the {$entry->days_requested} days requested. The request exceeds the balance by {$shortfall}. Verify the balance or ask the employee to submit a request within their available days."]);
+                }
+
                 $credit->update([
                     'remaining_days' => $credit->remaining_days - $entry->days_requested,
                     'used_days' => $credit->used_days + $entry->days_requested,

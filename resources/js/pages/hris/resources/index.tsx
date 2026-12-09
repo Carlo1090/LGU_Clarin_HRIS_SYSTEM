@@ -16,7 +16,7 @@ import {
 } from '@/components/resource-directory';
 import WorkspaceHeader from '@/components/workspace-header';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CircleAlert, FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
 import EmployeePasswordReset from '@/components/employee-password-reset';
@@ -33,6 +33,7 @@ import RecordPagination, {
     type RecordPageLink,
 } from '@/components/record-pagination';
 import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -226,6 +227,7 @@ function ResourceRecords({
     const [reviewing, setReviewing] = useState(false);
     const [reviewError, setReviewError] = useState<{
         id: number;
+        decision: 'advance' | 'reject';
         message: string;
     } | null>(null);
     const isAttendance = resource === 'attendance';
@@ -255,6 +257,7 @@ function ResourceRecords({
                 onError: (errors) =>
                     setReviewError({
                         id,
+                        decision,
                         message:
                             errors.decision ??
                             'The leave decision could not be saved.',
@@ -457,6 +460,19 @@ function ResourceRecords({
                             status: String(status),
                             actions: reviewStage ? (
                                 <div className="mt-2 space-y-2">
+                                    {reviewError?.id === row.id && (
+                                        <Alert className="border-red-500/60 bg-red-50 dark:bg-red-950/40">
+                                            <CircleAlert aria-hidden="true" />
+                                            <AlertTitle>
+                                                {reviewError.decision === 'advance'
+                                                    ? 'Approval blocked'
+                                                    : 'Rejection blocked'}
+                                            </AlertTitle>
+                                            <AlertDescription className="text-foreground">
+                                                {reviewError.message}
+                                            </AlertDescription>
+                                        </Alert>
+                                    )}
                                     <div className="flex flex-wrap gap-1">
                                         <Button
                                             type="button"
@@ -487,14 +503,6 @@ function ResourceRecords({
                                             Reject
                                         </Button>
                                     </div>
-                                    {reviewError?.id === row.id && (
-                                        <p
-                                            role="alert"
-                                            className="text-xs font-normal text-destructive"
-                                        >
-                                            {reviewError.message}
-                                        </p>
-                                    )}
                                 </div>
                             ) : undefined,
                         }}

@@ -1,17 +1,17 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-09)
 
 ## Corpus Check
-- 414 files · ~495,895 words
+- 414 files · ~496,093 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 47 file(s) not represented in the graph (top: (none) 30, .css 10, .conf 2)
 
 ## Summary
-- 3029 nodes · 7239 edges · 183 communities (111 shown, 72 thin omitted)
+- 3029 nodes · 7246 edges · 183 communities (110 shown, 73 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 96 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c6bc8ca9`
+- Built from commit: `d84c3e2b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -94,7 +94,7 @@
 - Role
 - Department
 - EmployeeSpreadsheetImportTest.php
-- two-factor-recovery-codes.tsx
+- chart.tsx
 - app.blade.php
 - Pest.php
 - sidebar.tsx
@@ -111,7 +111,7 @@
 - MonthlyAttendanceReportTest.php
 - auth.ts
 - work-schedule-dialog.tsx
-- alert.tsx
+- overrides
 - 2025_01_01_000004_create_hris_recruitment_performance_tables.php
 - 2025_08_14_170933_add_two_factor_columns_to_users_table.php
 - 2026_11_20_000001_add_avatar_to_users.php
@@ -204,7 +204,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (183 total, 72 thin omitted)
+## Communities (183 total, 73 thin omitted)
 
 ### Community 0 - "EmployeeProfileReviewController.php"
 Cohesion: 0.09
@@ -223,12 +223,12 @@ Cohesion: 0.05
 Nodes (42): dependencies, aos, class-variance-authority, clsx, cmdk, concurrently, gsap, @hugeicons/core-free-icons (+34 more)
 
 ### Community 4 - "sidebar.tsx"
-Cohesion: 0.08
-Nodes (47): @radix-ui/react-tooltip, AppLogo(), AppSidebar(), mainNavItems, NavFooter(), NavMain(), NavUser(), Separator() (+39 more)
+Cohesion: 0.09
+Nodes (37): @radix-ui/react-tooltip, AppLogo(), AppSidebar(), mainNavItems, DirectoryResults(), NavFooter(), NavMain(), SidebarContent() (+29 more)
 
 ### Community 5 - "index.tsx"
-Cohesion: 0.06
-Nodes (48): AttendanceDirectory(), AttendanceDirectoryProps, EmployeeAttendance, statuses, statusFor(), DirectoryResults(), EventCountdown(), LeaveDraft (+40 more)
+Cohesion: 0.07
+Nodes (44): AlertError(), AttendanceDirectory(), AttendanceDirectoryProps, EmployeeAttendance, statuses, statusFor(), EventCountdown(), LeaveDraft (+36 more)
 
 ### Community 6 - "BiometricAttendanceTest.php"
 Cohesion: 0.06
@@ -243,8 +243,8 @@ Cohesion: 0.16
 Nodes (8): AttendanceCorrectionController, {closure#2}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#13}(), {closure#3}(), AttendanceCorrection
 
 ### Community 9 - "dashboard.tsx"
-Cohesion: 0.07
-Nodes (50): @radix-ui/react-slot, recharts, DirectoryLayout, ResourceDirectory(), clamp(), falloff(), SHAPES, SpotlightCard() (+42 more)
+Cohesion: 0.10
+Nodes (35): AppLogoIcon(), navigation, clamp(), falloff(), SHAPES, SpotlightCard(), THEMES, Props (+27 more)
 
 ### Community 10 - "Button"
 Cohesion: 0.15
@@ -303,8 +303,8 @@ Cohesion: 0.18
 Nodes (9): input-otp, TwoFactorVerificationStep(), InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot, OTP_MAX_LENGTH, UseTwoFactorAuthReturn (+1 more)
 
 ### Community 24 - "leave-form-preview-dialog.tsx"
-Cohesion: 0.14
-Nodes (27): AppHeader(), Props, AppSidebarHeader(), Destination, AppearanceToggle(), options, CommandEmpty(), CommandGroup() (+19 more)
+Cohesion: 0.08
+Nodes (42): AppSidebarHeader(), Destination, AppearanceToggle(), options, NavUser(), CommandEmpty(), CommandGroup(), CommandInput() (+34 more)
 
 ### Community 25 - "Symfony\Component\HttpFoundation\Response"
 Cohesion: 0.10
@@ -364,7 +364,7 @@ Nodes (4): {closure#5}(), {closure#6}(), {closure#7}(), FortifyServiceProvider
 
 ### Community 41 - "button.tsx"
 Cohesion: 0.05
-Nodes (42): overrides, vite, private, $schema, type, @babel/core, babel-plugin-react-compiler, clsx (+34 more)
+Nodes (40): private, $schema, type, @babel/core, babel-plugin-react-compiler, clsx, cmdk, concurrently (+32 more)
 
 ### Community 42 - "Part A — Mandatory production engineering rules"
 Cohesion: 0.15
@@ -448,7 +448,7 @@ Nodes (12): 10. Data Protection Officer (DPO), 11. Auditor / Authorized Audit Us
 
 ### Community 65 - "profile.tsx"
 Cohesion: 0.12
-Nodes (24): AnnouncementFeedCard(), AnnouncementSlides(), DashboardAnnouncement, DashboardAnnouncements(), format(), ManilaClock(), PersonAvatar(), Avatar() (+16 more)
+Nodes (26): AnnouncementFeedCard(), AppHeader(), Props, AnnouncementSlides(), DashboardAnnouncement, DashboardAnnouncements(), format(), ManilaClock() (+18 more)
 
 ### Community 66 - "AttendancePunch"
 Cohesion: 0.14
@@ -494,9 +494,9 @@ Nodes (3): {closure#4}(), {closure#15}(), Department
 Cohesion: 0.09
 Nodes (3): {closure#7}(), Position, PositionFactory
 
-### Community 80 - "two-factor-recovery-codes.tsx"
-Cohesion: 0.22
-Nodes (15): AppLogoIcon(), navigation, Props, TwoFactorRecoveryCodes(), Card(), CardContent(), CardDescription(), CardFooter() (+7 more)
+### Community 80 - "chart.tsx"
+Cohesion: 0.20
+Nodes (13): recharts, ChartConfig, ChartContainer(), ChartContext, ChartContextProps, ChartLegendContent(), ChartStyle(), ChartTooltipContent() (+5 more)
 
 ### Community 81 - "app.blade.php"
 Cohesion: 0.22
@@ -511,8 +511,8 @@ Cohesion: 0.22
 Nodes (9): RUSTFS_ACCESS_KEY, RUSTFS_CONSOLE_ENABLE, RUSTFS_SECRET_KEY, environment, image, networks, ports, volumes (+1 more)
 
 ### Community 84 - "plantilla-items.tsx"
-Cohesion: 0.17
-Nodes (19): Sheet(), SheetContent(), SheetDescription(), SheetFooter(), SheetHeader(), SheetOverlay(), SheetPortal(), SheetTitle() (+11 more)
+Cohesion: 0.13
+Nodes (32): @radix-ui/react-slot, DirectoryLayout, ResourceDirectory(), Badge(), badgeVariants, Sheet(), SheetContent(), SheetDescription() (+24 more)
 
 ### Community 85 - "settings.php"
 Cohesion: 0.11
@@ -527,8 +527,8 @@ Cohesion: 0.25
 Nodes (8): require, inertiajs/inertia-laravel, laravel/chisel, laravel/fortify, laravel/framework, laravel/tinker, laravel/wayfinder, php
 
 ### Community 88 - "cn"
-Cohesion: 0.13
-Nodes (27): @radix-ui/react-navigation-menu, Breadcrumbs(), Breadcrumb(), BreadcrumbEllipsis(), BreadcrumbItem(), BreadcrumbLink(), BreadcrumbList(), BreadcrumbPage() (+19 more)
+Cohesion: 0.10
+Nodes (33): @radix-ui/react-navigation-menu, Breadcrumbs(), Breadcrumb(), BreadcrumbEllipsis(), BreadcrumbItem(), BreadcrumbLink(), BreadcrumbList(), BreadcrumbPage() (+25 more)
 
 ### Community 89 - "2. Main system modules"
 Cohesion: 0.18
@@ -553,10 +553,6 @@ Nodes (5): Auth, InertiaConfig, @inertiajs/core, InputHTMLAttributes, react
 ### Community 96 - "work-schedule-dialog.tsx"
 Cohesion: 0.16
 Nodes (14): dateFields, daySummary(), Draft, empty, Impact, ImpactDay, Schedule, ScheduleForm (+6 more)
-
-### Community 97 - "alert.tsx"
-Cohesion: 0.50
-Nodes (6): class-variance-authority, AlertError(), Alert(), AlertDescription(), AlertTitle(), alertVariants
 
 ### Community 98 - "2025_01_01_000004_create_hris_recruitment_performance_tables.php"
 Cohesion: 0.53
@@ -647,13 +643,13 @@ Cohesion: 0.29
 Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
 
 ### Community 177 - "toggle-group.tsx"
-Cohesion: 0.31
-Nodes (7): @radix-ui/react-toggle, @radix-ui/react-toggle-group, ToggleGroup(), ToggleGroupContext, ToggleGroupItem(), Toggle(), toggleVariants
+Cohesion: 0.29
+Nodes (8): class-variance-authority, @radix-ui/react-toggle, @radix-ui/react-toggle-group, ToggleGroup(), ToggleGroupContext, ToggleGroupItem(), Toggle(), toggleVariants
 
 ## Knowledge Gaps
 - **20 isolated node(s):** `@types/react`, `@types/react-dom`, `concurrently`, `motion`, `react-dom` (+15 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1135 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **72 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **73 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
