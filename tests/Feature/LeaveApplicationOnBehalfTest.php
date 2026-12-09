@@ -18,7 +18,7 @@ test('HRMO Head can open the leave form with only employees without linked accou
     ]);
     $employee = Employee::factory()->create();
     Employee::factory()->create(['user_id' => User::factory()->create()->id]);
-    $type = LeaveType::factory()->create(['is_active' => true]);
+    $type = LeaveType::factory()->create(['name' => 'A Custom Leave', 'is_active' => true]);
     LeaveType::factory()->create(['is_active' => false]);
 
     $this->actingAs($hrmo)->get('/hris/leave-applications/create')
@@ -27,7 +27,11 @@ test('HRMO Head can open the leave form with only employees without linked accou
             ->component('hris/leave-applications/create')
             ->has('employees', 1)
             ->where('employees.0.id', $employee->id)
-            ->where('leaveTypes.0.id', $type->id));
+            ->has('leaveTypes', 14)
+            ->where('leaveTypes.1.id', $type->id)
+            ->where('leaveTypes.1.description', $type->description)
+            ->where('leaveTypes.2.name', 'Adoption Leave')
+            ->where('leaveTypes.2.description', fn (string $description) => str_contains($description, 'R.A. No. 8552')));
 
     $officer = User::factory()->create([
         'role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id,

@@ -202,7 +202,7 @@ class PortalController extends Controller
             ] : null,
             'filingDate' => $page === 'my-leave-requests' ? now('Asia/Manila')->format('F j, Y') : null,
             'leaveTypes' => $page === 'my-leave-requests' && $employee
-                ? LeaveType::query()->where('is_active', true)->orderBy('name')->get(['id', 'name'])
+                ? LeaveType::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'description'])
                 : null,
         ]);
     }

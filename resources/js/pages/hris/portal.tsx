@@ -24,7 +24,7 @@ type Props = {
     dtrPreviewUrl?: string | null;
     dtrDemoUrl?: string | null;
     correctionsUrl?: string | null;
-    leaveTypes?: { id: number; name: string }[] | null;
+    leaveTypes?: { id: number; name: string; description: string | null }[] | null;
     leaveApplicant?: LeaveApplicant | null;
     filingDate?: string | null;
 };
@@ -34,7 +34,7 @@ function LeaveRequestForm({
     applicant,
     filingDate,
 }: {
-    types: { id: number; name: string }[];
+    types: { id: number; name: string; description: string | null }[];
     applicant: LeaveApplicant;
     filingDate: string;
 }) {
@@ -113,7 +113,7 @@ function LeaveRequestForm({
                             Select one leave type.
                         </p>
                         <div className="grid gap-2 lg:grid-cols-2">
-                            {types.map(({ id, name }) => {
+                            {types.map(({ id, name, description }) => {
                                 const reference = formLeaveTypes.find(
                                     ([label]) =>
                                         label.toLowerCase() ===
@@ -150,9 +150,9 @@ function LeaveRequestForm({
                                         />
                                         <span>
                                             {name}
-                                            {reference && (
+                                            {(description || reference) && (
                                                 <small className="ml-1 text-muted-foreground">
-                                                    ({reference})
+                                                    {description || `(${reference})`}
                                                 </small>
                                             )}
                                         </span>

@@ -205,7 +205,7 @@ test('employees can submit pending leave for themselves and cannot submit overla
     $employee = Employee::factory()->create(['profile_review_status' => 'approved', 'user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
     $other = Employee::factory()->create();
-    $type = LeaveType::factory()->create(['is_active' => true]);
+    $type = LeaveType::factory()->create(['name' => 'A Custom Leave', 'is_active' => true]);
     $url = '/hris/portal/my-leave-requests';
     $data = [
         'leave_type_id' => $type->id,
@@ -228,7 +228,11 @@ test('employees can submit pending leave for themselves and cannot submit overla
     $this->get($url)->assertInertia(fn (Assert $page) => $page
         ->where('leaveApplicant.firstName', $employee->first_name)
         ->where('leaveApplicant.lastName', $employee->last_name)
-        ->where('leaveTypes.0.id', $type->id)
+        ->has('leaveTypes', 14)
+        ->where('leaveTypes.1.id', $type->id)
+        ->where('leaveTypes.1.description', $type->description)
+        ->where('leaveTypes.2.name', 'Adoption Leave')
+        ->where('leaveTypes.2.description', fn (string $description) => str_contains($description, 'R.A. No. 8552'))
         ->has('records.data', 1)
         ->where('records.data.0.4', 'pending'));
 });

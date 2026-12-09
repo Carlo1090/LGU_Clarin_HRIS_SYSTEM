@@ -69,7 +69,7 @@ class LeaveApplicationController extends Controller
 
         return Inertia::render('hris/leave-applications/create', [
             'employees' => $employees,
-            'leaveTypes' => LeaveType::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'leaveTypes' => LeaveType::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'description']),
             'filingDate' => now('Asia/Manila')->format('F j, Y'),
         ]);
     }

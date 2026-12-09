@@ -15,7 +15,7 @@ type EmployeeOption = LeaveApplicant & {
 
 type Props = {
     employees: EmployeeOption[];
-    leaveTypes: { id: number; name: string }[];
+    leaveTypes: { id: number; name: string; description: string | null }[];
     filingDate: string;
 };
 
@@ -191,7 +191,7 @@ export default function CreateLeaveApplication({
                                 Type of leave
                             </legend>
                             <div className="grid gap-3 md:grid-cols-2">
-                                {leaveTypes.map(({ id, name }) => {
+                                {leaveTypes.map(({ id, name, description }) => {
                                     const reference = formLeaveTypes.find(
                                         ([label]) =>
                                             label.toLowerCase() ===
@@ -224,9 +224,9 @@ export default function CreateLeaveApplication({
                                             />
                                             <span>
                                                 {name}
-                                                {reference && (
+                                                {(description || reference) && (
                                                     <small className="ml-1 text-muted-foreground">
-                                                        ({reference})
+                                                        {description || `(${reference})`}
                                                     </small>
                                                 )}
                                             </span>
