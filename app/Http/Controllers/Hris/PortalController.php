@@ -47,13 +47,6 @@ class PortalController extends Controller
                 : ['title' => $title, 'href' => route('hris.portal', $page, false)];
         }
 
-        if ($user->role?->name === 'HRMO Head') {
-            $items[] = [
-                'title' => 'Invite an employee',
-                'href' => route('hris.invitations.create', absolute: false),
-            ];
-        }
-
         return $items;
     }
 

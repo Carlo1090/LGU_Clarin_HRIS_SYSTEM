@@ -10,8 +10,6 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveApplication;
 use App\Models\Payroll;
-use App\Models\PrivacyIncident;
-use App\Models\PrivacyRequest;
 use App\Models\User;
 use App\Models\Vacancy;
 use Carbon\CarbonInterface;
@@ -34,7 +32,6 @@ class DashboardInsights
         $report = match (true) {
             $role === 'Employee', $gate->allows('view-hris-resource', 'employees') => $this->personnel($user, $start, $end, $months),
             $gate->allows('view-hris-resource', 'payrolls') => $this->payroll($start, $end, $months),
-            $gate->allows('view-hris-resource', 'privacy-requests') => $this->privacy($start, $end, $months),
             default => $this->emptyReport($start, $months),
         };
 
@@ -151,23 +148,6 @@ class DashboardInsights
             ],
             'records' => ['title' => 'Recent payrolls', 'description' => 'The latest 25 payroll records in this period.', 'valueLabel' => 'Net pay (PHP)', 'data' => (clone $query)->with(['employee' => fn ($query) => $query->addSelect(['avatar' => Employee::accountAvatarQuery()])])->latest('id')->limit(25)->get()->map(fn (Payroll $row) => [
                 'id' => 'payroll-'.$row->id, 'reference' => 'PAY-'.str_pad((string) $row->id, 4, '0', STR_PAD_LEFT), 'avatar' => $row->employee?->avatar, 'subject' => trim(($row->employee->first_name ?? '').' '.($row->employee->last_name ?? '')) ?: 'Payroll record', 'description' => 'Employee payroll', 'date' => $row->created_at?->toDateString(), 'status' => (string) $row->status, 'value' => (float) $row->net_pay, 'unit' => 'PHP', 'href' => '/hris/payrolls',
-            ])->all()],
-        ];
-    }
-
-    /** @return array<string, mixed> */
-    private function privacy(CarbonInterface $start, CarbonInterface $end, int $months): array
-    {
-        $query = PrivacyRequest::query();
-
-        return [
-            'scope' => 'Data protection workspace',
-            'distribution' => ['title' => 'Privacy request status', 'description' => 'Requests in the selected reporting period.', 'unit' => 'requests', 'data' => $this->distribution((clone $query)->whereBetween('created_at', [$start, $end])->toBase(), 'status')],
-            'bars' => ['title' => 'Privacy overview', 'description' => 'Requests and incidents recorded each month.', 'currency' => false, 'series' => $this->series(['Requests', 'Incidents']), 'data' => $this->months($start, $months, ['primary' => $this->monthly((clone $query)->toBase(), 'created_at', $start, $end), 'secondary' => $this->monthly(PrivacyIncident::query()->toBase(), 'created_at', $start, $end)])],
-            'activity' => ['title' => 'Processed requests', 'description' => 'Privacy requests grouped by processing month.', 'data' => $this->months($start, $months, ['value' => $this->monthly((clone $query)->toBase(), 'processed_at', $start, $end)])],
-            'tasks' => [$this->task('Pending privacy requests', 'Requests waiting to be processed.', (clone $query)->where('status', 'pending')->count(), '/hris/privacy-requests', 'amber'), $this->task('Open privacy incidents', 'Reported incidents without a resolution.', PrivacyIncident::query()->whereNull('resolved_at')->count(), '/hris/privacy-incidents', 'blue')],
-            'records' => ['title' => 'Recent privacy requests', 'description' => 'The latest 25 requests in this period.', 'valueLabel' => 'Requests', 'data' => (clone $query)->whereBetween('created_at', [$start, $end])->latest('id')->limit(25)->get()->map(fn (PrivacyRequest $row) => [
-                'id' => 'privacy-'.$row->id, 'reference' => 'HRMO Head-'.$row->id, 'subject' => Str::headline((string) $row->request_type), 'description' => 'Privacy request', 'date' => $row->created_at?->toDateString(), 'status' => (string) $row->status, 'value' => 1, 'unit' => 'request', 'href' => '/hris/privacy-requests',
             ])->all()],
         ];
     }

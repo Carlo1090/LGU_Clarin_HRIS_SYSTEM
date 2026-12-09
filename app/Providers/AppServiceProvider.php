@@ -36,8 +36,8 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
         $access = [
             'Employee' => [],
-            'HR Office' => ['departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'announcements'],
-            'HRMO Head' => ['departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'privacy-requests', 'privacy-incidents', 'announcements', 'system-settings'],
+            'HR Office' => ['departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'announcements'],
+            'HRMO Head' => ['departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'announcements', 'system-settings'],
         ];
         $manage = [
             'HR Office' => $access['HR Office'],

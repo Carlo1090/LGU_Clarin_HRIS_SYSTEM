@@ -79,26 +79,14 @@ const moduleDescriptions: Record<string, string> = {
     attendance: 'Review and maintain employee time and attendance records.',
     'leave-applications': 'Review employee leave requests and their status.',
     positions: 'Review position assignments, salary grades, and active posts.',
-    vacancies: 'Track open positions and recruitment deadlines.',
 };
 
 type FormData = Record<string, string | number | boolean | null>;
 
 const statusSuggestions: Partial<Record<string, string[]>> = {
-    vacancies: ['open', 'closed', 'filled', 'on hold'],
-    applicants: [
-        'pending',
-        'shortlisted',
-        'interviewed',
-        'hired',
-        'rejected',
-        'withdrawn',
-    ],
     attendance: ['present', 'late', 'absent', 'incomplete'],
     'payroll-periods': ['draft', 'approved', 'closed'],
     payrolls: ['draft', 'approved', 'paid', 'error'],
-    'evaluation-periods': ['draft', 'active', 'closed'],
-    'privacy-requests': ['pending', 'processed', 'rejected'],
     'plantilla-items': ['active', 'inactive'],
 };
 
@@ -394,7 +382,7 @@ function ResourceRecords({
             return 'Awaiting approval';
         }
         if (
-            ['leave-applications', 'vacancies'].includes(resource) &&
+            resource === 'leave-applications' &&
             field.name === 'status'
         ) {
             return String(value).replaceAll('_', ' ');
@@ -657,16 +645,12 @@ function ResourceRecords({
                             }
                         >
                             {editingId
-                                ? resource === 'vacancies'
-                                    ? 'Edit vacancy'
-                                    : 'Edit record'
+                                ? 'Edit record'
                                 : resource === 'employees'
                                   ? 'Create employee account'
                                   : resource === 'announcements'
                                     ? 'Create announcement'
-                                    : resource === 'vacancies'
-                                      ? 'Add vacancy'
-                                      : 'Add record'}
+                                    : 'Add record'}
                         </EditorHeading>
                         {resource === 'announcements' && (
                             <p className="mb-4 text-sm text-muted-foreground">
@@ -1009,9 +993,7 @@ function ResourceRecords({
                                           ? 'Save changes'
                                           : resource === 'employees'
                                             ? 'Create account'
-                                            : resource === 'vacancies'
-                                              ? 'Create vacancy'
-                                              : 'Create record'}
+                                            : 'Create record'}
                                 </Button>
                                 {editingId && (
                                     <Button
@@ -1072,10 +1054,7 @@ function ResourceRecords({
                             id="records-heading"
                             className="text-lg font-semibold tracking-tight"
                         >
-                            {directory?.title ??
-                                (resource === 'vacancies'
-                                    ? 'Vacancy listings'
-                                    : 'Records')}
+                            {directory?.title ?? 'Records'}
                         </h2>
                         <span className="text-sm text-muted-foreground">
                             {records.data.length} on this page
@@ -1180,12 +1159,7 @@ function ResourceRecords({
                                                 {fields.map((field) => (
                                                     <td
                                                         key={field.name}
-                                                        className={
-                                                            resource ===
-                                                            'vacancies'
-                                                                ? 'max-w-64 px-3 py-3 [overflow-wrap:break-word]'
-                                                                : 'max-w-64 truncate px-3 py-3'
-                                                        }
+                                                        className="max-w-64 truncate px-3 py-3"
                                                     >
                                                         {(field.name ===
                                                             'employee_id' ||

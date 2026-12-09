@@ -10,7 +10,6 @@ use App\Casts\EmployeeIdentifier;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\EmployeePasswordSlips;
 use App\Models\Announcement;
-use App\Models\Applicant;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
@@ -20,20 +19,15 @@ use App\Models\EmployeePrivacyNoticeAcceptance;
 use App\Models\EmployeePrivacyNoticeVersion;
 use App\Models\EmployeeProfileDraft;
 use App\Models\EmployeeProfileRevision;
-use App\Models\EvaluationPeriod;
 use App\Models\LeaveApplication;
 use App\Models\LeaveType;
 use App\Models\Payroll;
 use App\Models\PayrollPeriod;
-use App\Models\PerformanceReview;
 use App\Models\PlantillaItem;
 use App\Models\Position;
-use App\Models\PrivacyIncident;
-use App\Models\PrivacyRequest;
 use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
-use App\Models\Vacancy;
 use App\Services\EmployeeAccountCreator;
 use App\Support\EmployeeImportTemplate;
 use App\Support\HrisPasswordConfirmation;
@@ -241,89 +235,6 @@ class HrisResourceController extends Controller
                 ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
             ],
             'rules' => ['employee_id' => 'required|exists:employees,id', 'payroll_period_id' => 'required|exists:payroll_periods,id', 'gross_pay' => 'required|numeric|min:0', 'net_pay' => 'required|numeric|min:0', 'status' => 'required|string|max:255'],
-            'unique' => [],
-        ],
-        'vacancies' => [
-            'title' => 'Vacancies',
-            'model' => Vacancy::class,
-            'fields' => [
-                ['name' => 'title', 'label' => 'Vacancy title', 'type' => 'text', 'required' => true],
-                ['name' => 'department_id', 'label' => 'Department', 'type' => 'select', 'options' => 'departments'],
-                ['name' => 'position_id', 'label' => 'Position', 'type' => 'select', 'options' => 'positions'],
-                ['name' => 'open_positions', 'label' => 'Open positions', 'type' => 'number', 'required' => true],
-                ['name' => 'closing_date', 'label' => 'Closing date', 'type' => 'date'],
-                ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
-            ],
-            'rules' => ['department_id' => 'nullable|exists:departments,id', 'position_id' => 'nullable|exists:positions,id', 'title' => 'required|string|max:255', 'open_positions' => 'required|integer|min:1', 'closing_date' => 'nullable|date', 'status' => 'required|string|max:255'],
-            'unique' => [],
-        ],
-        'applicants' => [
-            'title' => 'Applicants',
-            'model' => Applicant::class,
-            'fields' => [
-                ['name' => 'vacancy_id', 'label' => 'Vacancy', 'type' => 'select', 'required' => true, 'options' => 'vacancies'],
-                ['name' => 'first_name', 'label' => 'First name', 'type' => 'text', 'required' => true],
-                ['name' => 'middle_name', 'label' => 'Middle name', 'type' => 'text'],
-                ['name' => 'last_name', 'label' => 'Last name', 'type' => 'text', 'required' => true],
-                ['name' => 'email', 'label' => 'Email', 'type' => 'email'],
-                ['name' => 'phone', 'label' => 'Phone', 'type' => 'text'],
-                ['name' => 'application_date', 'label' => 'Application date', 'type' => 'date', 'required' => true],
-                ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
-            ],
-            'rules' => ['vacancy_id' => 'required|exists:vacancies,id', 'first_name' => 'required|string|max:255', 'middle_name' => 'nullable|string|max:255', 'last_name' => 'required|string|max:255', 'email' => 'nullable|email|max:255', 'phone' => 'nullable|string|max:255', 'application_date' => 'required|date', 'status' => 'required|string|max:255'],
-            'unique' => [],
-        ],
-        'evaluation-periods' => [
-            'title' => 'Evaluation periods',
-            'model' => EvaluationPeriod::class,
-            'fields' => [
-                ['name' => 'name', 'label' => 'Period name', 'type' => 'text', 'required' => true],
-                ['name' => 'start_date', 'label' => 'Start date', 'type' => 'date', 'required' => true],
-                ['name' => 'end_date', 'label' => 'End date', 'type' => 'date', 'required' => true],
-                ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
-            ],
-            'rules' => ['name' => 'required|string|max:255', 'start_date' => 'required|date', 'end_date' => 'required|date|after_or_equal:start_date', 'status' => 'required|string|max:255'],
-            'unique' => [],
-        ],
-        'performance-reviews' => [
-            'title' => 'Performance reviews',
-            'model' => PerformanceReview::class,
-            'fields' => [
-                ['name' => 'employee_id', 'label' => 'Employee', 'type' => 'select', 'required' => true, 'options' => 'employees'],
-                ['name' => 'evaluation_period_id', 'label' => 'Evaluation period', 'type' => 'select', 'required' => true, 'options' => 'evaluation-periods'],
-                ['name' => 'reviewer_id', 'label' => 'Reviewer', 'type' => 'select', 'options' => 'users'],
-                ['name' => 'final_rating', 'label' => 'Final rating', 'type' => 'number', 'required' => true],
-                ['name' => 'remarks', 'label' => 'Remarks', 'type' => 'textarea'],
-                ['name' => 'review_date', 'label' => 'Review date', 'type' => 'date', 'required' => true],
-            ],
-            'rules' => ['employee_id' => 'required|exists:employees,id', 'evaluation_period_id' => 'required|exists:evaluation_periods,id', 'reviewer_id' => 'nullable|exists:users,id', 'final_rating' => 'required|numeric|min:0|max:100', 'remarks' => 'nullable|string', 'review_date' => 'required|date'],
-            'unique' => [],
-        ],
-        'privacy-requests' => [
-            'title' => 'Privacy requests',
-            'model' => PrivacyRequest::class,
-            'fields' => [
-                ['name' => 'employee_id', 'label' => 'Employee', 'type' => 'select', 'required' => true, 'options' => 'employees'],
-                ['name' => 'request_type', 'label' => 'Request type', 'type' => 'text', 'required' => true],
-                ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
-                ['name' => 'requested_at', 'label' => 'Requested at', 'type' => 'datetime-local'],
-                ['name' => 'processed_at', 'label' => 'Processed at', 'type' => 'datetime-local'],
-            ],
-            'rules' => ['employee_id' => 'required|exists:employees,id', 'request_type' => 'required|string|max:255', 'status' => 'required|string|max:255', 'requested_at' => 'nullable|date', 'processed_at' => 'nullable|date'],
-            'unique' => [],
-        ],
-        'privacy-incidents' => [
-            'title' => 'Privacy incidents',
-            'model' => PrivacyIncident::class,
-            'fields' => [
-                ['name' => 'employee_id', 'label' => 'Employee', 'type' => 'select', 'options' => 'employees'],
-                ['name' => 'incident_type', 'label' => 'Incident type', 'type' => 'text', 'required' => true],
-                ['name' => 'details', 'label' => 'Details', 'type' => 'textarea', 'required' => true],
-                ['name' => 'severity', 'label' => 'Severity', 'type' => 'text', 'required' => true],
-                ['name' => 'reported_at', 'label' => 'Reported at', 'type' => 'datetime-local'],
-                ['name' => 'resolved_at', 'label' => 'Resolved at', 'type' => 'datetime-local'],
-            ],
-            'rules' => ['employee_id' => 'nullable|exists:employees,id', 'incident_type' => 'required|string|max:255', 'details' => 'required|string', 'severity' => 'required|string|max:255', 'reported_at' => 'nullable|date', 'resolved_at' => 'nullable|date'],
             'unique' => [],
         ],
         'announcements' => [
@@ -1131,9 +1042,6 @@ class HrisResourceController extends Controller
             ]),
             'leave-types' => LeaveType::query()->orderBy('name')->pluck('name', 'id'),
             'payroll-periods' => PayrollPeriod::query()->orderByDesc('start_date')->pluck('code', 'id'),
-            'vacancies' => Vacancy::query()->orderBy('title')->pluck('title', 'id'),
-            'evaluation-periods' => EvaluationPeriod::query()->orderByDesc('start_date')->pluck('name', 'id'),
-            'users' => User::query()->when($departmentId !== null, fn ($query) => $query->whereHas('employee', fn ($employee) => $employee->where('department_id', $departmentId)))->orderBy('name')->pluck('name', 'id'),
             'employment-statuses' => collect(self::EMPLOYMENT_STATUS_OPTIONS),
             'appointment-statuses' => collect(self::APPOINTMENT_STATUS_OPTIONS),
         ];

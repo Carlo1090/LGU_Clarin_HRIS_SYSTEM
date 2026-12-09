@@ -63,8 +63,6 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
     Route::post('notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
     Route::get('hris/plantilla-items/template', [HrisResourceController::class, 'downloadPlantillaWorkbook'])->name('hris.plantilla.template');
 
-    Route::get('hris/account-invitations', [AccountInvitationController::class, 'create'])
-        ->middleware('password.confirm')->name('hris.invitations.create');
     Route::post('hris/account-invitations', [AccountInvitationController::class, 'store'])
         ->middleware(['password.confirm', 'throttle:6,1'])->name('hris.invitations.store');
     Route::get('hris/employees/import', [EmployeeImportController::class, 'create'])->name('hris.employees.import');
@@ -109,17 +107,17 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
         Route::post('attendance-corrections/{correction}/review', [AttendanceCorrectionController::class, 'review']);
         Route::redirect('/', '/hris/departments')->name('index');
         Route::get('{resource}', [HrisResourceController::class, 'index'])
-            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'privacy-requests', 'privacy-incidents', 'announcements', 'system-settings'])
+            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'announcements', 'system-settings'])
             ->name('resources.index');
         Route::post('{resource}', [HrisResourceController::class, 'store'])
-            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'privacy-requests', 'privacy-incidents', 'announcements', 'system-settings'])
+            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'announcements', 'system-settings'])
             ->name('resources.store');
         Route::put('{resource}/{record}', [HrisResourceController::class, 'update'])
-            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'privacy-requests', 'privacy-incidents', 'announcements', 'system-settings'])
+            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'announcements', 'system-settings'])
             ->whereNumber('record')
             ->name('resources.update');
         Route::delete('{resource}/{record}', [HrisResourceController::class, 'destroy'])
-            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'privacy-requests', 'privacy-incidents', 'announcements', 'system-settings'])
+            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'announcements', 'system-settings'])
             ->whereNumber('record')
             ->name('resources.destroy');
     });

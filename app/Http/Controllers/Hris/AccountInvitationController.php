@@ -17,7 +17,6 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
-use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class AccountInvitationController
@@ -25,15 +24,6 @@ class AccountInvitationController
     private const INVITABLE_ROLES = [
         'Employee', 'HR Office', 'HRMO Head',
     ];
-
-    public function create(Request $request): Response
-    {
-        $this->authorize($request);
-
-        return Inertia::render('hris/invite-account', [
-            'roles' => self::INVITABLE_ROLES,
-        ]);
-    }
 
     public function store(Request $request, EmployeeAccountCreator $accounts): HttpResponse
     {
