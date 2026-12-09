@@ -52,7 +52,7 @@ type Props = {
     fields: Field[];
     canManage: boolean;
     leaveForms?: Record<number, Omit<LeaveDraft, 'reasonDetails'>>;
-    leaveReviewStage?: [string, string, string] | null;
+    leaveReviewStages?: Record<string, [string, string]>;
     canCreateLeaveOnBehalf?: boolean;
     canImport?: boolean;
     canReviewEmployeeProfiles?: boolean;
@@ -198,7 +198,7 @@ function ResourceRecords({
     fields: serverFields,
     canManage,
     leaveForms = {},
-    leaveReviewStage,
+    leaveReviewStages = {},
     canCreateLeaveOnBehalf = false,
     canImport = false,
     canReviewEmployeeProfiles = false,
@@ -382,7 +382,10 @@ function ResourceRecords({
     const displayValue = (field: Field, value: HrisValue | undefined) => {
         if (value === null || value === undefined || value === '') return '—';
         if (resource === 'leave-applications' && field.name === 'status') {
-            if (value === 'pending') return 'Awaiting HR Office validation';
+            if (value === 'pending')
+                return leaveReviewStages.pending?.[0] === 'approved'
+                    ? 'Awaiting HRMO Head approval'
+                    : 'Awaiting HR Office validation';
             if (value === 'hr_validated') return 'Awaiting HRMO Head approval';
         }
         if (
@@ -426,6 +429,7 @@ function ResourceRecords({
     function rowActions(row: HrisRow) {
         const submitted = leaveForms[Number(row.id)];
         if (submitted) {
+            const reviewStage = leaveReviewStages[String(row.status)];
             const reason = leaveReasons
                 .flatMap(({ options }) => options)
                 .find(
@@ -451,50 +455,48 @@ function ResourceRecords({
                         }}
                         submitted={{
                             status: String(status),
-                            actions:
-                                leaveReviewStage &&
-                                row.status === leaveReviewStage[0] ? (
-                                    <div className="mt-2 space-y-2">
-                                        <div className="flex flex-wrap gap-1">
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                disabled={reviewing}
-                                                onClick={() =>
-                                                    reviewLeave(
-                                                        Number(row.id),
-                                                        'advance',
-                                                    )
-                                                }
-                                            >
-                                                {leaveReviewStage[2]}
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant="outline"
-                                                className="text-destructive"
-                                                disabled={reviewing}
-                                                onClick={() =>
-                                                    reviewLeave(
-                                                        Number(row.id),
-                                                        'reject',
-                                                    )
-                                                }
-                                            >
-                                                Reject
-                                            </Button>
-                                        </div>
-                                        {reviewError?.id === row.id && (
-                                            <p
-                                                role="alert"
-                                                className="text-xs font-normal text-destructive"
-                                            >
-                                                {reviewError.message}
-                                            </p>
-                                        )}
+                            actions: reviewStage ? (
+                                <div className="mt-2 space-y-2">
+                                    <div className="flex flex-wrap gap-1">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            disabled={reviewing}
+                                            onClick={() =>
+                                                reviewLeave(
+                                                    Number(row.id),
+                                                    'advance',
+                                                )
+                                            }
+                                        >
+                                            {reviewStage[1]}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="text-destructive"
+                                            disabled={reviewing}
+                                            onClick={() =>
+                                                reviewLeave(
+                                                    Number(row.id),
+                                                    'reject',
+                                                )
+                                            }
+                                        >
+                                            Reject
+                                        </Button>
                                     </div>
-                                ) : undefined,
+                                    {reviewError?.id === row.id && (
+                                        <p
+                                            role="alert"
+                                            className="text-xs font-normal text-destructive"
+                                        >
+                                            {reviewError.message}
+                                        </p>
+                                    )}
+                                </div>
+                            ) : undefined,
                         }}
                     />
                 </div>

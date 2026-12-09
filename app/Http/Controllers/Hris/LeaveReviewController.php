@@ -14,35 +14,45 @@ use Inertia\Inertia;
 
 class LeaveReviewController extends Controller
 {
-    private const STAGES = [
-        'HR Office' => ['pending', 'hr_validated', 'Validate leave'],
-        'HRMO Head' => ['hr_validated', 'approved', 'Approve leave'],
-    ];
-
-    /** @return array{string, string, string}|null */
-    public static function stage(User $user): ?array
+    /** @return array<string, array{string, string}> */
+    public static function stages(User $user): array
     {
-        return $user->is_active ? (self::STAGES[$user->role?->name] ?? null) : null;
+        if (! $user->is_active) {
+            return [];
+        }
+
+        $stages = match ($user->role?->name) {
+            'HR Office' => ['pending' => ['hr_validated', 'Validate leave']],
+            'HRMO Head' => ['hr_validated' => ['approved', 'Approve leave']],
+            default => [],
+        };
+
+        if (isset($stages['hr_validated']) && ! User::query()->where('is_active', true)->whereRelation('role', 'name', 'HR Office')->exists()) {
+            $stages['pending'] = $stages['hr_validated'];
+        }
+
+        return $stages;
     }
 
     public function __invoke(Request $request, LeaveApplication $leave): RedirectResponse
     {
         $user = $request->user();
-        $stage = self::stage($user);
-        abort_unless($stage !== null, 403);
+        $stages = self::stages($user);
+        abort_if($stages === [], 403);
         $data = $request->validate(['decision' => ['required', 'in:advance,reject']]);
 
-        DB::transaction(function () use ($user, $stage, $data, $leave): void {
+        DB::transaction(function () use ($user, $stages, $data, $leave): void {
             $employee = $leave->employee()->lockForUpdate()->firstOrFail();
             $entry = LeaveApplication::query()->lockForUpdate()->findOrFail($leave->id);
             abort_if($employee->user_id === $user->id || (int) $user->employee_id === (int) $employee->id, 403);
 
-            [$previous, $next] = $stage;
-            if ($entry->status !== $previous) {
-                throw ValidationException::withMessages(['decision' => 'This request has already moved to another stage.']);
+            $previous = $entry->status;
+            $stage = $stages[$previous] ?? null;
+            if ($stage === null) {
+                throw ValidationException::withMessages(['decision' => 'This request is not at a stage your account can review.']);
             }
 
-            $next = $data['decision'] === 'reject' ? 'rejected' : $next;
+            $next = $data['decision'] === 'reject' ? 'rejected' : $stage[0];
             if (in_array($next, ['hr_validated', 'approved'], true) && $entry->leaveType?->is_paid) {
                 $year = (int) substr($entry->start_date, 0, 4);
                 if ($year !== (int) substr($entry->end_date, 0, 4)) {

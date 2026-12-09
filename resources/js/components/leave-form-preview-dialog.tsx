@@ -538,12 +538,12 @@ export default function LeaveFormPreviewDialog({
                         Print form
                     </Button>
                 </div>
-                <LeaveFormPreview draft={draft} submitted={Boolean(submitted)} />
                 {submitted?.actions && (
-                    <div className="sticky bottom-0 border-t bg-background py-2 print:hidden">
+                    <div className="border-y py-2 print:hidden">
                         {submitted.actions}
                     </div>
                 )}
+                <LeaveFormPreview draft={draft} submitted={Boolean(submitted)} />
             </DialogContent>
         </Dialog>
     );

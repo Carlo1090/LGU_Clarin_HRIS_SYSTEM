@@ -642,7 +642,7 @@ class HrisResourceController extends Controller
             'canManage' => $canManage,
             'canReviewEmployeeProfiles' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
             ...($resource === 'announcements' ? ['scheduledReminders' => $reminders->sortBy('deadline')->values()] : []),
-            'leaveReviewStage' => $resource === 'leave-applications' ? LeaveReviewController::stage($request->user()) : null,
+            'leaveReviewStages' => $resource === 'leave-applications' ? LeaveReviewController::stages($request->user()) : [],
             ...($resource === 'leave-applications' ? [
                 'leaveForms' => $records->getCollection()->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => $this->leaveForm($leave)]),
             ] : []),

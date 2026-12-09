@@ -99,12 +99,12 @@ class DashboardInsights
                     'description' => $row->leaveType->name ?? 'Leave request', 'date' => (string) $row->start_date,
                     'status' => (string) $row->status, 'value' => (float) $row->days_requested, 'unit' => 'days', 'href' => $href,
                 ])->all();
-            $stage = LeaveReviewController::stage($user);
-            $pending = (clone $leaves)->whereIn('status', $stage ? [$stage[0]] : ['pending', 'department_reviewed', 'hr_validated']);
-            if ($stage) {
+            $stages = LeaveReviewController::stages($user);
+            $pending = (clone $leaves)->whereIn('status', $stages ? array_keys($stages) : ['pending', 'department_reviewed', 'hr_validated']);
+            if ($stages) {
                 $pending->where('employee_id', '!=', $user->employee_id ?? 0);
             }
-            $tasks[] = $this->task($stage ? 'Leave requests to review' : 'Leave requests in progress', 'Open the leave workspace for the next step.', $pending->count(), $href, 'amber');
+            $tasks[] = $this->task($stages ? 'Leave requests to review' : 'Leave requests in progress', 'Open the leave workspace for the next step.', $pending->count(), $href, 'amber');
         } else {
             $rows = Department::query()->withCount('employees')->orderBy('name')->limit(25)->get()
                 ->map(fn (Department $row) => [
