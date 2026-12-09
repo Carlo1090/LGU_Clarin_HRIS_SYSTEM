@@ -237,7 +237,7 @@ test('employees can submit pending leave for themselves and cannot submit overla
         ->where('records.data.0.4', 'pending'));
 });
 
-test('leave advances through authorized reviewers and charges the balance once', function () {
+test('only HR Office and HRMO Head can approve leave and each approval charges the balance once', function () {
     $employee = Employee::factory()->create();
     $type = LeaveType::factory()->create(['is_paid' => true]);
     $credit = $employee->leaveCredits()->create([
@@ -258,20 +258,23 @@ test('leave advances through authorized reviewers and charges the balance once',
 
     $hrOffice = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $hrmo = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+    $employeeUser = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $employeeProfile = Employee::factory()->create(['profile_review_status' => 'approved', 'user_id' => $employeeUser->id]);
+    $employeeUser->forceFill(['employee_id' => $employeeProfile->id])->save();
     $url = "/hris/leave-applications/{$leave->id}/review";
 
+    $this->actingAs($employeeUser)->post($url, ['decision' => 'advance'])->assertForbidden();
     $this->actingAs($hrmo)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
         ->where('leaveReviewStages.hr_validated.1', 'Approve leave')
-        ->missing('leaveReviewStages.pending')
+        ->where('leaveReviewStages.pending.1', 'Approve leave')
         ->where('records.data.0.status', 'pending')
         ->where("leaveForms.{$leave->id}.applicant.firstName", $employee->first_name)
         ->where("leaveForms.{$leave->id}.leaveType", $type->name)
         ->where("leaveForms.{$leave->id}.reason", $leave->reason)
         ->where("leaveForms.{$leave->id}.startDate", $leave->start_date)
         ->where("leaveForms.{$leave->id}.daysRequested", '2'));
-    $this->actingAs($hrmo)->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
     $this->actingAs($hrOffice)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
-        ->where('leaveReviewStages.pending.1', 'Validate leave')
+        ->where('leaveReviewStages.pending.1', 'Approve leave')
         ->where('records.data.0.status', 'pending'));
     $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors([
         'decision' => "This request needs one 2026 balance with at least 2 days available for {$type->name}.",
@@ -279,21 +282,15 @@ test('leave advances through authorized reviewers and charges the balance once',
     expect($leave->refresh()->status)->toBe('pending');
     $credit->update(['remaining_days' => 5]);
     $this->actingAs($hrOffice)->post($url, ['decision' => 'advance'])->assertRedirect();
-    expect($leave->refresh()->status)->toBe('hr_validated');
-    expect($credit->refresh()->remaining_days)->toBe(5);
-    $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
-
-    $this->actingAs($hrmo)->post($url, ['decision' => 'advance'])->assertRedirect();
     expect($leave->refresh()->status)->toBe('approved');
-    expect($leave->approved_by)->toBe($hrmo->id);
+    expect($leave->approved_by)->toBe($hrOffice->id);
     expect($credit->refresh()->remaining_days)->toBe(3);
 
     $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
     $this->put("/hris/leave-applications/{$leave->id}", ['status' => 'pending'])->assertForbidden();
     expect($credit->refresh()->remaining_days)->toBe(3);
-    $this->assertDatabaseCount('audit_logs', 2);
+    $this->assertDatabaseCount('audit_logs', 1);
 
-    $hrOffice->forceFill(['is_active' => false])->save();
     $pending = $leave->replicate()->fill([
         'start_date' => '2026-11-25',
         'end_date' => '2026-11-26',
@@ -302,7 +299,7 @@ test('leave advances through authorized reviewers and charges the balance once',
     ]);
     $pending->save();
 
-    $this->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
+    $this->actingAs($hrmo)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
         ->where('leaveReviewStages.pending.1', 'Approve leave'));
     $this->post("/hris/leave-applications/{$pending->id}/review", ['decision' => 'advance'])->assertRedirect();
     expect($pending->refresh()->status)->toBe('approved');

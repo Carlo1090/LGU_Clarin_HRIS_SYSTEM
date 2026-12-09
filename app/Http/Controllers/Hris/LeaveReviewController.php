@@ -17,21 +17,11 @@ class LeaveReviewController extends Controller
     /** @return array<string, array{string, string}> */
     public static function stages(User $user): array
     {
-        if (! $user->is_active) {
+        if (! $user->is_active || ! in_array($user->role?->name, ['HR Office', 'HRMO Head'], true)) {
             return [];
         }
 
-        $stages = match ($user->role?->name) {
-            'HR Office' => ['pending' => ['hr_validated', 'Validate leave']],
-            'HRMO Head' => ['hr_validated' => ['approved', 'Approve leave']],
-            default => [],
-        };
-
-        if (isset($stages['hr_validated']) && ! User::query()->where('is_active', true)->whereRelation('role', 'name', 'HR Office')->exists()) {
-            $stages['pending'] = $stages['hr_validated'];
-        }
-
-        return $stages;
+        return array_fill_keys(['pending', 'department_reviewed', 'hr_validated'], ['approved', 'Approve leave']);
     }
 
     public function __invoke(Request $request, LeaveApplication $leave): RedirectResponse
@@ -53,7 +43,7 @@ class LeaveReviewController extends Controller
             }
 
             $next = $data['decision'] === 'reject' ? 'rejected' : $stage[0];
-            if (in_array($next, ['hr_validated', 'approved'], true) && $entry->leaveType?->is_paid) {
+            if ($next === 'approved' && $entry->leaveType?->is_paid) {
                 $year = (int) substr($entry->start_date, 0, 4);
                 if ($year !== (int) substr($entry->end_date, 0, 4)) {
                     throw ValidationException::withMessages(['decision' => 'Split this paid leave request into separate requests for each calendar year.']);
@@ -67,13 +57,11 @@ class LeaveReviewController extends Controller
                     throw ValidationException::withMessages(['decision' => "This request needs one {$year} balance with at least {$entry->days_requested} days available for {$entry->leaveType->name}."]);
                 }
 
-                if ($next === 'approved') {
-                    $credit = $credits->first();
-                    $credit->update([
-                        'remaining_days' => $credit->remaining_days - $entry->days_requested,
-                        'used_days' => $credit->used_days + $entry->days_requested,
-                    ]);
-                }
+                $credit = $credits->first();
+                $credit->update([
+                    'remaining_days' => $credit->remaining_days - $entry->days_requested,
+                    'used_days' => $credit->used_days + $entry->days_requested,
+                ]);
             }
 
             $entry->update(['status' => $next, 'approved_by' => $next === 'approved' ? $user->id : null]);

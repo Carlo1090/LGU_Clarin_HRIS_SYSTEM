@@ -381,12 +381,12 @@ function ResourceRecords({
 
     const displayValue = (field: Field, value: HrisValue | undefined) => {
         if (value === null || value === undefined || value === '') return '—';
-        if (resource === 'leave-applications' && field.name === 'status') {
-            if (value === 'pending')
-                return leaveReviewStages.pending?.[0] === 'approved'
-                    ? 'Awaiting HRMO Head approval'
-                    : 'Awaiting HR Office validation';
-            if (value === 'hr_validated') return 'Awaiting HRMO Head approval';
+        if (
+            resource === 'leave-applications' &&
+            field.name === 'status' &&
+            ['pending', 'department_reviewed', 'hr_validated'].includes(String(value))
+        ) {
+            return 'Awaiting approval';
         }
         if (
             ['leave-applications', 'vacancies'].includes(resource) &&
