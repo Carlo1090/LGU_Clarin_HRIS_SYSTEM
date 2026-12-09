@@ -16,7 +16,7 @@ import {
 } from '@/components/resource-directory';
 import WorkspaceHeader from '@/components/workspace-header';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Check, FileUp, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { FileUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
 import EmployeePasswordReset from '@/components/employee-password-reset';
@@ -219,7 +219,10 @@ function ResourceRecords({
         [resource, serverFields],
     );
     const [reviewing, setReviewing] = useState(false);
-    const [reviewError, setReviewError] = useState('');
+    const [reviewError, setReviewError] = useState<{
+        id: number;
+        message: string;
+    } | null>(null);
     const isAttendance = resource === 'attendance';
     const hasActions =
         canManage ||
@@ -237,7 +240,7 @@ function ResourceRecords({
         )
             return;
 
-        setReviewError('');
+        setReviewError(null);
         setReviewing(true);
         router.post(
             `/hris/leave-applications/${id}/review`,
@@ -245,10 +248,12 @@ function ResourceRecords({
             {
                 preserveScroll: true,
                 onError: (errors) =>
-                    setReviewError(
-                        errors.decision ??
+                    setReviewError({
+                        id,
+                        message:
+                            errors.decision ??
                             'The leave decision could not be saved.',
-                    ),
+                    }),
                 onFinish: () => setReviewing(false),
             },
         );
@@ -371,6 +376,10 @@ function ResourceRecords({
 
     const displayValue = (field: Field, value: HrisValue | undefined) => {
         if (value === null || value === undefined || value === '') return '—';
+        if (resource === 'leave-applications' && field.name === 'status') {
+            if (value === 'pending') return 'Awaiting HR Office validation';
+            if (value === 'hr_validated') return 'Awaiting HRMO Head approval';
+        }
         if (
             ['leave-applications', 'vacancies'].includes(resource) &&
             field.name === 'status'
@@ -427,25 +436,40 @@ function ResourceRecords({
                 {leaveReviewStage &&
                     typeof row.id === 'number' &&
                     row.status === leaveReviewStage[0] && (
-                        <>
-                            <TableAction
-                                icon={Check}
-                                label={leaveReviewStage[2]}
-                                disabled={reviewing}
-                                onClick={() =>
-                                    reviewLeave(Number(row.id), 'advance')
-                                }
-                            />
-                            <TableAction
-                                icon={X}
-                                label={'Reject leave request'}
-                                className="text-destructive"
-                                disabled={reviewing}
-                                onClick={() =>
-                                    reviewLeave(Number(row.id), 'reject')
-                                }
-                            />
-                        </>
+                        <div className="mt-2 space-y-2">
+                            <div className="flex flex-wrap gap-1">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={reviewing}
+                                    onClick={() =>
+                                        reviewLeave(Number(row.id), 'advance')
+                                    }
+                                >
+                                    {leaveReviewStage[2]}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-destructive"
+                                    disabled={reviewing}
+                                    onClick={() =>
+                                        reviewLeave(Number(row.id), 'reject')
+                                    }
+                                >
+                                    Reject
+                                </Button>
+                            </div>
+                            {reviewError?.id === row.id && (
+                                <p
+                                    role="alert"
+                                    className="text-xs font-normal text-destructive"
+                                >
+                                    {reviewError.message}
+                                </p>
+                            )}
+                        </div>
                     )}
                 {isAttendance && (
                     <span className="mr-2">
@@ -984,11 +1008,6 @@ function ResourceRecords({
                     </section>
                 )}
 
-                {reviewError && (
-                    <p role="alert" className="text-sm text-destructive">
-                        {reviewError}
-                    </p>
-                )}
                 <section
                     aria-labelledby="records-heading"
                     className="workspace-panel overflow-hidden"

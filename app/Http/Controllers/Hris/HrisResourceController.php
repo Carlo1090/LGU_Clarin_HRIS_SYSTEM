@@ -1087,7 +1087,7 @@ class HrisResourceController extends Controller
             'departments' => Department::query()->orderBy('name')->pluck('name', 'id'),
             'positions' => Position::query()->orderBy('title')->pluck('title', 'id'),
             'employees' => Employee::query()->when($departmentId !== null, fn ($query) => $query->where('department_id', $departmentId))->orderBy('employee_number')->get()->mapWithKeys(fn (Employee $employee) => [
-                $employee->id => $employee->employee_number.' â€” '.$employee->first_name.' '.$employee->last_name,
+                $employee->id => $employee->employee_number.' — '.$employee->first_name.' '.$employee->last_name,
             ]),
             'leave-types' => LeaveType::query()->orderBy('name')->pluck('name', 'id'),
             'payroll-periods' => PayrollPeriod::query()->orderByDesc('start_date')->pluck('code', 'id'),

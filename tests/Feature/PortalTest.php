@@ -245,7 +245,7 @@ test('leave advances through authorized reviewers and charges the balance once',
         'year' => 2026,
         'earned_days' => 5,
         'used_days' => 0,
-        'remaining_days' => 5,
+        'remaining_days' => 1,
     ]);
     $leave = $employee->leaveApplications()->create([
         'leave_type_id' => $type->id,
@@ -260,7 +260,18 @@ test('leave advances through authorized reviewers and charges the balance once',
     $hrmo = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $url = "/hris/leave-applications/{$leave->id}/review";
 
+    $this->actingAs($hrmo)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
+        ->where('leaveReviewStage.0', 'hr_validated')
+        ->where('records.data.0.status', 'pending'));
     $this->actingAs($hrmo)->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
+    $this->actingAs($hrOffice)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
+        ->where('leaveReviewStage.0', 'pending')
+        ->where('records.data.0.status', 'pending'));
+    $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors([
+        'decision' => "This request needs one 2026 balance with at least 2 days available for {$type->name}.",
+    ]);
+    expect($leave->refresh()->status)->toBe('pending');
+    $credit->update(['remaining_days' => 5]);
     $this->actingAs($hrOffice)->post($url, ['decision' => 'advance'])->assertRedirect();
     expect($leave->refresh()->status)->toBe('hr_validated');
     expect($credit->refresh()->remaining_days)->toBe(5);

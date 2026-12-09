@@ -45,12 +45,16 @@ class LeaveReviewController extends Controller
             $next = $data['decision'] === 'reject' ? 'rejected' : $next;
             if (in_array($next, ['hr_validated', 'approved'], true) && $entry->leaveType?->is_paid) {
                 $year = (int) substr($entry->start_date, 0, 4);
+                if ($year !== (int) substr($entry->end_date, 0, 4)) {
+                    throw ValidationException::withMessages(['decision' => 'Split this paid leave request into separate requests for each calendar year.']);
+                }
+
                 $credits = $employee->leaveCredits()
                     ->where('leave_type_id', $entry->leave_type_id)->where('year', $year)
                     ->lockForUpdate()->get();
 
-                if ($year !== (int) substr($entry->end_date, 0, 4) || $credits->count() !== 1 || $credits->first()->remaining_days < $entry->days_requested) {
-                    throw ValidationException::withMessages(['decision' => 'Paid leave requires one sufficient balance for the requested year. Cross-year requests must be split.']);
+                if ($credits->count() !== 1 || $credits->first()->remaining_days < $entry->days_requested) {
+                    throw ValidationException::withMessages(['decision' => "This request needs one {$year} balance with at least {$entry->days_requested} days available for {$entry->leaveType->name}."]);
                 }
 
                 if ($next === 'approved') {
