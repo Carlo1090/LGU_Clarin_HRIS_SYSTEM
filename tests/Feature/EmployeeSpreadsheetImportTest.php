@@ -149,15 +149,15 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $this->get(route('hris.employees.import', ['token' => $token]))->assertOk()->assertInertia(fn ($page) => $page
             ->component('hris/import-employees')->has('rows', 1)->where('rows.0.valid', true)
             ->where('rows.0.account_action', 'Create account')->missing('rows.0.temporary_password')
-            ->missingFlash('activationSlips'));
+            ->missingFlash('temporaryPasswordSlips'));
 
         $this->post(route('hris.employees.import.store'), ['token' => $token])->assertSessionHasErrors('password');
         $response = $this->withHeader('X-Inertia', 'true')->post(route('hris.employees.import.store'), [
-            'token' => $token, 'expiry_days' => 21, 'password' => 'password',
+            'token' => $token, 'password' => 'password',
         ])->assertOk()->assertJsonPath('props.created', 1)->assertHeader('Cache-Control', 'no-store, private');
-        $slip = $response->json('flash.activationSlips.0');
+        $slip = $response->json('flash.temporaryPasswordSlips.0');
         $this->assertSame('EMP-IMPORT-01', $slip['employee_number']);
-        $this->assertMatchesRegularExpression('/^[A-HJ-KM-NP-Z2-9]{4}-[A-HJ-KM-NP-Z2-9]{4}$/', $slip['activation_code']);
+        $this->assertMatchesRegularExpression('/^[A-HJ-KM-NP-Za-hj-km-np-z2-9]{10}$/', $slip['temporary_password']);
         $employee = Employee::query()->where('employee_number', 'EMP-IMPORT-01')->firstOrFail();
         $this->assertSame('active', $employee->employment_status);
         $this->assertNull($employee->tin);
@@ -166,12 +166,11 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $this->assertSame('NURSE-I', $employee->position->code);
         $this->assertDatabaseCount('plantilla_items', 0);
         $account = $employee->user;
-        $this->assertNull($account->password);
+        $this->assertTrue($account->must_change_password);
         $this->assertSame($employee->employee_number, $account->username);
-        $activation = $account->activationCodes()->firstOrFail();
-        $this->assertTrue(Hash::check(str_replace('-', '', $slip['activation_code']), $activation->code_hash));
-        $this->assertSame(now()->addDays(21)->toDateString(), $activation->expires_at->toDateString());
-        $this->flushHeaders()->get(route('hris.employees.import'))->assertOk()->assertInertia(fn ($page) => $page->missingFlash('activationSlips'));
+        $this->assertTrue(Hash::check($slip['temporary_password'], $account->password));
+        $this->assertSame(now()->addDays(7)->toDateString(), $account->temp_password_expires_at->toDateString());
+        $this->flushHeaders()->get(route('hris.employees.import'))->assertOk()->assertInertia(fn ($page) => $page->missingFlash('temporaryPasswordSlips'));
     }
 
     public function test_employee_workbook_requires_only_core_account_fields(): void

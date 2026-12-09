@@ -2,10 +2,9 @@
 
 namespace App\Http\Controllers\Hris;
 
-use App\Http\Responses\EmployeeActivationSlips;
+use App\Http\Responses\EmployeePasswordSlips;
 use App\Imports\EmployeeSpreadsheetImport;
 use App\Models\Employee;
-use App\Services\EmployeeAccountCreator;
 use App\Support\EmployeeImportTemplate;
 use App\Support\HrisPasswordConfirmation;
 use Illuminate\Http\RedirectResponse;
@@ -107,12 +106,11 @@ class EmployeeImportController
         HrisPasswordConfirmation::require($request);
         $input = $request->validate([
             'token' => ['required', 'string', 'size:64'],
-            'expiry_days' => ['sometimes', 'required', 'integer', 'min:1'],
         ]);
         $rows = $request->session()->pull('employee_import.'.$input['token']);
         abort_unless(is_array($rows) && count($rows), 410, 'Import preview expired. Upload the workbook again.');
-        $result = $import->commit(array_values($rows), $request->user(), (int) ($input['expiry_days'] ?? EmployeeAccountCreator::DEFAULT_EXPIRY_DAYS));
+        $result = $import->commit(array_values($rows), $request->user());
 
-        return EmployeeActivationSlips::respond($request, $result['credentials'], $result['rejected'], imported: true);
+        return EmployeePasswordSlips::respond($request, $result['credentials'], $result['rejected'], imported: true);
     }
 }

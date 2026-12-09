@@ -42,6 +42,11 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->email === null || $this->email_verified_at !== null;
     }
 
+    public function needsProfileApproval(): bool
+    {
+        return $this->role?->name === 'Employee' && $this->employee?->profile_review_status !== 'approved';
+    }
+
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
     {
         if ($this->role?->name !== 'Employee') {
@@ -61,6 +66,10 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
             'must_change_password' => 'boolean',
+            'temp_password_expires_at' => 'datetime',
+            'password_changed_at' => 'datetime',
+            'failed_login_attempts' => 'integer',
+            'locked_at' => 'datetime',
             'requires_mfa' => 'boolean',
             'is_active' => 'boolean',
         ];
@@ -76,12 +85,6 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class);
-    }
-
-    /** @return HasMany<EmployeeActivationCode, $this> */
-    public function activationCodes(): HasMany
-    {
-        return $this->hasMany(EmployeeActivationCode::class);
     }
 
     /** @return HasMany<AttendanceImport, $this> */

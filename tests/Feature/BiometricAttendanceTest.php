@@ -6,6 +6,7 @@ use App\Attendance\Services\AttendanceLogParser;
 use App\Models\AttendanceImport;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
+use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
@@ -75,7 +76,7 @@ test('attendance logs import directly on selection, reject malformed rows, and s
     ])->assertSessionHasNoErrors()->assertRedirect();
     $this->assertDatabaseHas('attendance_imports', ['file_name' => 'renamed.dat', 'inserted_count' => 0, 'duplicate_count' => 3]);
     expect(AttendanceImport::query()->where('file_name', 'renamed.dat')->firstOrFail()->recompute_summary)
-        ->toBe(['employees_affected' => 0, 'unlinked_machine_ids' => [15, 7]]);
+        ->toBe(['employees_affected' => 0, 'unlinked_machine_ids' => [15, 7], 'date_range' => ['from' => '2026-10-18', 'to' => '2026-10-19']]);
     $this->assertDatabaseCount('attendance_punches', 3);
 
     $this->post($url, [
@@ -146,7 +147,7 @@ test('an overnight out punch imported separately recomputes the shift start date
     $this->get('/hris/attendance/daily-punches?start_date=2026-11-25&end_date=2026-11-25')
         ->assertInertia(fn (Assert $page) => $page->has('rows.data', 0));
     expect(AttendanceImport::query()->where('file_name', 'night-end.dat')->firstOrFail()->recompute_summary)
-        ->toBe(['employees_affected' => 1, 'unlinked_machine_ids' => []]);
+        ->toBe(['employees_affected' => 1, 'unlinked_machine_ids' => [], 'date_range' => ['from' => '2026-11-24', 'to' => '2026-11-25']]);
 });
 
 test('attendance log list can filter assigned biometric IDs', function () {
@@ -179,9 +180,41 @@ test('attendance log list can filter assigned biometric IDs', function () {
             ->where('groups.data.0.employee_number', $employee->employee_number));
 });
 
+test('import acknowledgement survives tab changes and implicit month follows included punch data', function () {
+    $this->withoutVite();
+    $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 2));
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $employee = User::factory()->for(Employee::factory()->state(['profile_review_status' => 'approved']))->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $url = '/hris/attendance/logs';
+    $before = AttendancePunch::query()->count();
+    $this->actingAs($hr)->post($url, [
+        'file' => UploadedFile::fake()->createWithContent('attendance.dat', "15\t2026-07-10 08:00:00\t1\t0\t1\t0\n16\t2026-11-10 08:00:00\t1\t0\t1\t0\n"),
+    ])->assertRedirect();
+    $batch = AttendanceImport::query()->sole();
+    expect(AttendancePunch::query()->count())->toBe($before + 2);
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('month', '2026-11')
+        ->where('batch.id', $batch->id)->where('batch.acknowledged_at', null)->where('groups.data.0.biometric_id', 16));
+    $this->get($url.'?month=2026-07')->assertInertia(fn (Assert $page) => $page
+        ->where('month', '2026-07')->where('groups.data.0.biometric_id', 15));
+
+    $acknowledge = "$url/{$batch->id}/acknowledgement";
+    $this->actingAs($employee)->patch($acknowledge)->assertForbidden();
+    $this->actingAs($hr)->patch($acknowledge, ['month' => '2026-07'])
+        ->assertRedirect($url."?batch={$batch->id}&month=2026-07");
+    expect($batch->refresh()->acknowledged_by)->toBe($hr->id);
+    $confirmedAt = $batch->acknowledged_at;
+    expect($confirmedAt)->not->toBeNull();
+    $this->travel(1)->minute();
+    $this->patch($acknowledge)->assertRedirect();
+    $this->get('/hris/attendance')->assertOk();
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->where('batch.id', $batch->id)->where('batch.acknowledged_at', $confirmedAt)->where('month', '2026-11'));
+    expect(AttendancePunch::query()->count())->toBe($before + 2);
+});
+
 test('HR can exclude and restore an import without deleting source punches or manual attendance', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
-    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+    $head = User::factory()->for(Employee::factory()->state(['profile_review_status' => 'approved']))->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['date_hired' => '2020-01-01', 'biometric_id' => 15, 'biometric_locked' => true]);
     $otherEmployee = Employee::factory()->create(['date_hired' => '2020-01-01', 'biometric_id' => 16]);
     DepartmentSchedule::query()->create([
@@ -196,7 +229,12 @@ test('HR can exclude and restore an import without deleting source punches or ma
     $this->actingAs($hr)->post($url, ['file' => UploadedFile::fake()->createWithContent('first.dat', $file), 'confirm' => true])->assertSessionHasNoErrors();
     $batch = AttendanceImport::query()->sole();
     $this->post($url, ['file' => UploadedFile::fake()->createWithContent('second.dat', "16\t2026-10-20 08:00:00\t1\t0\t1\t0\n"), 'confirm' => true])->assertSessionHasNoErrors();
-    $this->get($url.'?batch='.$batch->id)->assertInertia(fn (Assert $page) => $page->where('batch.id', $batch->id));
+    $this->get($url.'?batch='.$batch->id)->assertInertia(fn (Assert $page) => $page
+        ->where('batch.id', $batch->id)
+        ->where('month', null)
+        ->has('groups.data', 3)
+        ->where('groups.data.1.punch_count', 1));
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('groups.data.1.punch_count', 2));
     expect($employee->refresh()->biometric_status)->toBe('verified');
 
     $day = fn () => AttendanceDaily::query()
@@ -212,7 +250,9 @@ test('HR can exclude and restore an import without deleting source punches or ma
     $exclusionUrl = $url.'/'.$batch->id.'/exclusion';
     $summaryUrl = $url.'?batch='.$batch->id;
     $this->actingAs($head)->patch($exclusionUrl, ['excluded' => true])->assertForbidden();
-    $this->actingAs($hr)->patch($exclusionUrl, ['excluded' => true])->assertRedirect($summaryUrl);
+    $this->actingAs($hr)->patch($exclusionUrl, ['excluded' => true, 'reason' => '  '])->assertSessionHasErrors('reason');
+    $this->assertDatabaseHas('attendance_imports', ['id' => $batch->id, 'excluded_at' => null]);
+    $this->patch($exclusionUrl, ['excluded' => true, 'reason' => 'Duplicate source file'])->assertRedirect($summaryUrl);
     expect($batch->refresh()->excluded_at)->not->toBeNull()
         ->and(AttendancePunch::query()->count())->toBe(4)
         ->and(AttendancePunch::query()->included()->count())->toBe(1)
@@ -221,15 +261,23 @@ test('HR can exclude and restore an import without deleting source punches or ma
     $this->get($summaryUrl)->assertInertia(fn (Assert $page) => $page
         ->where('completedBatches.1.id', $batch->id)
         ->where('completedBatches.1.excluded_at', $batch->excluded_at)
+        ->has('groups.data', 3)
         ->where('groups.data.0.punch_count', 1));
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->has('groups.data', 1)->where('groups.data.0.biometric_id', 16));
     $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.logs_excluded', 'model_id' => $batch->id]);
 
-    $this->patch($exclusionUrl, ['excluded' => false])->assertRedirect($summaryUrl);
+    $this->patch($exclusionUrl, ['excluded' => false])->assertSessionHasErrors('reason');
+    $this->patch($exclusionUrl, ['excluded' => false, 'reason' => 'Source reviewed'])->assertRedirect($summaryUrl);
     expect($batch->refresh()->excluded_at)->toBeNull()
         ->and(AttendancePunch::query()->included()->count())->toBe(4)
         ->and($day()->status)->toBe('incomplete');
     $checkUnlinked(1);
     $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.logs_restored', 'model_id' => $batch->id]);
+    $audit = AuditLog::query()->where('model_type', AttendanceImport::class)->where('model_id', $batch->id)
+        ->whereIn('action', ['attendance.logs_excluded', 'attendance.logs_restored'])->orderBy('id')->get();
+    expect($audit->map(fn (AuditLog $entry) => json_decode($entry->metadata, true)['reason'])->all())
+        ->toBe(['Duplicate source file', 'Source reviewed']);
     $this->assertDatabaseHas('attendance_punches', ['biometric_id' => 16, 'punched_at' => '2026-10-20 08:00:00']);
     $this->assertDatabaseHas('attendance_records', ['id' => $manual->id]);
     expect($employee->refresh()->biometric_status)->toBe('verified')
@@ -239,6 +287,24 @@ test('HR can exclude and restore an import without deleting source punches or ma
 
     $this->post($url, ['file' => UploadedFile::fake()->createWithContent('first.dat', $file), 'confirm' => true])->assertSessionHasNoErrors();
     expect($employee->refresh()->biometric_status)->toBe('verified');
+});
+
+test('correcting a wrong Bio ID uses already imported punches under the corrected number', function () {
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+    $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
+    $url = "/hris/employees/{$employee->id}/biometric-id";
+    $this->actingAs($head)->put($url, ['biometric_id' => 15])->assertSessionHasNoErrors();
+    $this->post('/hris/attendance/logs', [
+        'file' => UploadedFile::fake()->createWithContent('correction.dat', "15\t2026-10-19 08:00:00\t1\t0\t1\t0\n16\t2026-10-19 08:05:00\t1\t0\t1\t0\n"),
+    ])->assertSessionHasNoErrors();
+
+    $this->put($url, ['biometric_id' => 16, 'correct_existing_link' => true])->assertSessionHasErrors('password');
+    $this->put($url, ['biometric_id' => 16, 'correct_existing_link' => true, 'password' => 'password'])->assertSessionHasNoErrors();
+    expect($employee->refresh()->biometric_id)->toBe(16)
+        ->and(AttendancePunch::query()->ownedBy($employee->id)->pluck('biometric_id')->all())->toBe([16])
+        ->and(AttendancePunch::query()->orderBy('biometric_id')->pluck('biometric_id')->all())->toBe([15, 16]);
+    $this->getJson("/hris/attendance/dtr/{$employee->id}?month=2026-10")->assertOk()
+        ->assertJsonPath('punchTimes.19', ['08:05:00']);
 });
 
 test('saving or correcting an employee biometric ID links historical and future punches without rewriting them', function () {
@@ -270,7 +336,10 @@ test('saving or correcting an employee biometric ID links historical and future 
     $this->assertDatabaseHas('audit_logs', ['user_id' => $hr->id, 'action' => 'employee.biometric_link_updated', 'model_id' => $employee->id]);
     $this->getJson($dtr)->assertOk()
         ->assertJsonPath('month', '2026-10')
-        ->assertJsonPath('records.19', ['amIn' => '07:56', 'amOut' => '12:03', 'pmIn' => '12:58', 'pmOut' => '17:10']);
+        ->assertJsonPath('records.19', [
+            'amIn' => '07:56', 'amOut' => '12:03', 'pmIn' => '12:58', 'pmOut' => '17:10',
+            'slotTimes' => ['amIn' => '07:56:00', 'amOut' => '12:03:00', 'pmIn' => '12:58:00', 'pmOut' => '17:10:00'],
+        ]);
 
     $this->from('/hris/employees')->patch($lockUrl, ['locked' => true])
         ->assertRedirect('/hris/employees')->assertSessionHasNoErrors();
@@ -292,7 +361,8 @@ test('saving or correcting an employee biometric ID links historical and future 
         ->and($employee->biometric_verified_by)->toBe($hr->id)
         ->and($employee->biometric_note)->toContain('Only 4')
         ->and($employee->attendancePunches()->count())->toBe(5);
-    $this->getJson($dtr)->assertJsonPath('records.20.remarks', 'Review 1 punch(es)')
+    $this->getJson($dtr)->assertJsonMissingPath('records.20.remarks')
+        ->assertJsonPath('punchProblems.20', true)
         ->assertJsonPath('punchTimes.20', ['08:00:00']);
 
     $this->from('/hris/employees')->patch($lockUrl, ['locked' => false])
@@ -367,7 +437,7 @@ test('pending biometric links can be verified without changing a locked or stale
 });
 
 test('employees cannot import logs or view or edit biometric IDs', function () {
-    $employee = Employee::factory()->create();
+    $employee = Employee::factory()->create(['profile_review_status' => 'approved']);
     $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id, 'employee_id' => $employee->id]);
     $this->actingAs($head)->get('/hris/attendance/logs')->assertForbidden();
     $this->post('/hris/attendance/logs')->assertForbidden();
@@ -388,7 +458,7 @@ test('an export with nine thousand punches is written in chunks', function () {
     $this->assertDatabaseCount('attendance_punches', 9000);
 });
 
-test('HR can delete an attendance import and its source punches', function () {
+test('the old delete endpoint cannot remove attendance imports or source punches', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $batch = AttendanceImport::query()->create([
         'file_name' => 'remove.dat',
@@ -405,14 +475,8 @@ test('HR can delete an attendance import and its source punches', function () {
     ]);
 
     $this->actingAs($hr)->delete('/hris/attendance/logs/'.$batch->id)
-        ->assertRedirect('/hris/attendance/logs');
+        ->assertNotFound();
 
-    $this->assertDatabaseMissing('attendance_imports', ['id' => $batch->id]);
-    $this->assertDatabaseMissing('attendance_punches', ['attendance_import_id' => $batch->id]);
-    $this->assertDatabaseHas('audit_logs', [
-        'user_id' => $hr->id,
-        'action' => 'attendance.logs_deleted',
-        'model_type' => AttendanceImport::class,
-        'model_id' => $batch->id,
-    ]);
+    $this->assertDatabaseHas('attendance_imports', ['id' => $batch->id]);
+    $this->assertDatabaseHas('attendance_punches', ['attendance_import_id' => $batch->id]);
 });

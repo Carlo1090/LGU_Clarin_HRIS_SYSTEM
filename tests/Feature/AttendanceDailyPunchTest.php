@@ -17,6 +17,58 @@ beforeEach(function () {
     $this->withoutVite();
 });
 
+test('daily rows are ready before leaving the upload request even with an async default queue', function () {
+    config(['queue.default' => 'database']);
+    $this->travelTo(now()->setDate(2026, 12, 10));
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $employee = Employee::factory()->create(['biometric_id' => 15, 'date_hired' => '2020-01-01']);
+    $first = "15\t2026-11-09 08:00:00\t1\t0\t0\t0\n";
+    $last = "15\t2026-11-27 08:00:00\t1\t0\t0\t0\n";
+    $daily = route('hris.attendance.daily-punches.index');
+
+    $this->actingAs($hr)->get($daily)->assertOk()->assertInertia(fn ($page) => $page
+        ->has('rows.data', 0)->where('dataRange', null));
+
+    $upload = $this->post(route('hris.attendance-logs.store'), [
+        'file' => UploadedFile::fake()->createWithContent('daily.dat', $first.$first.$last."invalid\n"),
+    ])->assertSessionHasNoErrors()->assertRedirect();
+
+    $this->assertDatabaseCount('jobs', 0);
+    $this->assertDatabaseHas('attendance_daily', ['employee_id' => $employee->id, 'work_date' => '2026-11-09']);
+    $this->assertDatabaseHas('attendance_daily', ['employee_id' => $employee->id, 'work_date' => '2026-11-27']);
+    expect(AttendanceImport::query()->sole()->status)->toBe('completed');
+
+    $this->get($daily.'?month=2026-12&month_default=1')->assertOk()
+        ->assertHeader('Cache-Control', 'no-store, private')
+        ->assertInertia(fn ($page) => $page
+            ->where('filters.start_date', '2026-11-01')
+            ->where('filters.end_date', '2026-11-30')
+            ->where('dataRange', ['from' => '2026-11-09', 'to' => '2026-11-27'])
+            ->has('rows.data', 2));
+
+    $this->get($upload->headers->get('Location'))->assertOk()->assertInertia(fn ($page) => $page
+        ->where('batch.inserted_count', 2)
+        ->where('batch.duplicate_count', 1)
+        ->where('batch.invalid_count', 1)
+        ->where('batch.recompute_summary.date_range', ['from' => '2026-11-09', 'to' => '2026-11-27'])
+        ->where('batch.daily_url', '/hris/attendance/daily-punches?start_date=2026-11-09&end_date=2026-11-27'));
+
+    $filters = [
+        'start_date' => '2026-11-09', 'end_date' => '2026-11-09',
+        'employee' => $employee->id, 'department' => $employee->department_id,
+        'flags_only' => 'pin_verify',
+    ];
+    $filtered = route('hris.attendance.daily-punches.index', $filters);
+    $this->get($filtered)->assertOk()->assertInertia(fn ($page) => $page
+        ->where('filters', $filters)->has('rows.data', 1)
+        ->where('rows.links.1.url', $filtered.'&page=1'));
+
+    $this->get(route('hris.attendance-logs.index'))->assertOk();
+    $this->get($daily)->assertRedirect($filtered);
+    $this->get($filtered)->assertOk()->assertInertia(fn ($page) => $page
+        ->where('filters', $filters)->has('rows.data', 1));
+});
+
 test('daily punches use schedules and show all raw punches including duplicates and unlinked machines', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $department = Department::factory()->create();

@@ -43,6 +43,7 @@ type Props = {
     month: string;
     queueMonth: string | null;
     flagged: Record<string, string>;
+    selectedDate: string | null;
     punches: Record<string, string[]>;
     canFile: boolean;
     rawSlots: Record<string, string[]>;
@@ -65,6 +66,7 @@ export default function AttendanceCorrections({
     month,
     queueMonth,
     flagged,
+    selectedDate,
     punches,
     canFile,
     rawSlots,
@@ -77,7 +79,7 @@ export default function AttendanceCorrections({
     const dates = Object.keys({ ...flagged, ...punches }).sort();
     const request = useForm({
         employee: employeeView ? null : employeeId,
-        work_date: '',
+        work_date: selectedDate ?? '',
         slot: '',
         proposed_at: '',
         reason: '',

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Hris;
 
+use App\Attendance\Services\DailyPunchDisplay;
+use App\Attendance\Services\ScheduleResolver;
 use App\Models\AttendanceClockInRule;
 use App\Models\AttendancePunch;
 use App\Models\AuditLog;
@@ -21,7 +23,7 @@ use stdClass;
 
 class MonthlyAttendanceReportController
 {
-    public function index(Request $request): Response
+    public function index(Request $request, ScheduleResolver $schedules): Response
     {
         Gate::authorize('manage-hris-resource', 'attendance');
 
@@ -47,7 +49,7 @@ class MonthlyAttendanceReportController
             'unlinkedIds' => fn () => AttendancePunch::query()->included()->unassigned()
                 ->whereBetween('punched_at', $range)->distinct()->count('biometric_id'),
             'detail' => fn () => isset($filters['employee'])
-                ? $this->employeeDetail((int) $filters['employee'], clone $daily, $lastDay)
+                ? $this->employeeDetail((int) $filters['employee'], clone $daily, $lastDay, $range, $schedules)
                 : null,
         ]);
     }
@@ -144,19 +146,45 @@ class MonthlyAttendanceReportController
         ]));
     }
 
-    /** @return array{id: int, name: string, has_biometric_id: bool, rule: AttendanceClockInRule|null, days: Collection<int, stdClass>} */
-    private function employeeDetail(int $id, Builder $daily, string $lastDay): array
+    /**
+     * @param  array{string, string}  $range
+     * @return array{id: int, name: string, has_biometric_id: bool, rule: AttendanceClockInRule|null, has_schedule: bool, can_assign_schedule: bool, days: Collection<int, stdClass>}
+     */
+    private function employeeDetail(int $id, Builder $daily, string $lastDay, array $range, ScheduleResolver $schedules): array
     {
         $employee = Employee::query()->findOrFail($id, ['id', 'first_name', 'last_name', 'biometric_id']);
         $rule = AttendanceClockInRule::query()->where('employee_id', $id)->where('effective_from', '<=', $lastDay)
             ->latest('effective_from')->first(['effective_from', 'starts_at', 'grace_minutes']);
+        $punches = AttendancePunch::query()->included()->ownedBy($id)->whereBetween('punched_at', $range)
+            ->orderBy('punched_at')->pluck('punched_at')->groupBy(fn (string $time) => substr($time, 0, 10));
+        $assigned = $schedules->forPeriod($id, substr($range[0], 0, 10), $lastDay);
+        $days = $daily->where('employees.id', $id)->orderBy('punches.work_date')->get();
+        foreach ($days as $day) {
+            $times = array_values($punches->get($day->work_date, collect())
+                ->map(fn (string $time) => substr($time, 11, 8))->all());
+            $day->punch_times = $times;
+            $slots = DailyPunchDisplay::slots($times);
+            $day->slots = (object) $slots;
+            $day->worked_minutes = DailyPunchDisplay::workedMinutes($times);
+            $day->punch_problem = DailyPunchDisplay::isProblem(count($times));
+            $schedule = $assigned[$day->work_date] ?? null;
+            $day->assigned_start = $schedule['am_in'] ?? null;
+            $day->assigned_grace_minutes = $schedule['grace_minutes'] ?? null;
+            $day->assigned_lateness = null;
+            if ($schedule && $slots !== []) {
+                $lateAfter = Date::parse($day->work_date.' '.$schedule['am_in'])->addMinutes($schedule['grace_minutes']);
+                $day->assigned_lateness = Date::parse($day->work_date.' '.$slots['amIn'])->gt($lateAfter) ? 'late' : 'on_time';
+            }
+        }
 
         return [
             'id' => $employee->id,
             'name' => "{$employee->last_name}, {$employee->first_name}",
             'has_biometric_id' => $employee->biometric_id !== null,
             'rule' => $rule,
-            'days' => $daily->where('employees.id', $id)->orderBy('punches.work_date')->get(),
+            'has_schedule' => $assigned !== [],
+            'can_assign_schedule' => Gate::allows('manage-attendance-schedules'),
+            'days' => $days,
         ];
     }
 }

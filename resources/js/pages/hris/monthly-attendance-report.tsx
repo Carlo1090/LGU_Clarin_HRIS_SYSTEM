@@ -2,8 +2,10 @@ import { useTableSearch } from '@/components/table-search';
 import PersonAvatar from '@/components/person-avatar';
 import { Form, Head, Link, useForm } from '@inertiajs/react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
+import AttendancePunchReview from '@/components/attendance-punch-review';
+import AttendanceScheduleBanner from '@/components/attendance-schedule-banner';
 import { ArrowDown, ArrowUp, ArrowUpDown, Eye, EyeOff } from 'lucide-react';
-import { Fragment, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,12 +29,13 @@ type ClockInRule = {
 type Day = {
     work_date: string;
     punch_count: number;
-    first_punch: string;
-    last_punch: string;
-    clock_in: string | null;
-    starts_at: string | null;
-    grace_minutes: number | null;
-    lateness: 'on_time' | 'late' | 'undetermined';
+    punch_times: string[];
+    punch_problem: boolean;
+    slots: Partial<Record<(typeof slotColumns)[number][0], string>>;
+    worked_minutes: number | null;
+    assigned_start: string | null;
+    assigned_grace_minutes: number | null;
+    assigned_lateness: 'on_time' | 'late' | null;
 };
 type EmployeeDetail = {
     id: number;
@@ -40,9 +43,23 @@ type EmployeeDetail = {
     has_biometric_id: boolean;
     rule: ClockInRule | null;
     days: Day[];
+    has_schedule: boolean;
+    can_assign_schedule: boolean;
 };
 
 const reportUrl = '/hris/attendance/monthly-report';
+const slotColumns = [
+    ['amIn', 'AM In'],
+    ['amOut', 'AM Out'],
+    ['pmIn', 'PM In'],
+    ['pmOut', 'PM Out'],
+] as const;
+const dateFormat = new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+});
 const sortColumns = [
     ['days_attended', 'Days attended'],
     ['late_arrivals', 'Late arrivals'],
@@ -50,7 +67,6 @@ const sortColumns = [
 const latenessLabels = {
     on_time: 'On time',
     late: 'Late',
-    undetermined: 'Undetermined',
 };
 
 function DailyRecords({
@@ -60,15 +76,16 @@ function DailyRecords({
     detail: EmployeeDetail;
     month: string;
 }) {
+    const [attentionOnly, setAttentionOnly] = useState(false);
+    const attentionDays = detail.days.filter((day) => day.punch_problem);
     const search = useTableSearch(
-        detail.days,
-        ['Work date', 'First punch', 'Last punch', 'Punch count', 'Lateness'],
+        attentionOnly ? attentionDays : detail.days,
+        ['Date', 'Punch times', 'Punch count', 'Lateness'],
         (row) => [
             row.work_date,
-            row.first_punch,
-            row.last_punch,
+            row.punch_times.join(' '),
             row.punch_count,
-            latenessLabels[row.lateness],
+            row.assigned_lateness ? latenessLabels[row.assigned_lateness] : '',
         ],
         'Search daily records',
     );
@@ -170,6 +187,22 @@ function DailyRecords({
                     </p>
                 </form>
             </details>
+            {!detail.has_schedule && (
+                <AttendanceScheduleBanner
+                    employeeId={detail.can_assign_schedule ? detail.id : null}
+                    name={detail.name}
+                />
+            )}
+            <Button
+                type="button"
+                size="sm"
+                variant={attentionOnly ? 'default' : 'outline'}
+                aria-pressed={attentionOnly}
+                onClick={() => setAttentionOnly(!attentionOnly)}
+                className="rounded-full"
+            >
+                Needs attention ({attentionDays.length})
+            </Button>
             {search.toolbar}
             {detail.days.length ? (
                 <div className="overflow-x-auto rounded-md border bg-card">
@@ -181,12 +214,12 @@ function DailyRecords({
                             <tr>
                                 {[
                                     'Date',
-                                    'Punches',
-                                    'First punch',
-                                    'Last punch',
-                                    'Clock-in',
-                                    'Scheduled start',
-                                    'Lateness',
+                                    ...slotColumns.map(([, label]) => label),
+                                    'Hours worked',
+                                    ...(detail.has_schedule
+                                        ? ['Scheduled start', 'Lateness']
+                                        : []),
+                                    'Status',
                                 ].map((label) => (
                                     <th
                                         key={label}
@@ -202,42 +235,118 @@ function DailyRecords({
                             {search.rows.map((day) => (
                                 <tr
                                     key={day.work_date}
-                                    className="border-t tabular-nums"
+                                    className={`border-t tabular-nums ${day.punch_problem ? 'bg-amber-500/10' : ''}`}
                                 >
                                     <th
                                         scope="row"
                                         className="p-2.5 font-medium"
                                     >
-                                        {day.work_date}
+                                        {dateFormat.format(
+                                            new Date(day.work_date),
+                                        )}
                                     </th>
-                                    <td className="p-2.5">{day.punch_count}</td>
+                                    {day.punch_problem ? (
+                                        <td
+                                            colSpan={4}
+                                            className="p-2.5 text-muted-foreground"
+                                        >
+                                            <AttendancePunchReview
+                                                times={day.punch_times}
+                                            />
+                                        </td>
+                                    ) : (
+                                        slotColumns.map(([slot]) => (
+                                            <td
+                                                key={slot}
+                                                className="p-2.5"
+                                                title={day.slots[slot]}
+                                            >
+                                                {day.slots[slot]?.slice(0, 5)}
+                                            </td>
+                                        ))
+                                    )}
                                     <td className="p-2.5">
-                                        {day.first_punch.slice(11)}
+                                        {day.worked_minutes === null
+                                            ? '-'
+                                            : `${Math.floor(day.worked_minutes / 60)}h ${day.worked_minutes % 60}m`}
                                     </td>
-                                    <td className="p-2.5">
-                                        {day.last_punch.slice(11)}
-                                    </td>
-                                    <td className="p-2.5">
-                                        {day.clock_in ?? '—'}
-                                    </td>
-                                    <td className="p-2.5">
-                                        {day.starts_at
-                                            ? `${day.starts_at} + ${day.grace_minutes ?? 0} min`
-                                            : '—'}
-                                    </td>
-                                    <td className="p-2.5">
+                                    {detail.has_schedule && (
+                                        <>
+                                            <td
+                                                className="p-2.5"
+                                                title={
+                                                    day.assigned_start
+                                                        ? `${day.assigned_start}:00`
+                                                        : undefined
+                                                }
+                                            >
+                                                {day.assigned_start ?? '-'}
+                                                {day.assigned_start &&
+                                                    !!day.assigned_grace_minutes &&
+                                                    ` + ${day.assigned_grace_minutes} min`}
+                                            </td>
+                                            <td className="p-2.5">
+                                                {day.assigned_lateness
+                                                    ? latenessLabels[
+                                                          day.assigned_lateness
+                                                      ]
+                                                    : '-'}
+                                            </td>
+                                        </>
+                                    )}
+                                    <td className="space-x-2 p-2.5">
                                         <Badge
                                             variant={
-                                                day.lateness === 'late'
+                                                day.punch_problem
                                                     ? 'destructive'
                                                     : 'secondary'
                                             }
+                                            className={
+                                                day.punch_problem
+                                                    ? 'rounded-full'
+                                                    : 'rounded-full bg-emerald-600/15 text-emerald-800 dark:text-emerald-300'
+                                            }
+                                            title={
+                                                day.punch_problem
+                                                    ? `${day.punch_count} punches recorded. Missing slot unknown.`
+                                                    : undefined
+                                            }
                                         >
-                                            {latenessLabels[day.lateness]}
+                                            {day.punch_problem
+                                                ? 'Missing punch'
+                                                : 'Complete'}
                                         </Badge>
+                                        <span className="text-xs text-muted-foreground">
+                                            {day.punch_count}{' '}
+                                            {day.punch_count === 1
+                                                ? 'punch'
+                                                : 'punches'}
+                                        </span>
+                                        <Button
+                                            asChild
+                                            size="sm"
+                                            variant="ghost"
+                                        >
+                                            <Link
+                                                href={`/hris/attendance/daily-punches?employee=${detail.id}&start_date=${day.work_date}&end_date=${day.work_date}`}
+                                                aria-label={`View raw punches for ${dateFormat.format(new Date(day.work_date))}`}
+                                            >
+                                                View
+                                            </Link>
+                                        </Button>
                                     </td>
                                 </tr>
                             ))}
+                            {!search.rows.length && (
+                                <tr>
+                                    <td
+                                        colSpan={detail.has_schedule ? 9 : 7}
+                                        className="border-t p-3 text-muted-foreground"
+                                    >
+                                        No matching attendance days.
+                                    </td>
+                                </tr>
+                            )}
                         </tbody>
                     </table>
                 </div>

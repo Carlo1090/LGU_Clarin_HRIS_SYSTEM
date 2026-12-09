@@ -125,16 +125,17 @@ class EmployeeProfileReviewController
 
             $draft = EmployeeProfileDraft::query()->find($employee->id);
             $values = $draft->values ?? [];
-            $existing = Revision::query()->where('employee_id', $employee->id)->get()->groupBy('field');
+            $existing = Revision::query()->where('employee_id', $employee->id)
+                ->latest('id')->get()->unique('field')->keyBy('field');
             $allowedNa = self::naFields($employee);
             $ready = [];
 
             foreach (Revision::FIELDS as $field) {
-                $revisions = $existing->get($field, collect());
-                if (! array_key_exists($field, $values) && $revisions->contains(fn (Revision $revision) => in_array($revision->status, ['approved', 'superseded', 'submitted'], true))) {
+                $status = $existing->get($field)?->status;
+                if (! array_key_exists($field, $values) && in_array($status, ['approved', 'superseded', 'submitted'], true)) {
                     continue;
                 }
-                if ($revisions->contains('status', 'submitted')) {
+                if ($status === 'submitted') {
                     throw ValidationException::withMessages([$field => 'Wait for the current review before submitting another change to this field.']);
                 }
                 $value = $values[$field] ?? null;
@@ -168,6 +169,7 @@ class EmployeeProfileReviewController
                 ]);
                 $this->audit($actor->id, $revision, 'submitted');
             }
+            $employee->forceFill(['profile_review_status' => 'submitted'])->save();
             $draft?->delete();
         }, attempts: 3);
 
@@ -177,20 +179,40 @@ class EmployeeProfileReviewController
     public function index(Request $request): Response
     {
         abort_unless($request->user()->role?->name === 'HRMO Head', 403);
-        $records = Revision::query()->with('employee')->where('status', 'submitted')->oldest('id')->simplePaginate(20)
-            ->through(function (Revision $revision): array {
+        $employees = Employee::query()
+            ->whereIn('id', Revision::query()->select('employee_id')->where('status', 'submitted')->distinct())
+            ->orderBy('employee_number')->simplePaginate(20)
+            ->appends($request->except(['employee_id', 'page']));
+        $pageEmployees = $employees->getCollection();
+        $employeeIds = $pageEmployees->modelKeys();
+        $pendingCounts = $employeeIds === [] ? collect() : Revision::query()
+            ->selectRaw('employee_id, COUNT(*) as pending_count')
+            ->whereIn('employee_id', $employeeIds)->where('status', 'submitted')
+            ->groupBy('employee_id')->pluck('pending_count', 'employee_id');
+        $selectedEmployee = $pageEmployees->firstWhere('id', $request->integer('employee_id'));
+        $records = $selectedEmployee === null ? [] : Revision::query()->with('employee')
+            ->where('employee_id', $selectedEmployee->id)->where('status', 'submitted')->oldest('id')->get()
+            ->map(function (Revision $revision) use ($selectedEmployee): array {
                 $current = $this->current($revision->employee, $revision->field);
 
                 return [
-                    'id' => $revision->id, 'employeeId' => $revision->employee_id, 'employeeNumber' => $revision->employee->employee_number,
+                    'id' => $revision->id, 'employeeId' => $revision->employee_id, 'employeeNumber' => $selectedEmployee->employee_number,
                     'field' => $revision->field, 'submitted' => $this->display($revision->field, $revision->submitted),
                     'current' => $this->display($revision->field, $current), 'conflict' => $current['value'] !== null && $current !== $revision->submitted,
                     'version' => $this->version($revision, $current),
                 ];
-            });
+            })->all();
+        $employees->setCollection($pageEmployees->map(fn (Employee $employee): array => [
+            'id' => $employee->id,
+            'employeeNumber' => $employee->employee_number,
+            'name' => trim(implode(' ', array_filter([
+                $employee->first_name, $employee->middle_name, $employee->last_name, $employee->suffix,
+            ]))),
+            'pendingCount' => (int) $pendingCounts->get($employee->id, 0),
+        ]));
 
         $audit = AuditLog::query()->with('user:id,name')->whereIn('action', [
-            'employee.identifier_revealed', 'employee.activation_code_reissued', 'employee.sessions_revoked',
+            'employee.identifier_revealed', 'employee.password_reset', 'employee.sessions_revoked',
             'employee.activation_recovery_used', 'employee.account_deactivated', 'employee.account_reactivation_started',
             'employee.privacy_notice_version_created', 'employee.privacy_notice_accepted',
         ])->latest('id')->simplePaginate(20, pageName: 'audit_page')->withQueryString();
@@ -217,7 +239,16 @@ class EmployeeProfileReviewController
             ])->all();
 
         return Inertia::render('hris/employee-profile-review', [
-            'records' => $records->withQueryString(), 'audit' => $audit,
+            'employees' => $employees,
+            'selectedEmployee' => $selectedEmployee === null ? null : [
+                'id' => $selectedEmployee->id,
+                'employeeNumber' => $selectedEmployee->employee_number,
+                'name' => trim(implode(' ', array_filter([
+                    $selectedEmployee->first_name, $selectedEmployee->middle_name,
+                    $selectedEmployee->last_name, $selectedEmployee->suffix,
+                ]))),
+            ],
+            'records' => $records, 'audit' => $audit,
             'settings' => [
                 'statuses' => $this->employmentStatuses(),
                 'eligibleFields' => Revision::ALLOW_NA,
@@ -230,6 +261,66 @@ class EmployeeProfileReviewController
                 'privacy_notice_history' => $noticeHistory,
             ],
         ]);
+    }
+
+    public function editPrivacyNotice(Request $request): Response
+    {
+        abort_unless($request->user()->role?->name === 'HRMO Head', 403);
+
+        $latestNotice = EmployeePrivacyNoticeVersion::query()->orderByDesc('version')->first();
+        $history = EmployeePrivacyNoticeVersion::query()->with('creator:id,name')
+            ->latest('version')->limit(20)->get()
+            ->map(fn ($notice): array => [
+                'version' => $notice->version,
+                'content' => $notice->content,
+                'isDevelopmentPlaceholder' => $notice->is_development_placeholder,
+                'createdBy' => $notice->creator?->name,
+                'createdAt' => $notice->created_at?->toIso8601String(),
+            ])->all();
+
+        return Inertia::render('hris/privacy-notice-settings', [
+            'notice' => [
+                'content' => $latestNotice?->content
+                    ?? self::setting('employee_profile.privacy_notice') ?? '',
+                'version' => $latestNotice?->version,
+                'isPlaceholder' => $latestNotice?->is_development_placeholder ?? false,
+            ],
+            'history' => $history,
+            'allowDevelopmentPlaceholder' => app()->environment(['local', 'testing']),
+        ]);
+    }
+
+    public function updatePrivacyNotice(Request $request): RedirectResponse
+    {
+        $actor = $request->user();
+        abort_unless($actor->role?->name === 'HRMO Head', 403);
+
+        $data = $request->validate([
+            'privacy_notice' => ['required', 'string', 'max:4000'],
+            'privacy_notice_is_placeholder' => ['sometimes', 'boolean'],
+        ]);
+        $content = trim($data['privacy_notice']);
+        if ($content === '') {
+            throw ValidationException::withMessages([
+                'privacy_notice' => 'Enter the approved employee privacy notice before publishing.',
+            ]);
+        }
+        $isPlaceholder = (bool) ($data['privacy_notice_is_placeholder'] ?? false);
+        if ($isPlaceholder && ! app()->environment(['local', 'testing'])) {
+            throw ValidationException::withMessages([
+                'privacy_notice_is_placeholder' => 'Development placeholders may only be published in local or test environments.',
+            ]);
+        }
+
+        DB::transaction(function () use ($actor, $content, $isPlaceholder): void {
+            $this->publishPrivacyNotice($actor, $content, $isPlaceholder);
+            AuditLog::query()->create([
+                'user_id' => $actor->id,
+                'action' => 'employee.profile_settings_updated',
+            ]);
+        });
+
+        return to_route('hris.profile-review.privacy-notice');
     }
 
     public function updateSettings(Request $request): RedirectResponse
@@ -274,7 +365,7 @@ class EmployeeProfileReviewController
                 'privacy_notice_is_placeholder' => 'Development placeholders may only be published in local or test environments.',
             ]);
         }
-        DB::transaction(function () use ($actor, $data): void {
+        DB::transaction(function () use ($actor, $data, $content, $isPlaceholder): void {
             $settings = [
                 'employee_profile.na_fields' => json_encode($data['na_fields'], JSON_THROW_ON_ERROR),
             ];
@@ -286,30 +377,7 @@ class EmployeeProfileReviewController
                     'value' => $value, 'category' => 'employee_profile', 'is_active' => true,
                 ]);
             }
-            $content = trim((string) ($data['privacy_notice'] ?? ''));
-            $isPlaceholder = (bool) ($data['privacy_notice_is_placeholder'] ?? false);
-            if ($content !== '') {
-                $latest = EmployeePrivacyNoticeVersion::query()->orderByDesc('version')->first();
-                if ($latest === null || $latest->content !== $content
-                    || $latest->is_development_placeholder !== $isPlaceholder) {
-                    $notice = EmployeePrivacyNoticeVersion::query()->create([
-                        'version' => ($latest->version ?? 0) + 1,
-                        'content' => $content,
-                        'is_development_placeholder' => $isPlaceholder,
-                        'created_by' => $actor->id,
-                    ]);
-                    SystemSetting::query()->updateOrCreate(['key' => 'employee_profile.privacy_notice'], [
-                        'value' => $content, 'category' => 'employee_profile', 'is_active' => true,
-                    ]);
-                    AuditLog::query()->create([
-                        'user_id' => $actor->id,
-                        'action' => 'employee.privacy_notice_version_created',
-                        'model_type' => EmployeePrivacyNoticeVersion::class,
-                        'model_id' => $notice->id,
-                        'metadata' => json_encode(['notice_version' => $notice->version], JSON_THROW_ON_ERROR),
-                    ]);
-                }
-            }
+            $this->publishPrivacyNotice($actor, $content, $isPlaceholder);
             AuditLog::query()->create([
                 'user_id' => $actor->id,
                 'action' => 'employee.profile_settings_updated',
@@ -317,6 +385,36 @@ class EmployeeProfileReviewController
         });
 
         return to_route('hris.profile-review.index');
+    }
+
+    private function publishPrivacyNotice(User $actor, string $content, bool $isPlaceholder): void
+    {
+        if ($content === '') {
+            return;
+        }
+
+        $latest = EmployeePrivacyNoticeVersion::query()->orderByDesc('version')->first();
+        if ($latest !== null && $latest->content === $content
+            && $latest->is_development_placeholder === $isPlaceholder) {
+            return;
+        }
+
+        $notice = EmployeePrivacyNoticeVersion::query()->create([
+            'version' => ($latest->version ?? 0) + 1,
+            'content' => $content,
+            'is_development_placeholder' => $isPlaceholder,
+            'created_by' => $actor->id,
+        ]);
+        SystemSetting::query()->updateOrCreate(['key' => 'employee_profile.privacy_notice'], [
+            'value' => $content, 'category' => 'employee_profile', 'is_active' => true,
+        ]);
+        AuditLog::query()->create([
+            'user_id' => $actor->id,
+            'action' => 'employee.privacy_notice_version_created',
+            'model_type' => EmployeePrivacyNoticeVersion::class,
+            'model_id' => $notice->id,
+            'metadata' => json_encode(['notice_version' => $notice->version], JSON_THROW_ON_ERROR),
+        ]);
     }
 
     private static function setting(string $key): ?string
@@ -346,50 +444,125 @@ class EmployeeProfileReviewController
         DB::transaction(function () use ($actor, $revision, $data): void {
             $employee = Employee::query()->lockForUpdate()->findOrFail($revision->employee_id);
             $revision = Revision::query()->lockForUpdate()->findOrFail($revision->id);
-            $current = $this->current($employee, $revision->field);
-            abort_unless($revision->status === 'submitted' && hash_equals($this->version($revision, $current), $data['version']), 409, 'The employee record changed. Reload the review and try again.');
-            $status = match ($data['decision']) {
-                'use_submitted' => 'approved',
-                'keep_existing' => 'superseded',
-                'return' => 'returned',
-                default => throw ValidationException::withMessages(['decision' => 'Choose a valid decision.']),
-            };
-            if ($status === 'superseded' && $current['value'] === null) {
-                throw ValidationException::withMessages(['decision' => 'There is no existing value to keep.']);
+            $this->resolveRevision($actor, $employee, $revision, $data);
+            $this->recordProfileApprovalIfComplete($actor, $employee->id);
+        }, attempts: 3);
+
+        return to_route('hris.profile-review.index');
+    }
+
+    public function decideBatch(Request $request): RedirectResponse
+    {
+        $actor = $request->user();
+        abort_unless($actor->role?->name === 'HRMO Head', 403);
+        $data = $request->validate([
+            'decisions' => ['required', 'array', 'min:1', 'max:20'],
+            'decisions.*.revision_id' => ['required', 'integer', 'distinct'],
+            'decisions.*.decision' => ['required', Rule::in(['use_submitted', 'keep_existing', 'return'])],
+            'decisions.*.version' => ['required', 'string', 'size:64'],
+            'decisions.*.reason' => ['required_if:decisions.*.decision,return', 'nullable', 'string', 'max:1000'],
+        ]);
+        HrisPasswordConfirmation::require($request);
+
+        DB::transaction(function () use ($actor, $data): void {
+            $decisions = collect($data['decisions']);
+            if ($decisions->pluck('decision')->unique()->count() !== 1
+                || $decisions->pluck('reason')->map(fn ($reason) => $reason ?? '')->unique()->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'decisions' => 'Use one decision and one reason for a single employee batch.',
+                ]);
             }
-            $submitted = $revision->submitted;
-            if ($status === 'approved') {
-                if ($submitted['not_applicable'] && ! in_array($revision->field, self::naFields($employee), true)) {
-                    throw ValidationException::withMessages(['decision' => 'The current employment status does not allow N/A for this field.']);
-                }
-                $value = $submitted['not_applicable'] ? null : $submitted['value'];
-                $attributes = match ($revision->field) {
-                    'pwd', 'indigenous_people' => [$revision->field => $value === 'yes' ? 'Y' : null],
-                    'solo_parent' => ['solo_parent_id_number' => $value === 'yes' ? $submitted['detail'] : null],
-                    'civil_service_eligibility' => [$revision->field => $value === 'Other' ? $submitted['detail'] : $value],
-                    default => [$revision->field => $value],
-                };
-                $employee->fill($attributes)->save();
+            $revisionIds = collect($data['decisions'])->pluck('revision_id')->map(fn ($id): int => (int) $id);
+            $revisionCount = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())->count();
+            $employeeIds = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())
+                ->distinct()->orderBy('employee_id')->pluck('employee_id');
+            abort_if($revisionCount !== $revisionIds->count(), 404);
+            if ($employeeIds->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'decisions' => 'Review one employee at a time.',
+                ]);
             }
-            $revision->update([
-                'status' => $status, 'previous' => $current,
-                'resolved' => match ($status) {
-                    'approved' => $submitted, 'superseded' => $current, default => null
-                },
-                'reviewed_by' => $actor->id, 'reviewed_at' => now(),
-                'reason' => $status === 'returned' ? $data['reason'] : null,
-            ]);
-            $this->audit($actor->id, $revision, $status);
-            $approved = Revision::query()->where('employee_id', $employee->id)
-                ->whereIn('status', ['approved', 'superseded'])->distinct()->pluck('field')->all();
-            if (array_diff(Revision::FIELDS, $approved) === []) {
-                AuditLog::query()->firstOrCreate([
-                    'action' => 'employee.profile_approved', 'model_type' => Employee::class, 'model_id' => $employee->id,
-                ], ['user_id' => $actor->id]);
+            $employees = Employee::query()->whereIntegerInRaw('id', $employeeIds->all())
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $revisions = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+            foreach ($data['decisions'] as $decision) {
+                $revision = $revisions->get((int) $decision['revision_id']);
+                abort_if($revision === null, 404);
+                $employee = $employees->get($revision->employee_id);
+                abort_if($employee === null, 404);
+                $this->resolveRevision($actor, $employee, $revision, $decision);
+            }
+
+            foreach ($employeeIds as $employeeId) {
+                $this->recordProfileApprovalIfComplete($actor, $employeeId);
             }
         }, attempts: 3);
 
         return to_route('hris.profile-review.index');
+    }
+
+    /**
+     * @param  array{decision:string, version:string, reason?:string|null}  $data
+     */
+    private function resolveRevision(User $actor, Employee $employee, Revision $revision, array $data): void
+    {
+        $current = $this->current($employee, $revision->field);
+        abort_unless($revision->status === 'submitted' && hash_equals($this->version($revision, $current), $data['version']), 409, 'The employee record changed. Reload the review and try again.');
+        $status = match ($data['decision']) {
+            'use_submitted' => 'approved',
+            'keep_existing' => 'superseded',
+            'return' => 'returned',
+            default => throw ValidationException::withMessages(['decision' => 'Choose a valid decision.']),
+        };
+        if ($status === 'superseded' && $current['value'] === null) {
+            throw ValidationException::withMessages(['decision' => 'There is no existing value to keep.']);
+        }
+        $submitted = $revision->submitted;
+        if ($status === 'approved') {
+            if ($submitted['not_applicable'] && ! in_array($revision->field, self::naFields($employee), true)) {
+                throw ValidationException::withMessages(['decision' => 'The current employment status does not allow N/A for this field.']);
+            }
+            $value = $submitted['not_applicable'] ? null : $submitted['value'];
+            $attributes = match ($revision->field) {
+                'pwd', 'indigenous_people' => [$revision->field => $value === 'yes' ? 'Y' : null],
+                'solo_parent' => ['solo_parent_id_number' => $value === 'yes' ? $submitted['detail'] : null],
+                'civil_service_eligibility' => [$revision->field => $value === 'Other' ? $submitted['detail'] : $value],
+                default => [$revision->field => $value],
+            };
+            $employee->fill($attributes)->save();
+        }
+        $revision->update([
+            'status' => $status, 'previous' => $current,
+            'resolved' => match ($status) {
+                'approved' => $submitted, 'superseded' => $current, default => null
+            },
+            'reviewed_by' => $actor->id, 'reviewed_at' => now(),
+            'reason' => $status === 'returned' ? ($data['reason'] ?? null) : null,
+        ]);
+        $this->audit($actor->id, $revision, $status);
+    }
+
+    private function recordProfileApprovalIfComplete(User $actor, int $employeeId): void
+    {
+        $latest = Revision::query()->where('employee_id', $employeeId)
+            ->latest('id')->get(['field', 'status'])->unique('field');
+        $status = match (true) {
+            $latest->contains('status', 'returned') => 'returned',
+            $latest->contains('status', 'submitted') => 'submitted',
+            count(Revision::FIELDS) === $latest->count() => 'approved',
+            default => 'incomplete',
+        };
+        Employee::query()->whereKey($employeeId)->update(['profile_review_status' => $status]);
+
+        if ($status === 'approved') {
+            AuditLog::query()->firstOrCreate([
+                'action' => 'employee.profile_approved',
+                'model_type' => Employee::class,
+                'model_id' => $employeeId,
+            ], ['user_id' => $actor->id]);
+        }
     }
 
     /** @return array{value: mixed, detail: mixed, not_applicable: bool} */

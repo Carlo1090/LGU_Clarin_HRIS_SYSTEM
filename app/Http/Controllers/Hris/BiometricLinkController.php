@@ -38,6 +38,7 @@ class BiometricLinkController
                         throw ValidationException::withMessages(['biometric_id' => 'This ID is locked. Select Unlock before changing or removing it.']);
                     }
 
+                    $correction = $old !== null && $id !== null && $request->boolean('correct_existing_link');
                     $from = $this->effectiveDate($request, 'effective_from');
                     $to = $this->effectiveDate($request, 'effective_to');
                     if ($old !== null) {
@@ -45,7 +46,11 @@ class BiometricLinkController
                         abort_if($hasPunches && $request->user()->role?->name !== 'HRMO Head', 403);
                         HrisPasswordConfirmation::require($request);
                         $previous = $employee->biometricLinks()->where('biometric_id', $old)->latest('id')->lockForUpdate()->first();
-                        if ($previous?->effective_to === null) {
+                        if ($correction) {
+                            $from = $previous?->effective_from;
+                            $to = $previous?->effective_to;
+                            $previous?->delete();
+                        } elseif ($previous?->effective_to === null) {
                             $cutoff = $this->effectiveDate($request, 'previous_effective_to') ?? $from;
                             if ($cutoff === null || ($previous?->effective_from !== null && $cutoff <= $previous->effective_from)) {
                                 throw ValidationException::withMessages(['biometric_id' => 'Enter when the previous link ends to retain its punch history.']);
@@ -92,7 +97,7 @@ class BiometricLinkController
                         'model_type' => Employee::class,
                         'model_id' => $employee->id,
                         'metadata' => json_encode([
-                            'old' => $old, 'new' => $id, 'effective_from' => $from?->toDateTimeString(), 'effective_to' => $to?->toDateTimeString(),
+                            'old' => $old, 'new' => $id, 'correct_existing_link' => $correction, 'effective_from' => $from?->toDateTimeString(), 'effective_to' => $to?->toDateTimeString(),
                         ], JSON_THROW_ON_ERROR),
                     ]);
                 }

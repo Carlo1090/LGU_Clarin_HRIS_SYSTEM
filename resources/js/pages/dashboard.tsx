@@ -92,8 +92,7 @@ type Props = {
     employeeLockouts?: {
         employeeNumber: string;
         name: string;
-        kind: string;
-        expiresAt: string;
+        lockedAt: string;
     }[];
     scheduledAnnouncements: { id: number; title: string; starts_at: string }[];
     announcements: DashboardAnnouncement[];
@@ -257,7 +256,9 @@ export default function Dashboard({
         headers: { 'X-HRIS-Background-Poll': '1' },
     });
 
-    const { auth } = usePage().props;
+    const { auth, onboardingCopy: copy } = usePage<{
+        onboardingCopy: Record<string, string>;
+    }>().props;
 
     const [query, setQuery] = useState('');
     const [status, setStatus] = useState('all');
@@ -432,14 +433,14 @@ export default function Dashboard({
                         </h2>
                         <ul className="mt-2 space-y-1 text-sm">
                             {employeeLockouts.map((lockout) => (
-                                <li
-                                    key={`${lockout.employeeNumber}-${lockout.kind}`}
-                                >
+                                <li key={lockout.employeeNumber}>
                                     {lockout.name} ({lockout.employeeNumber}) ·{' '}
-                                    {lockout.kind} · Until{' '}
-                                    {new Date(lockout.expiresAt).toLocaleString(
+                                    {copy.locked_since}{' '}
+                                    {new Date(lockout.lockedAt).toLocaleString(
                                         'en-PH',
-                                        { timeZone: 'Asia/Manila' },
+                                        {
+                                            timeZone: 'Asia/Manila',
+                                        },
                                     )}
                                 </li>
                             ))}

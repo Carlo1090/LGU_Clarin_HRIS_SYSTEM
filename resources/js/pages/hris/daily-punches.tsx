@@ -1,4 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
+import { useEffect } from 'react';
 import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,7 @@ type Props = {
         total: number;
         links: { url: string | null; label: string; active: boolean }[];
     };
+    dataRange: { from: string; to: string } | null;
     filters: {
         start_date: string;
         end_date: string;
@@ -47,12 +49,22 @@ const exportHref = (filters: Props['filters']) => {
 export default function DailyPunches({
     rows,
     filters,
+    dataRange,
     employees,
     departments,
     canManage,
     departmentUnavailable,
     timezone,
 }: Props) {
+    useEffect(() => {
+        function reloadRestoredPage(event: PageTransitionEvent) {
+            if (event.persisted) window.location.reload();
+        }
+
+        window.addEventListener('pageshow', reloadRestoredPage);
+        return () => window.removeEventListener('pageshow', reloadRestoredPage);
+    }, []);
+
     return (
         <main className="workspace-page">
             <Head title="Daily Punches" />
@@ -94,6 +106,15 @@ export default function DailyPunches({
                     method="get"
                     action="/hris/attendance/daily-punches"
                     className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3"
+                    onChange={(event) => {
+                        const form = event.currentTarget;
+                        const data = new FormData(form);
+                        const start = String(data.get('start_date'));
+                        const end = String(data.get('end_date'));
+                        if (form.checkValidity() && start <= end) {
+                            form.requestSubmit();
+                        }
+                    }}
                 >
                     <label className="grid min-w-0 gap-1 text-sm">
                         Start date
@@ -338,7 +359,12 @@ export default function DailyPunches({
                 </div>
                 {rows.data.length === 0 && (
                     <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
-                        No attendance punches match the selected filters.
+                        No punches matched {filters.start_date} to {filters.end_date}.
+                        <p>
+                            {dataRange
+                                ? `Imported punches span ${dataRange.from} to ${dataRange.to}.`
+                                : 'No imported punches are available.'}
+                        </p>
                         {canManage && (
                             <Link
                                 className="mt-2 block font-medium text-foreground underline underline-offset-4"
@@ -357,7 +383,7 @@ export default function DailyPunches({
                     >
                         {rows.links.map((link) =>
                             link.url ? (
-                                <Link
+                                <a
                                     key={link.label}
                                     href={link.url}
                                     className={`rounded border px-3 py-2 text-sm ${link.active ? 'bg-primary text-primary-foreground' : ''}`}
@@ -365,7 +391,7 @@ export default function DailyPunches({
                                     {link.label
                                         .replace(/&laquo;/g, '←')
                                         .replace(/&raquo;/g, '→')}
-                                </Link>
+                                </a>
                             ) : (
                                 <span
                                     key={link.label}

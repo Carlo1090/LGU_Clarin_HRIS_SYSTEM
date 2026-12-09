@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\EmployeePrivacyNoticeVersion;
 use App\Models\EmployeeProfileRevision;
@@ -41,12 +40,6 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
     $save = route('hris.my-profile.draft');
     $queue = route('hris.profile-review.index');
     $this->actingAs($owner)->patchJson($save, $draft)->assertNoContent();
-    AuditLog::query()->create([
-        'user_id' => $owner->id,
-        'action' => 'employee.activation_completed',
-        'model_type' => EmployeePrivacyNoticeVersion::class,
-        'model_id' => $notice->id,
-    ]);
     $this->post($acceptNotice, ['privacy_notice_version_id' => $notice->id])
         ->assertRedirect(route('hris.my-profile'));
     $this->post($submit, ['privacy_notice_version_id' => $notice->id])->assertRedirect(route('hris.my-profile'));
@@ -59,11 +52,12 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
     $this->assertDatabaseCount('employee_profile_revisions', 10);
     $this->actingAs($officer)->get($queue)->assertForbidden();
     $this->actingAs($head);
-    $readQueue = function () use ($queue): array {
+    $readQueue = function () use ($employee): array {
         $records = [];
-        $this->get($queue)->assertOk()->assertInertia(function (AssertableInertia $page) use (&$records): void {
-            $records = collect($page->toArray()['props']['records']['data'])->keyBy('field')->all();
-        });
+        $this->get(route('hris.profile-review.index', ['employee_id' => $employee->id]))
+            ->assertOk()->assertInertia(function (AssertableInertia $page) use (&$records): void {
+                $records = collect($page->toArray()['props']['records'])->keyBy('field')->all();
+            });
 
         return $records;
     };
@@ -99,6 +93,89 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
         ->and($employee->fresh()->gsis_bp_number)->toBeNull();
     $this->assertDatabaseHas('audit_logs', ['action' => 'employee.profile_approved', 'model_id' => $employee->id]);
     expect(EmployeeProfileRevision::query()->where('field', 'gsis_bp_number')->sole()->resolved['not_applicable'])->toBeTrue();
+});
+
+test('HRMO Head can save multiple profile review decisions together', function () {
+    $this->withoutVite();
+    $employee = Employee::factory()->create(['birth_date' => null, 'tin' => null]);
+    $owner = User::factory()->for($employee)->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id,
+    ]);
+    $head = User::factory()->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
+    ]);
+    $birthDate = EmployeeProfileRevision::query()->create([
+        'employee_id' => $employee->id,
+        'field' => 'birth_date',
+        'status' => 'submitted',
+        'submitted' => ['value' => '1990-04-03', 'detail' => null, 'not_applicable' => false],
+        'submitted_by' => $owner->id,
+    ]);
+    $tin = EmployeeProfileRevision::query()->create([
+        'employee_id' => $employee->id,
+        'field' => 'tin',
+        'status' => 'submitted',
+        'submitted' => ['value' => '123456789', 'detail' => null, 'not_applicable' => false],
+        'submitted_by' => $owner->id,
+    ]);
+    $records = [];
+    $this->actingAs($head)->get(route('hris.profile-review.index', ['employee_id' => $employee->id]))
+        ->assertOk()->assertInertia(function (AssertableInertia $page) use (&$records, $employee): void {
+            $page->where('selectedEmployee.id', $employee->id)
+                ->where('employees.data.0.pendingCount', 2);
+            $records = collect($page->toArray()['props']['records'])->keyBy('id')->all();
+        });
+
+    $decisions = [
+        ['revision_id' => $birthDate->id, 'decision' => 'use_submitted', 'version' => $records[$birthDate->id]['version']],
+        ['revision_id' => $tin->id, 'decision' => 'use_submitted', 'version' => str_repeat('0', 64)],
+    ];
+    $batch = route('hris.profile-review.batch');
+    $this->post($batch, ['decisions' => $decisions, 'password' => 'password'])->assertStatus(409);
+    expect($birthDate->fresh()->status)->toBe('submitted')
+        ->and($tin->fresh()->status)->toBe('submitted');
+
+    $decisions[1]['version'] = $records[$tin->id]['version'];
+    $this->post($batch, ['decisions' => $decisions, 'password' => 'password'])
+        ->assertRedirect(route('hris.profile-review.index'));
+    expect($birthDate->fresh()->status)->toBe('approved')
+        ->and($tin->fresh()->status)->toBe('approved')
+        ->and($employee->fresh()->birth_date->toDateString())->toBe('1990-04-03')
+        ->and($employee->fresh()->tin)->toBe('123456789');
+});
+
+test('profile review lists employees and keeps every employee field together across pagination', function () {
+    $this->withoutVite();
+    $head = User::factory()->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
+    ]);
+
+    for ($index = 0; $index < 21; $index++) {
+        $employee = Employee::factory()->create();
+        $owner = User::factory()->for($employee)->create([
+            'role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id,
+        ]);
+        foreach ($index === 0 ? ['birth_date', 'tin'] : ['birth_date'] as $field) {
+            EmployeeProfileRevision::query()->create([
+                'employee_id' => $employee->id,
+                'field' => $field,
+                'status' => 'submitted',
+                'submitted' => ['value' => $field === 'birth_date' ? '1990-04-03' : '123456789', 'detail' => null, 'not_applicable' => false],
+                'submitted_by' => $owner->id,
+            ]);
+        }
+    }
+
+    $index = route('hris.profile-review.index');
+    $this->actingAs($head)->get($index)->assertOk()->assertInertia(function (AssertableInertia $page): void {
+        $page->where('selectedEmployee', null)
+            ->has('employees.data', 20)
+            ->where('employees.data', fn ($employees) => collect($employees)->contains('pendingCount', 2))
+            ->where('employees.next_page_url', fn ($url) => is_string($url))
+            ->where('records', []);
+    });
+    $this->get(route('hris.profile-review.index', ['page' => 2]))
+        ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->has('employees.data', 1));
 });
 
 test('employees must accept the current privacy notice version and HRMO Head can edit eligibility options', function () {
@@ -142,6 +219,43 @@ test('employees must accept the current privacy notice version and HRMO Head can
         'key' => 'employee_profile.eligibilities',
         'value' => json_encode($base['eligibilities']),
     ]);
+});
+
+test('HRMO Head can publish privacy notice versions from the dedicated settings page', function () {
+    $this->withoutVite();
+    $head = User::factory()->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
+    ]);
+    $officer = User::factory()->create([
+        'role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id,
+    ]);
+    $page = route('hris.profile-review.privacy-notice');
+    $update = route('hris.profile-review.privacy-notice.update');
+
+    $this->actingAs($officer)->get($page)->assertForbidden();
+    $this->actingAs($head)->get($page)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->component('hris/privacy-notice-settings')
+        ->where('notice.version', null)
+        ->where('allowDevelopmentPlaceholder', true));
+
+    $this->put($update, ['privacy_notice' => 'DPO-approved notice text.'])
+        ->assertSessionHasNoErrors()->assertRedirect($page);
+    $this->put($update, ['privacy_notice' => 'DPO-approved notice text.'])
+        ->assertSessionHasNoErrors()->assertRedirect($page);
+    $this->assertDatabaseCount('employee_privacy_notice_versions', 1);
+    $this->assertDatabaseHas('employee_privacy_notice_versions', [
+        'version' => 1,
+        'content' => 'DPO-approved notice text.',
+        'created_by' => $head->id,
+    ]);
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => 'employee.privacy_notice_version_created',
+        'user_id' => $head->id,
+    ]);
+
+    $this->put($update, ['privacy_notice' => 'Updated approved notice text.'])
+        ->assertSessionHasNoErrors()->assertRedirect($page);
+    $this->assertDatabaseCount('employee_privacy_notice_versions', 2);
 });
 
 test('eligibility settings must preserve None and Other and reject duplicate options', function () {

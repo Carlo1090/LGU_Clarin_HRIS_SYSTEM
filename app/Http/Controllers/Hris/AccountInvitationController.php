@@ -2,13 +2,14 @@
 
 namespace App\Http\Controllers\Hris;
 
+use App\Http\Responses\EmployeePasswordSlips;
 use App\Models\AuditLog;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
 use App\Notifications\HrisAccountSetup;
-use Illuminate\Http\RedirectResponse;
+use App\Services\EmployeeAccountCreator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
@@ -17,6 +18,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class AccountInvitationController
 {
@@ -33,7 +35,7 @@ class AccountInvitationController
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, EmployeeAccountCreator $accounts): HttpResponse
     {
         $this->authorize($request);
 
@@ -44,11 +46,12 @@ class AccountInvitationController
             'approval_reference' => ['required', 'string', 'max:100'],
         ]);
         $email = isset($input['email']) && $input['email'] !== '' ? Str::lower($input['email']) : null;
-        if (! $email) {
+        $isEmployee = $input['role'] === 'Employee';
+        if (! $email && ! $isEmployee) {
             return back()->withErrors(['email' => 'A secure no-email account setup process is still required.']);
         }
 
-        DB::transaction(function () use ($request, $input, $email): void {
+        $slip = DB::transaction(function () use ($request, $input, $email, $isEmployee, $accounts): ?array {
             $employee = Employee::query()->with('department')
                 ->where('employee_number', $input['employee_number'])->lockForUpdate()->first();
 
@@ -59,11 +62,11 @@ class AccountInvitationController
             $role = Role::query()->where('name', $input['role'])->where('guard_name', 'web')->first();
             abort_unless($role !== null, 409, 'The approved roles must be configured before inviting users.');
 
-            $user = User::query()->where('email', $email)->first();
-            if ($employee->user_id && $user?->id === $employee->user_id
+            $user = $email === null ? null : User::query()->where('email', $email)->first();
+            if (! $isEmployee && $employee->user_id && $user?->id === $employee->user_id
                 && $user->employee_id === $employee->id && $user->role_id === $role->id
                 && $user->requires_mfa && $user->is_active && ! $user->hasVerifiedEmail()) {
-                return;
+                return null;
             }
 
             if ($user || $employee->user_id || User::query()->where('employee_id', $employee->id)->exists()) {
@@ -73,9 +76,13 @@ class AccountInvitationController
             $user = new User([
                 'name' => trim($employee->first_name.' '.$employee->last_name),
                 'email' => $email,
-                'password' => Str::random(64),
+                'password' => $isEmployee ? null : Str::random(64),
             ]);
-            $user->forceFill(['role_id' => $role->id, 'employee_id' => $employee->id, 'requires_mfa' => true])->save();
+            $user->forceFill([
+                'role_id' => $role->id, 'employee_id' => $employee->id,
+                'requires_mfa' => ! $isEmployee,
+                'username' => $isEmployee ? $employee->employee_number : null,
+            ])->save();
             $employee->forceFill(['user_id' => $user->id])->save();
 
             AuditLog::create([
@@ -85,7 +92,13 @@ class AccountInvitationController
                 'model_id' => $user->id,
                 'metadata' => json_encode(['role' => $role->name, 'approval_reference' => $input['approval_reference']], JSON_THROW_ON_ERROR),
             ]);
+
+            return $isEmployee ? $accounts->issuePassword($employee, $user) : null;
         });
+
+        if ($slip !== null) {
+            return EmployeePasswordSlips::respond($request, [$slip]);
+        }
 
         $status = HrisAccountSetup::sendTo($email);
 
@@ -101,6 +114,6 @@ class AccountInvitationController
     private function authorize(Request $request): void
     {
         $user = $request->user();
-        abort_unless($user->role?->name === 'HRMO Head' && $user->requires_mfa && $user->hasEnabledTwoFactorAuthentication(), 403);
+        abort_unless($user->role?->name === 'HRMO Head', 403);
     }
 }

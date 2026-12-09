@@ -9,18 +9,19 @@ import {
     DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
-export default function EmployeeCodeReissue({
+export default function EmployeePasswordReset({
     employeeId,
-    canRevokeNow,
 }: {
     employeeId: number;
-    canRevokeNow: boolean;
 }) {
+    const { onboardingCopy: copy } = usePage<{
+        onboardingCopy: Record<string, string>;
+    }>().props;
     const [open, setOpen] = useState(false);
-    const form = useForm({ password: '', revoke_now: false });
+    const form = useForm({ password: '', reason: '' });
 
     return (
         <Dialog
@@ -32,15 +33,15 @@ export default function EmployeeCodeReissue({
         >
             <DialogTrigger asChild>
                 <Button type="button" variant="outline" size="sm">
-                    Reissue code
+                    {copy.reset_password}
                 </Button>
             </DialogTrigger>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Reissue an activation code</DialogTitle>
+                    <DialogTitle>{copy.reset_employee_password}</DialogTitle>
                     <DialogDescription>
                         Confirm the employee’s identity in person before issuing
-                        a code.
+                        a temporary password.
                     </DialogDescription>
                 </DialogHeader>
                 <form
@@ -48,7 +49,7 @@ export default function EmployeeCodeReissue({
                     onSubmit={(event) => {
                         event.preventDefault();
                         form.post(
-                            `/hris/employees/${employeeId}/activation-code`,
+                            `/hris/employees/${employeeId}/reset-password`,
                             {
                                 onFinish: () => form.reset('password'),
                                 onSuccess: () => setOpen(false),
@@ -57,7 +58,7 @@ export default function EmployeeCodeReissue({
                     }}
                 >
                     <label className="block space-y-1 text-sm">
-                        <span>Current password, if not recently confirmed</span>
+                        <span>{copy.confirm_current_password}</span>
                         <Input
                             type="password"
                             autoComplete="current-password"
@@ -68,23 +69,20 @@ export default function EmployeeCodeReissue({
                         />
                     </label>
                     <InputError message={form.errors.password} />
-                    {canRevokeNow && (
-                        <label className="flex items-center gap-2 text-sm">
-                            <input
-                                type="checkbox"
-                                checked={form.data.revoke_now}
-                                onChange={(event) =>
-                                    form.setData(
-                                        'revoke_now',
-                                        event.target.checked,
-                                    )
-                                }
-                            />
-                            Revoke sessions now for suspected compromise
-                        </label>
-                    )}
+                    <label className="block space-y-1 text-sm">
+                        <span>{copy.reset_reason}</span>
+                        <Input
+                            required
+                            maxLength={1000}
+                            value={form.data.reason}
+                            onChange={(event) =>
+                                form.setData('reason', event.target.value)
+                            }
+                        />
+                    </label>
+                    <InputError message={form.errors.reason} />
                     <Button type="submit" disabled={form.processing}>
-                        Issue replacement code
+                        {copy.reset_password}
                     </Button>
                 </form>
             </DialogContent>

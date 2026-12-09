@@ -77,6 +77,10 @@ export default function AttendanceDirectory({
 }: AttendanceDirectoryProps) {
     const { url } = usePage();
     const search = new URL(url, 'http://localhost').searchParams;
+    const selectedMonth = search.has('month_default')
+        ? null
+        : search.get('month');
+    const period = search.get('period');
     const totals = { complete: 0, review: 0, empty: 0 };
     for (const employee of records.data) totals[statusFor(employee)]++;
     const monthLabel = new Intl.DateTimeFormat('en-PH', {
@@ -235,13 +239,17 @@ export default function AttendanceDirectory({
                                             size="sm"
                                         >
                                             <Link
-                                                href="/hris/attendance/daily-punches"
+                                                href={`/hris/attendance/dtr/${employee.id}`}
                                                 data={{
-                                                    month: attendanceMonth,
-                                                    employee: employee.id,
+                                                    ...(selectedMonth
+                                                        ? { month: selectedMonth }
+                                                        : {}),
+                                                    ...(period === 'first' || period === 'second'
+                                                        ? { period }
+                                                        : {}),
                                                 }}
                                             >
-                                                Daily punches
+                                                View DTR
                                             </Link>
                                         </Button>
                                     </div>

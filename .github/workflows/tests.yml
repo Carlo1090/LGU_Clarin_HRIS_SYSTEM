@@ -33,10 +33,26 @@ jobs:
           node-version: '22'
 
       - name: Setup Application
-        run: composer setup
+        run: |
+          composer install --no-interaction
+          cp .env.example .env
+          php artisan key:generate
+          touch database/database.sqlite
+          php artisan migrate --force
+          npm ci
+          npm run build
 
       - name: Frontend formatting and lint
-        run: npm run check
+        shell: bash
+        run: |
+          if ! npm run check 2>&1 | tee "$RUNNER_TEMP/frontend-check.log"; then
+            summary=$(tail -n 20 "$RUNNER_TEMP/frontend-check.log" | sed -E 's/\x1b\[[0-9;]*m//g')
+            summary=${summary//%/%25}
+            summary=${summary//$'\r'/%0D}
+            summary=${summary//$'\n'/%0A}
+            echo "::error::$summary"
+            exit 1
+          fi
 
       - name: TypeScript
         run: npm run types:check

@@ -461,7 +461,7 @@ class HrisResourceTest extends TestCase
             );
     }
 
-    public function test_employee_record_form_uses_the_excel_status_dropdown_choices(): void
+    public function test_employee_record_form_has_the_three_employment_status_choices(): void
     {
         $this->seed();
         $user = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
@@ -476,10 +476,11 @@ class HrisResourceTest extends TestCase
             ->where('fields.7.options', fn ($options) => collect($options)->contains(fn ($option) => $option['value'] === $department->id))
             ->where('fields.8.options', fn ($options) => collect($options)->contains(fn ($option) => $option['value'] === $position->id))
             ->where('fields.9.type', 'select')
-            ->has('fields.9.options', 4)
-            ->where('fields.9.options.0.value', 'active')
-            ->where('fields.9.options.0.label', 'Active')
-            ->where('fields.9.options.3.value', 'terminated')
+            ->where('fields.9.options', [
+                ['value' => 'job order', 'label' => 'Job Order'],
+                ['value' => 'regular', 'label' => 'Regular'],
+                ['value' => 'contract of service', 'label' => 'Contract of Service'],
+            ])
             ->where('fields.10.type', 'select')
             ->where('fields.10.options.0.value', 'P')
             ->where('fields.10.options.0.label', 'Permanent')
@@ -491,6 +492,7 @@ class HrisResourceTest extends TestCase
 
     public function test_manual_employee_creation_rejects_status_values_outside_the_dropdowns(): void
     {
+        config(['session.driver' => 'database']);
         $this->seed();
         $user = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
         $url = route('hris.resources.store', ['resource' => 'employees']);
@@ -501,45 +503,59 @@ class HrisResourceTest extends TestCase
         ];
 
         $this->actingAs($user)->post($url, $record)->assertSessionHasErrors(['employment_status', 'appointment_status']);
-        $this->actingAs($user)->post($url, array_merge($record, ['employment_status' => 'active', 'appointment_status' => 'CT', 'password' => 'password']))
+        $this->actingAs($user)->post($url, array_merge($record, ['employment_status' => 'regular', 'appointment_status' => 'CT', 'password' => 'password']))
             ->assertOk()->assertInertia(fn ($page) => $page->component('hris/employee-onboarding-result')
-            ->hasFlash('activationSlips.0.employee_number', '0042')
-            ->hasFlash('activationSlips.0.activation_code'));
+            ->hasFlash('temporaryPasswordSlips.0.employee_number', '0042')
+            ->hasFlash('temporaryPasswordSlips.0.temporary_password'));
         $employee = Employee::query()->where('employee_number', '0042')->firstOrFail();
         $account = User::query()->where('employee_id', $employee->id)->firstOrFail();
         $this->assertSame('CT', $employee->appointment_status);
         $this->assertNull($account->email);
-        $this->assertNull($account->password);
+        $this->assertTrue($account->must_change_password);
         $this->actingAs($user)->get(route('hris.resources.index', ['resource' => 'employees']))
-            ->assertOk()->assertInertia(fn ($page) => $page->missingFlash('activationSlips'));
+            ->assertOk()->assertInertia(fn ($page) => $page->missingFlash('temporaryPasswordSlips'));
 
-        $initialCode = $account->activationCodes()->firstOrFail();
+        $initialHash = $account->password;
         $officer = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Office')->value('id')]);
-        $this->actingAs($officer)->post(route('hris.employees.activation.reissue', $employee), ['password' => 'password'])
-            ->assertOk()->assertInertia(fn ($page) => $page
-            ->where('reissued', true)->hasFlash('activationSlips.0.activation_code'));
-        $this->assertNotNull($initialCode->refresh()->revoked_at);
-        $replacement = $account->activationCodes()->whereNull('revoked_at')->sole();
-        $this->post(route('hris.employees.activation.print'), ['issuances' => [$replacement->id]])->assertNoContent();
-        $this->assertDatabaseHas('audit_logs', ['user_id' => $officer->id, 'action' => 'employee.activation_code_reissued']);
-        $this->assertDatabaseHas('audit_logs', ['user_id' => $officer->id, 'action' => 'employee.activation_slips_print_requested']);
-        $this->post(route('hris.employees.activation.reissue', $employee))->assertOk();
-        $this->travel(5)->minutes();
-        $this->post(route('hris.employees.activation.reissue', $employee))->assertSessionHasErrors('password');
-        $this->actingAs($user)->post(route('hris.employees.activation.print'), ['issuances' => [$replacement->id]])->assertForbidden();
+        $this->actingAs($officer)->post(route('hris.employees.password.reset', $employee), [
+            'password' => 'password', 'reason' => 'New credential requested',
+        ])->assertOk()->assertInertia(fn ($page) => $page
+            ->where('reissued', true)->hasFlash('temporaryPasswordSlips.0.temporary_password'));
+        $this->assertNotSame($initialHash, $account->refresh()->password);
+        $this->assertDatabaseHas('audit_logs', ['user_id' => $officer->id, 'action' => 'employee.password_reset']);
 
         $account->forceFill(['email' => 'old@example.com', 'email_verified_at' => now()])->save();
-        $this->actingAs($user)->get(route('hris.resources.index', ['resource' => 'employees']))
+        $this->actingAs($user)->withSession(['password_hash_web' => $user->password])->get(route('hris.resources.index', ['resource' => 'employees']))
             ->assertOk()->assertInertia(fn ($page) => $page
             ->where('records.data.0.account_email', 'old@example.com'));
 
         User::factory()->create(['email' => 'taken@example.com']);
         $updateUrl = route('hris.resources.update', ['resource' => 'employees', 'record' => $employee->id]);
-        $record = array_merge($record, ['employment_status' => 'active', 'appointment_status' => 'CT']);
+        $record = array_merge($record, ['employment_status' => 'regular', 'appointment_status' => 'CT']);
         $this->put($updateUrl, $record + ['account_email' => 'TAKEN@example.com'])->assertSessionHasErrors('account_email');
         $this->assertSame('old@example.com', $account->fresh()->email);
         $this->put($updateUrl, $record + ['account_email' => 'NEW@example.com'])->assertSessionHasNoErrors()->assertRedirect();
         $this->assertSame('new@example.com', $account->fresh()->email);
         $this->assertNull($account->fresh()->email_verified_at);
+    }
+
+    public function test_employee_appointment_is_cleared_when_employment_status_does_not_use_it(): void
+    {
+        $this->seed();
+        $head = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+        $employee = Employee::factory()->create(['employment_status' => 'regular', 'appointment_status' => 'P']);
+        $url = route('hris.resources.update', ['resource' => 'employees', 'record' => $employee->id]);
+        $record = $employee->only(['employee_number', 'first_name', 'last_name', 'department_id']);
+
+        foreach (['job order', 'contract of service', null] as $status) {
+            $this->actingAs($head)->put($url, $record + ['employment_status' => $status, 'appointment_status' => 'P'])
+                ->assertSessionHasNoErrors()->assertRedirect();
+            $this->assertSame($status, $employee->refresh()->employment_status);
+            $this->assertNull($employee->appointment_status);
+        }
+
+        $this->put($url, $record + ['employment_status' => 'regular', 'appointment_status' => 'P'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame('P', $employee->refresh()->appointment_status);
     }
 }

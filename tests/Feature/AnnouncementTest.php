@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\ExpireIdleHrisSession;
 use App\Models\Announcement;
+use App\Models\Employee;
 use App\Models\PayrollPeriod;
 use App\Models\Role;
 use App\Models\User;
@@ -35,7 +36,11 @@ class AnnouncementTest extends TestCase
         }
 
         foreach (Role::query()->get() as $role) {
-            $this->actingAs(User::factory()->for($role)->create())
+            $factory = User::factory()->for($role);
+            if ($role->name === 'Employee') {
+                $factory = $factory->for(Employee::factory()->state(['profile_review_status' => 'approved']));
+            }
+            $this->actingAs($factory->create())
                 ->get(route('dashboard'))->assertOk()
                 ->assertInertia(fn ($page) => $page->component('dashboard')
                     ->has('announcements', 2)
@@ -54,7 +59,7 @@ class AnnouncementTest extends TestCase
             'role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id,
             'avatar' => '/profile-photos/hr.jpg',
         ]);
-        $employee = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
+        $employee = User::factory()->for(Employee::factory()->state(['profile_review_status' => 'approved']))->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
         $store = route('hris.resources.store', ['resource' => 'announcements']);
         $data = [
             'title' => 'Office assembly',
@@ -139,7 +144,8 @@ class AnnouncementTest extends TestCase
         $this->withoutVite();
         $this->travelTo(Date::parse('2026-11-24 04:00:00 UTC'));
         $employeeRole = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
-        $employee = User::factory()->for($employeeRole)->create();
+        $employee = User::factory()->for($employeeRole)
+            ->for(Employee::factory()->state(['profile_review_status' => 'approved']))->create();
         $notices = collect(range(1, 7))->map(fn ($number) => Announcement::create([
             'title' => 'Notice '.$number, 'content' => 'Public message', 'is_published' => true,
         ]));
@@ -160,7 +166,8 @@ class AnnouncementTest extends TestCase
         $hrRole = Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web']);
         $hr = User::factory()->for($hrRole)->create();
         $employeeRole = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
-        $employee = User::factory()->for($employeeRole)->create();
+        $employee = User::factory()->for($employeeRole)
+            ->for(Employee::factory()->state(['profile_review_status' => 'approved']))->create();
 
         $notice = Announcement::create([
             'title' => 'Assembly deadline', 'content' => 'Public message', 'is_published' => true,

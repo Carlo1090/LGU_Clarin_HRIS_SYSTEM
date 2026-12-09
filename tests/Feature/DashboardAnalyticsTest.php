@@ -20,7 +20,7 @@ beforeEach(function () {
 
 test('employee dashboard charts and records contain only their own data', function () {
     $user = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
-    $employee = Employee::factory()->create(['user_id' => $user->id]);
+    $employee = Employee::factory()->create(['profile_review_status' => 'approved', 'user_id' => $user->id]);
     $user->forceFill(['employee_id' => $employee->id])->save();
     $other = Employee::factory()->create(['first_name' => 'Private other employee']);
     AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'attendance_date' => '2026-11-03', 'status' => 'present']);
@@ -48,7 +48,7 @@ test('employee dashboard charts and records contain only their own data', functi
 test('HR Office dashboard charts summarize the municipal workforce', function () {
     $user = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $office = Department::factory()->create();
-    $head = Employee::factory()->create(['user_id' => $user->id, 'department_id' => $office->id]);
+    $head = Employee::factory()->create(['profile_review_status' => 'approved', 'user_id' => $user->id, 'department_id' => $office->id]);
     $user->forceFill(['employee_id' => $head->id])->save();
     $staff = Employee::factory()->create(['department_id' => $office->id]);
     AttendanceRecord::factory()->create(['employee_id' => $staff->id, 'attendance_date' => '2026-11-02', 'status' => 'present']);
@@ -69,7 +69,7 @@ test('HR Office dashboard charts summarize the municipal workforce', function ()
 test('a mismatched employee link cannot expose personal charts to an employee', function () {
     $user = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $otherUser = User::factory()->create();
-    $other = Employee::factory()->create(['user_id' => $otherUser->id]);
+    $other = Employee::factory()->create(['profile_review_status' => 'approved', 'user_id' => $otherUser->id]);
     $user->forceFill(['employee_id' => $other->id])->save();
     AttendanceRecord::factory()->create(['employee_id' => $other->id, 'attendance_date' => '2026-11-03']);
     LeaveApplication::factory()->create(['employee_id' => $other->id, 'start_date' => '2026-11-20', 'end_date' => '2026-11-21']);

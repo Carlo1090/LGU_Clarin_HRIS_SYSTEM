@@ -10,13 +10,16 @@ export type ImportBatchSummary = {
     file_name: string;
     status: 'pending' | 'processing' | 'completed' | 'failed';
     excluded_at: string | null;
+    acknowledged_at: string | null;
     error_message?: string | null;
     total_lines: number;
     inserted_count: number;
     duplicate_count: number;
+    daily_url: string | null;
     recompute_summary: {
         employees_affected: number;
         unlinked_machine_ids: number[];
+        date_range?: { from: string; to: string } | null;
     } | null;
     invalid_count: number;
     invalid_lines: { line: number; reason: string }[];

@@ -16,7 +16,8 @@ class GoogleLoginController
 {
     public static function configured(): bool
     {
-        return filled(config('services.google.client_id'))
+        return config('auth.google_login_enabled')
+            && filled(config('services.google.client_id'))
             && filled(config('services.google.client_secret'))
             && filled(config('services.google.redirect'));
     }
@@ -87,7 +88,7 @@ class GoogleLoginController
 
         $user = User::query()->where('email', Str::lower($email))
             ->whereNotNull('email_verified_at')->where('is_active', true)->first();
-        if (! $user || $user->role?->name === 'Employee' || $user->password === null || $user->must_change_password) {
+        if (! $user || $user->role?->name === 'Employee' || $user->password === null || $user->locked_at || $user->must_change_password) {
             return $this->failed();
         }
 

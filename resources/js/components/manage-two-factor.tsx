@@ -1,7 +1,9 @@
-import { Form } from '@inertiajs/react';
+import { Form, usePage } from '@inertiajs/react';
 import { ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import Heading from '@/components/heading';
+import InputError from '@/components/input-error';
+import PasswordInput from '@/components/password-input';
 import TwoFactorRecoveryCodes from '@/components/two-factor-recovery-codes';
 import TwoFactorSetupModal from '@/components/two-factor-setup-modal';
 import { Button } from '@/components/ui/button';
@@ -15,6 +17,9 @@ export type Props = {
 };
 
 export default function ManageTwoFactor(props: Props) {
+    const { onboardingCopy: copy } = usePage<{
+        onboardingCopy: Record<string, string>;
+    }>().props;
     const requiresConfirmation = props.requiresConfirmation ?? false;
     const twoFactorEnabled = props.twoFactorEnabled ?? false;
 
@@ -48,7 +53,7 @@ export default function ManageTwoFactor(props: Props) {
         <div className="space-y-6">
             <Heading
                 variant="small"
-                title="Two-factor authentication"
+                title={copy.two_factor_authentication}
                 description="Manage your two-factor authentication settings"
             />
             {twoFactorEnabled ? (
@@ -60,15 +65,33 @@ export default function ManageTwoFactor(props: Props) {
                     </p>
 
                     <div className="relative inline">
-                        <Form {...disable.form()}>
-                            {({ processing }) => (
-                                <Button
-                                    variant="destructive"
-                                    type="submit"
-                                    disabled={processing}
-                                >
-                                    Disable 2FA
-                                </Button>
+                        <Form
+                            {...disable.form()}
+                            resetOnError
+                            resetOnSuccess
+                            className="space-y-2"
+                        >
+                            {({ processing, errors }) => (
+                                <>
+                                    <label className="grid gap-2">
+                                        {copy.current_password}
+                                        <PasswordInput
+                                            name="current_password"
+                                            autoComplete="current-password"
+                                            required
+                                        />
+                                    </label>
+                                    <InputError
+                                        message={errors.current_password}
+                                    />
+                                    <Button
+                                        variant="destructive"
+                                        type="submit"
+                                        disabled={processing}
+                                    >
+                                        {copy.disable_2fa}
+                                    </Button>
+                                </>
                             )}
                         </Form>
                     </div>

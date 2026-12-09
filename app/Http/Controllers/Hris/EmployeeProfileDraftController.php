@@ -34,6 +34,7 @@ class EmployeeProfileDraftController
 
         DB::transaction(function () use ($user, $data): void {
             $employee = Employee::query()->lockForUpdate()->findOrFail($user->employee_id);
+            abort_if($employee->profile_review_status === 'submitted', 409, __('onboarding.waiting_for_review'));
             $draft = EmployeeProfileDraft::query()->find($employee->id);
             $values = array_replace($draft->values ?? [], $data);
             foreach (EmployeeProfileRevision::DETAILS as $field => $detail) {

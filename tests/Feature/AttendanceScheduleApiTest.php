@@ -16,8 +16,8 @@ test('schedule drafts require independent HRMO Head approval and a current impac
     $this->travelTo(now()->setDate(2026, 11, 25));
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
-    $worker = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
-    $employee = Employee::factory()->create(['biometric_id' => 15]);
+    $employee = Employee::factory()->create(['biometric_id' => 15, 'profile_review_status' => 'approved']);
+    $worker = User::factory()->for($employee)->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
     $department = "/hris/attendance/department-schedules/{$employee->department_id}";
     $override = "/hris/attendance/employee-overrides/{$employee->id}";
     $day = "/hris/attendance/employees/{$employee->id}/days/2026-11-24";

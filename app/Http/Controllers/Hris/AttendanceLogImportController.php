@@ -51,24 +51,40 @@ class AttendanceLogImportController
             'imported_at' => now(config('attendance.timezone', 'Asia/Manila')),
         ]);
 
-        ImportAttendanceLogJob::dispatch(
+        ImportAttendanceLogJob::dispatchSync(
             $batch->id,
             $request->user()->id,
             $storedPath,
             $file->getClientOriginalName(),
         );
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Attendance log import started.']);
 
-        return to_route('hris.attendance-logs.index', ['batch' => $batch->id]);
+        return to_route('hris.attendance-logs.index', ['batch' => $batch->id] + $request->only(['month', 'assigned', 'unassigned', 'biometric_id']));
+    }
+
+    public function acknowledge(Request $request, AttendanceImport $batch): RedirectResponse
+    {
+        Gate::authorize('manage-hris-resource', 'attendance');
+        abort_unless($batch->status === 'completed', 409);
+
+        AttendanceImport::query()->whereKey($batch->id)->where('status', 'completed')
+            ->whereNull('acknowledged_at')->update([
+                'acknowledged_at' => now(),
+                'acknowledged_by' => $request->user()->id,
+            ]);
+
+        return to_route('hris.attendance-logs.index', ['batch' => $batch->id] + $request->only('month'));
     }
 
     public function updateExclusion(Request $request, AttendanceImport $batch, AttendanceRecomputer $attendance): RedirectResponse
     {
         Gate::authorize('manage-hris-resource', 'attendance');
-        $request->validate(['excluded' => ['required', 'boolean']]);
+        $data = $request->validate([
+            'excluded' => ['required', 'boolean'],
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
         $excluded = $request->boolean('excluded');
 
-        DB::transaction(function () use ($request, $batch, $attendance, $excluded): void {
+        DB::transaction(function () use ($request, $batch, $attendance, $excluded, $data): void {
             $batch = AttendanceImport::query()->lockForUpdate()->findOrFail($batch->id);
             abort_unless($batch->status === 'completed', 409);
             if (($batch->excluded_at !== null) === $excluded) {
@@ -78,9 +94,7 @@ class AttendanceLogImportController
             $batch->excluded_at = $excluded ? now() : null;
             $batch->save();
 
-            AttendancePunch::query()
-                ->where(fn ($query) => $query->where('attendance_import_id', $batch->id)
-                    ->orWhere('import_batch_id', $batch->id))
+            AttendancePunch::query()->forImport($batch->id)
                 ->select(['id', 'machine_user_id', 'punched_at'])
                 ->chunkById(1000, fn ($punches) => $attendance->recomputeImport(array_values($punches
                     ->map(fn (AttendancePunch $punch): array => [
@@ -93,44 +107,13 @@ class AttendanceLogImportController
                 'action' => $excluded ? 'attendance.logs_excluded' : 'attendance.logs_restored',
                 'model_type' => AttendanceImport::class,
                 'model_id' => $batch->id,
-                'metadata' => json_encode(['file_name' => $batch->file_name], JSON_THROW_ON_ERROR),
+                'metadata' => json_encode(['file_name' => $batch->file_name, 'reason' => $data['reason']], JSON_THROW_ON_ERROR),
             ]);
         }, attempts: 3);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $excluded ? 'Attendance import excluded.' : 'Attendance import restored.']);
 
-        return to_route('hris.attendance-logs.index', ['batch' => $batch->id]);
-    }
-
-    public function destroy(Request $request, AttendanceImport $batch): RedirectResponse
-    {
-        Gate::authorize('manage-hris-resource', 'attendance');
-
-        DB::transaction(function () use ($request, $batch): void {
-            AttendancePunch::query()
-                ->where(function ($query) use ($batch) {
-                    $query->where('attendance_import_id', $batch->id)
-                        ->orWhere('import_batch_id', $batch->id);
-                })
-                ->delete();
-
-            AuditLog::query()->create([
-                'user_id' => $request->user()->id,
-                'action' => 'attendance.logs_deleted',
-                'model_type' => AttendanceImport::class,
-                'model_id' => $batch->id,
-                'metadata' => json_encode([
-                    'file_name' => $batch->file_name,
-                    'total_lines' => $batch->total_lines,
-                ], JSON_THROW_ON_ERROR),
-            ]);
-
-            $batch->delete();
-        });
-
-        Inertia::flash('toast', ['type' => 'success', 'kind' => 'delete', 'message' => 'Imported attendance logs deleted.']);
-
-        return to_route('hris.attendance-logs.index');
+        return to_route('hris.attendance-logs.index', ['batch' => $batch->id] + $request->only(['month', 'assigned', 'unassigned', 'biometric_id']));
     }
 
     /**
@@ -149,7 +132,9 @@ class AttendanceLogImportController
         $id = isset($filters['biometric_id']) ? (int) $filters['biometric_id'] : null;
         $unassigned = isset($filters['unassigned']);
         $assigned = isset($filters['assigned']);
-        $month = $filters['month'] ?? null;
+        $importId = isset($filters['batch']) ? (int) $filters['batch'] : null;
+        $latestPunch = isset($filters['month']) || $importId !== null ? null : AttendancePunch::query()->included()->max('punched_at');
+        $month = $filters['month'] ?? ($latestPunch === null ? null : substr($latestPunch, 0, 7));
         AttendanceImport::query()
             ->where('status', 'processing')
             ->where('updated_at', '<', now()->subHour())
@@ -158,9 +143,9 @@ class AttendanceLogImportController
                 'error_message' => 'Import processing stopped unexpectedly. Please retry the file.',
             ]);
         $batches = AttendanceImport::query();
-        $batch = isset($filters['batch']) ? $batches->findOrFail($filters['batch']) : $batches->latest('id')->first();
+        $batch = $importId !== null ? $batches->findOrFail($importId) : $batches->latest('id')->first();
 
-        $punchQuery = AttendancePunch::query()->included()
+        $punchQuery = ($importId === null ? AttendancePunch::query()->included() : AttendancePunch::query()->forImport($importId))
             ->when($unassigned, fn ($query) => $query->unassigned())
             ->when($assigned, fn ($query) => $query->whereNot(fn ($unlinked) => $unlinked->unassigned()))
             ->when($month !== null, fn ($query) => $query->whereBetween('punched_at', [
@@ -212,9 +197,16 @@ class AttendanceLogImportController
             ];
         });
 
+        $range = $batch?->recompute_summary['date_range'] ?? null;
+
         return [
-            'batch' => $batch ? $batch->only(['id', 'file_name', 'status', 'error_message', 'total_lines', 'inserted_count', 'duplicate_count', 'invalid_count', 'recompute_summary', 'excluded_at'])
-                + ['invalid_lines' => $batch->invalid_lines ?? []] : null,
+            'batch' => $batch ? $batch->only(['id', 'file_name', 'status', 'error_message', 'total_lines', 'inserted_count', 'duplicate_count', 'invalid_count', 'recompute_summary', 'excluded_at', 'acknowledged_at'])
+                + [
+                    'invalid_lines' => $batch->invalid_lines ?? [],
+                    'daily_url' => $range === null ? null : route('hris.attendance.daily-punches.index', [
+                        'start_date' => $range['from'], 'end_date' => $range['to'],
+                    ], absolute: false),
+                ] : null,
             'completedBatches' => AttendanceImport::query()->where('status', 'completed')->latest('id')->get(['id', 'file_name', 'excluded_at']),
             'groups' => $groups,
             'canLink' => in_array($request->user()->role?->name, ['HR Office', 'HRMO Head'], true),

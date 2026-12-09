@@ -15,6 +15,7 @@ void createInertiaApp({
         switch (true) {
             case name === 'welcome':
             case name === 'hris/daily-time-record':
+            case name === 'auth/change-temporary-password':
                 return null;
             // Password confirmation opens inside the same portal shell
             // instead of the separate full-page auth screen.

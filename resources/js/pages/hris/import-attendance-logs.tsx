@@ -1,9 +1,9 @@
 import { useFeedback } from '@/components/feedback-provider';
 import { useTableSearch } from '@/components/table-search';
 import PersonAvatar from '@/components/person-avatar';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type {
@@ -76,21 +76,20 @@ export default function ImportAttendanceLogs({
         raw_status: number | null;
     }> | null;
 }) {
-    const feedback = useFeedback();
-    const previous = useRef<{ id: number; status: string } | null>(null);
     useEffect(() => {
-        if (batch && previous.current?.id === batch.id && previous.current.status !== batch.status) {
-            if (batch.status === 'completed') feedback.success('Attendance import complete.');
-            if (batch.status === 'failed') feedback.error(batch.error_message || 'Attendance import failed.');
-        }
-        previous.current = batch ? { id: batch.id, status: batch.status } : null;
-    }, [batch, feedback]);
-    useEffect(() => {
-        if (!batch || !['pending', 'processing'].includes(batch.status)) {
+        if (!batch || batch.status !== 'processing') {
             return;
         }
         const interval = window.setInterval(() => {
-            router.reload({ only: ['batch', 'groups'] });
+            router.reload({
+                only: [
+                    'batch',
+                    'groups',
+                    'month',
+                    'punches',
+                    'completedBatches',
+                ],
+            });
         }, 2500);
         return () => window.clearInterval(interval);
     }, [batch?.id, batch?.status]);
@@ -108,11 +107,63 @@ export default function ImportAttendanceLogs({
             g.last_punch,
         ],
     );
+    const feedback = useFeedback();
     const inputRef = useRef<HTMLInputElement>(null);
     const form = useForm<{ file: File | null }>({
         file: null,
     });
-    const monthFilter = month ? { month } : {};
+    const { url } = usePage();
+    const query = new URLSearchParams(url.split('?')[1] ?? '');
+    const explicitMonth = query.get('month');
+    const selectedBatch = query.get('batch');
+    const monthFilter = {
+        ...(explicitMonth ? { month: explicitMonth } : {}),
+        ...(selectedBatch ? { batch: selectedBatch } : {}),
+    };
+    const currentFilters = {
+        ...monthFilter,
+        ...(assigned ? { assigned: 1 } : {}),
+        ...(unassigned ? { unassigned: 1 } : {}),
+        ...(selectedId === null ? {} : { biometric_id: selectedId }),
+    };
+    const needsAcknowledgement =
+        batch?.status === 'completed' && !batch.acknowledged_at;
+    const [actionError, setActionError] = useState('');
+    const [fileSearch, setFileSearch] = useState('');
+    const [changingExclusion, setChangingExclusion] = useState(false);
+    const matchingFiles = completedBatches.filter(
+        (item) =>
+            String(item.id) === selectedBatch ||
+            item.file_name
+                .toLowerCase()
+                .includes(fileSearch.trim().toLowerCase()),
+    );
+
+    useEffect(() => {
+        if (!needsAcknowledgement) return;
+        const warnOnUnload = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+            event.returnValue = '';
+        };
+        window.addEventListener('beforeunload', warnOnUnload);
+        const stop = router.on('before', (event) => {
+            const target = event.detail.visit.url;
+            if (target.pathname.startsWith(`${logsUrl}/`)) return;
+            if (target.pathname === logsUrl) {
+                const candidate = target.searchParams.get('batch');
+                if (
+                    event.detail.visit.method === 'get' &&
+                    (!candidate || candidate === String(batch?.id))
+                )
+                    return;
+            }
+            return window.confirm('Leave this import without confirming it?');
+        });
+        return () => {
+            stop();
+            window.removeEventListener('beforeunload', warnOnUnload);
+        };
+    }, [batch?.id, needsAcknowledgement]);
 
     function importSelectedFile(file: File) {
         if (!navigator.onLine) return;
@@ -122,7 +173,13 @@ export default function ImportAttendanceLogs({
                 'Attendance import could not be submitted. Check your connection and try again.',
                 () => importSelectedFile(file),
             );
-        form.transform(() => ({ file, confirm: true }));
+        form.transform(() => ({
+            file,
+            ...(explicitMonth ? { month: explicitMonth } : {}),
+            ...(assigned ? { assigned: 1 } : {}),
+            ...(unassigned ? { unassigned: 1 } : {}),
+            ...(selectedId === null ? {} : { biometric_id: selectedId }),
+        }));
         form.post(logsUrl, {
             onCancel: notification.cancel,
             onError: notification.cancel,
@@ -134,7 +191,7 @@ export default function ImportAttendanceLogs({
                 // The connection listener explains the uncertain result; the server may have received the file.
             },
             onSuccess: () => {
-                notification.success('Attendance log submitted.');
+                notification.success('Attendance log imported.');
                 form.reset();
                 if (inputRef.current) {
                     inputRef.current.value = '';
@@ -143,42 +200,57 @@ export default function ImportAttendanceLogs({
         });
     }
 
-    async function updateExclusion() {
-        if (!batch) return;
-        const excluded = !batch.excluded_at;
+    async function updateExclusion(
+        file: Pick<ImportBatchSummary, 'id' | 'file_name' | 'excluded_at'>,
+    ) {
+        if (changingExclusion) return;
+        const excluded = !file.excluded_at;
         const action = excluded ? 'Exclude' : 'Restore';
+
+        const reason = window
+            .prompt(`${action} "${file.file_name}". Enter the reason.`)
+            ?.trim();
+        if (reason === undefined) return;
+        if (reason.length === 0 || reason.length > 1000) {
+            setActionError(
+                'Enter an exclusion or restoration reason of 1 to 1,000 characters.',
+            );
+            return;
+        }
+
         if (
+            excluded &&
             !(await feedback.confirm(
-                `${action} imported logs from "${batch.file_name}"?`,
-                action,
+                `Remove "${file.file_name}" from attendance calculations? Its original punches will stay in import history and can be restored.`,
+                'Remove from attendance',
             ))
         ) {
             return;
         }
 
+        setActionError('');
         router.patch(
-            `${logsUrl}/${batch.id}/exclusion`,
-            { excluded },
-            { preserveScroll: true },
+            `${logsUrl}/${file.id}/exclusion`,
+            { ...currentFilters, excluded, reason },
+            {
+                preserveScroll: true,
+                onStart: () => setChangingExclusion(true),
+                onFinish: () => setChangingExclusion(false),
+                onError: (errors) =>
+                    setActionError(
+                        errors.reason ||
+                            'The import status could not be changed.',
+                    ),
+            },
         );
     }
 
-    async function deleteImport() {
-        if (!batch) return;
-        if (
-            !(await feedback.confirm(
-                `Delete imported logs from "${batch.file_name}"?`,
-                'Remove import',
-            ))
-        ) {
-            return;
-        }
-
-        router.delete(`${logsUrl}/${batch.id}`, { preserveScroll: true });
-    }
-
     function confirmAndShowAll() {
-        router.visit(logsUrl);
+        if (!batch) return;
+        router.patch(
+            `${logsUrl}/${batch.id}/acknowledgement`,
+            explicitMonth ? { month: explicitMonth } : {},
+        );
     }
 
     return (
@@ -241,29 +313,90 @@ export default function ImportAttendanceLogs({
             </div>
 
             {completedBatches.length > 0 && (
-                <label className="flex flex-col gap-1 text-sm">
-                    Completed imports
-                    <select
-                        className="rounded-md border bg-background p-2"
-                        value={batch?.status === 'completed' ? batch.id : ''}
-                        onChange={(event) =>
-                            router.get(
-                                logsUrl,
-                                event.target.value
-                                    ? { batch: event.target.value }
-                                    : {},
-                            )
-                        }
-                    >
-                        <option value="">Select an import</option>
-                        {completedBatches.map((item) => (
-                            <option key={item.id} value={item.id}>
-                                #{item.id} {item.file_name}
-                                {item.excluded_at && ' (excluded)'}
-                            </option>
-                        ))}
-                    </select>
-                </label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1 text-sm">
+                        Search imported files
+                        <Input
+                            type="search"
+                            value={fileSearch}
+                            onChange={(event) =>
+                                setFileSearch(event.target.value)
+                            }
+                            placeholder="Search by filename"
+                        />
+                    </label>
+                    <label className="flex flex-col gap-1 text-sm">
+                        Imported files
+                        <select
+                            className="rounded-md border bg-background p-2"
+                            value={selectedBatch ?? ''}
+                            onChange={(event) => {
+                                setActionError('');
+                                router.get(
+                                    logsUrl,
+                                    event.target.value
+                                        ? { batch: event.target.value }
+                                        : {},
+                                );
+                            }}
+                        >
+                            <option value="">All included files</option>
+                            {matchingFiles.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                    #{item.id} {item.file_name}
+                                    {item.excluded_at && ' (excluded)'}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
+            )}
+
+            {completedBatches.length > 0 && (
+                <section className="workspace-panel space-y-3 p-4">
+                    <h2 className="font-semibold">Manage imported files</h2>
+                    {actionError && (
+                        <p role="alert" className="text-sm text-destructive">
+                            {actionError}
+                        </p>
+                    )}
+                    {matchingFiles.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                            No matching files.
+                        </p>
+                    ) : (
+                        <ul className="divide-y">
+                            {matchingFiles.map((file) => (
+                                <li
+                                    key={file.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 py-2"
+                                >
+                                    <span className="break-all">
+                                        #{file.id} {file.file_name}
+                                    </span>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                            file.excluded_at
+                                                ? 'outline'
+                                                : 'destructive'
+                                        }
+                                        aria-label={`${file.excluded_at ? 'Restore' : 'Remove'} import #${file.id} ${file.file_name}`}
+                                        onClick={() =>
+                                            void updateExclusion(file)
+                                        }
+                                        disabled={changingExclusion}
+                                    >
+                                        {file.excluded_at
+                                            ? 'Restore'
+                                            : 'Remove from attendance'}
+                                    </Button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </section>
             )}
 
             {batch && (
@@ -279,7 +412,7 @@ export default function ImportAttendanceLogs({
                             Import summary
                         </h2>
                         <div className="flex flex-wrap items-center gap-2">
-                            {batch.status === 'completed' && (
+                            {needsAcknowledgement && (
                                 <Button
                                     type="button"
                                     size="sm"
@@ -288,32 +421,15 @@ export default function ImportAttendanceLogs({
                                     Confirm and show all IDs
                                 </Button>
                             )}
-                            {batch.status === 'completed' && (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={updateExclusion}
-                                >
-                                    {batch.excluded_at
-                                        ? 'Restore imported logs'
-                                        : 'Exclude imported logs'}
-                                </Button>
-                            )}
-                            <Button
-                                type="button"
-                                variant="destructive"
-                                size="sm"
-                                onClick={deleteImport}
-                            >
-                                Delete import
-                            </Button>
                         </div>
                     </div>
                     <p className="text-sm break-all text-muted-foreground">
                         {batch.file_name}
                         {batch.excluded_at && ' (excluded)'}
                     </p>
+                    {batch.acknowledged_at && (
+                        <p className="text-sm">Confirmed</p>
+                    )}
                     {batch.status === 'processing' && (
                         <p
                             className="text-sm text-blue-700 dark:text-blue-300"
@@ -329,6 +445,27 @@ export default function ImportAttendanceLogs({
                                 ? `: ${batch.error_message}`
                                 : '.'}
                         </p>
+                    )}
+                    {batch.status === 'completed' && (
+                        <div role="status" className="space-y-2 text-sm">
+                            <p>
+                                Import complete. {batch.inserted_count} rows
+                                imported and{' '}
+                                {batch.duplicate_count + batch.invalid_count}{' '}
+                                skipped.
+                                {batch.recompute_summary?.date_range
+                                    ? ` Dates covered: ${batch.recompute_summary.date_range.from} to ${batch.recompute_summary.date_range.to}.`
+                                    : ' No punch dates available for this batch.'}
+                            </p>
+                            {batch.recompute_summary?.date_range && (
+                                <a
+                                    className="font-medium underline"
+                                    href={`/hris/attendance?month=${batch.recompute_summary.date_range.to.slice(0, 7)}&period=${Number(batch.recompute_summary.date_range.to.slice(-2)) <= 15 ? 'first' : 'second'}`}
+                                >
+                                    Choose an employee to view DTR
+                                </a>
+                            )}
+                        </div>
                     )}
                     <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
                         {[
@@ -418,16 +555,38 @@ export default function ImportAttendanceLogs({
                 </section>
             )}
 
+            {selectedBatch && batch?.excluded_at && (
+                <p className="text-sm text-muted-foreground">
+                    This file is excluded from attendance. Its stored punches
+                    are shown for review.
+                </p>
+            )}
+
             <section
                 className="workspace-panel space-y-3 p-5"
                 aria-labelledby="biometric-groups"
             >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 id="biometric-groups" className="text-lg font-semibold">
-                        Imported punches by Biometric ID
+                        {selectedBatch && batch
+                            ? `Punches in ${batch.file_name}`
+                            : 'Imported punches by Biometric ID'}
                         {month ? ` Â· ${month}` : ''}
                     </h2>
                     <div className="flex flex-wrap items-center gap-2">
+                        <label className="flex items-center gap-2 text-sm">
+                            Month
+                            <Input
+                                type="month"
+                                value={month ?? ''}
+                                onChange={(event) =>
+                                    router.get(logsUrl, {
+                                        ...currentFilters,
+                                        month: event.target.value || undefined,
+                                    })
+                                }
+                            />
+                        </label>
                         <Button
                             asChild
                             size="sm"

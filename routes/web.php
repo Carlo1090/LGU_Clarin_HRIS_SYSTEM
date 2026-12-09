@@ -8,7 +8,6 @@ use App\Http\Controllers\Hris\AttendanceLogImportController;
 use App\Http\Controllers\Hris\BiometricLinkController;
 use App\Http\Controllers\Hris\DailyPunchController;
 use App\Http\Controllers\Hris\DailyTimeRecordController;
-use App\Http\Controllers\Hris\EmployeeActivationController;
 use App\Http\Controllers\Hris\EmployeeCredentialController;
 use App\Http\Controllers\Hris\EmployeeIdentifierRevealController;
 use App\Http\Controllers\Hris\EmployeeImportController;
@@ -24,11 +23,6 @@ use App\Http\Middleware\EnsureHrisAccountReady;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
-
-Route::middleware('guest')->group(function () {
-    Route::get('activate', [EmployeeActivationController::class, 'create'])->name('employee.activate');
-    Route::post('activate', [EmployeeActivationController::class, 'store'])->name('employee.activate.store');
-});
 
 Route::middleware(['guest', 'throttle:10,1'])->group(function () {
     Route::get('auth/google', [GoogleLoginController::class, 'redirect'])->name('google.redirect');
@@ -50,8 +44,14 @@ Route::post('hris/employees/{employee}/identifiers/{field}', EmployeeIdentifierR
 Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->group(function () {
     Route::get('hris/profile-review', [EmployeeProfileReviewController::class, 'index'])->name('hris.profile-review.index');
     Route::put('hris/profile-review/settings', [EmployeeProfileReviewController::class, 'updateSettings'])->name('hris.profile-review.settings');
+    Route::get('hris/profile-review/privacy-notice', [EmployeeProfileReviewController::class, 'editPrivacyNotice'])
+        ->name('hris.profile-review.privacy-notice');
+    Route::put('hris/profile-review/privacy-notice', [EmployeeProfileReviewController::class, 'updatePrivacyNotice'])
+        ->name('hris.profile-review.privacy-notice.update');
     Route::post('hris/profile-review/{revision}', [EmployeeProfileReviewController::class, 'decide'])
         ->whereNumber('revision')->middleware('throttle:20,1')->name('hris.profile-review.decide');
+    Route::post('hris/profile-review/batch', [EmployeeProfileReviewController::class, 'decideBatch'])
+        ->middleware('throttle:20,1')->name('hris.profile-review.batch');
     Route::post('hris/profile-review/{revision}/reveal', [EmployeeIdentifierRevealController::class, 'submitted'])
         ->whereNumber('revision')->middleware('throttle:10,1')->name('hris.profile-review.reveal');
     Route::post('hris/employees/{employee}/deactivate', [EmployeeCredentialController::class, 'deactivate'])
@@ -72,10 +72,8 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
     Route::put('hris/employees/import/template', [EmployeeImportController::class, 'updateTemplate'])->name('hris.employees.import.template.update');
     Route::post('hris/employees/import/preview', [EmployeeImportController::class, 'preview'])->name('hris.employees.import.preview');
     Route::post('hris/employees/import', [EmployeeImportController::class, 'store'])->name('hris.employees.import.store');
-    Route::post('hris/employees/{employee}/activation-code', [EmployeeCredentialController::class, 'reissue'])
-        ->middleware('throttle:10,1')->whereNumber('employee')->name('hris.employees.activation.reissue');
-    Route::post('hris/employees/activation-slips/print', [EmployeeCredentialController::class, 'print'])
-        ->name('hris.employees.activation.print');
+    Route::post('hris/employees/{employee}/reset-password', [EmployeeCredentialController::class, 'resetPassword'])
+        ->middleware('throttle:10,1')->whereNumber('employee')->name('hris.employees.password.reset');
 
     Route::prefix('hris')->name('hris.')->group(function () {
         require app_path('Attendance/routes.php');
@@ -92,8 +90,8 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
         Route::post('leave-applications/{leave}/review', LeaveReviewController::class)->name('leave.review');
         Route::get('attendance/logs', [AttendanceLogImportController::class, 'index'])->name('attendance-logs.index');
         Route::post('attendance/logs', [AttendanceLogImportController::class, 'store'])->name('attendance-logs.store');
+        Route::patch('attendance/logs/{batch}/acknowledgement', [AttendanceLogImportController::class, 'acknowledge'])->whereNumber('batch')->name('attendance-logs.acknowledge');
         Route::patch('attendance/logs/{batch}/exclusion', [AttendanceLogImportController::class, 'updateExclusion'])->whereNumber('batch')->name('attendance-logs.exclusion');
-        Route::delete('attendance/logs/{batch}', [AttendanceLogImportController::class, 'destroy'])->whereNumber('batch')->name('attendance-logs.destroy');
         Route::get('attendance/daily-punches', [DailyPunchController::class, 'index'])->name('attendance.daily-punches.index');
         Route::get('attendance/daily-punches/export', [DailyPunchController::class, 'export'])->name('attendance.daily-punches.export');
         Route::get('attendance/monthly-report', [MonthlyAttendanceReportController::class, 'index'])->name('attendance-report.index');

@@ -17,9 +17,8 @@ export default function BiometricIdField({
     const savedId = link.id?.toString() ?? '';
     const form = useForm({
         biometric_id: savedId,
-        effective_from: '',
-        effective_to: '',
         previous_effective_to: '',
+        dated_change: false,
         password: '',
     });
     const lockForm = useForm({ locked: !link.locked });
@@ -28,10 +27,10 @@ export default function BiometricIdField({
     const dirty = form.data.biometric_id !== savedId;
     const canVerify = !dirty && link.id !== null && link.status === 'pending';
     const canSave = !link.locked && dirty;
+    const replacing = link.id !== null && form.data.biometric_id !== '';
+    const correcting = replacing && !form.data.dated_change;
     const error =
         form.errors.biometric_id ??
-        form.errors.effective_from ??
-        form.errors.effective_to ??
         form.errors.previous_effective_to ??
         form.errors.password ??
         lockForm.errors.locked;
@@ -40,9 +39,23 @@ export default function BiometricIdField({
     function save(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!busy && (canSave || canVerify)) {
-            form.transform((data) => ({ ...data, verify_only: canVerify }));
+            form.transform((data) => ({
+                biometric_id: data.biometric_id,
+                password: data.password,
+                correct_existing_link: correcting && canSave,
+                previous_effective_to: correcting
+                    ? ''
+                    : data.previous_effective_to,
+                effective_from:
+                    data.biometric_id && !correcting
+                        ? data.previous_effective_to
+                        : '',
+                verify_only: canVerify,
+            }));
             form.put(url, {
                 preserveScroll: true,
+                onSuccess: () =>
+                    form.reset('dated_change', 'previous_effective_to'),
                 onFinish: () => form.reset('password'),
             });
         }
@@ -54,6 +67,7 @@ export default function BiometricIdField({
                 <Input
                     type="text"
                     inputMode="numeric"
+                    autoComplete="off"
                     pattern="[0-9]*"
                     maxLength={10}
                     className="h-8 w-26 tabular-nums read-only:cursor-not-allowed read-only:bg-muted"
@@ -64,7 +78,10 @@ export default function BiometricIdField({
                     readOnly={link.locked}
                     value={link.locked ? savedId : form.data.biometric_id}
                     onChange={(event) => {
-                        form.setData('biometric_id', event.target.value);
+                        const value = event.target.value;
+                        if (!/^[0-9]*$/.test(value)) return;
+
+                        form.setData('biometric_id', value);
                         form.clearErrors('biometric_id');
                     }}
                 />
@@ -114,12 +131,13 @@ export default function BiometricIdField({
             </div>
             {dirty && !link.locked && (
                 <div className="space-y-1 text-xs">
-                    {link.id !== null && (
+                    {form.errors.password && (
                         <label className="block">
-                            Current password, if not recently confirmed
+                            Confirm your current password
                             <Input
                                 type="password"
                                 autoComplete="current-password"
+                                required
                                 value={form.data.password}
                                 onChange={(event) =>
                                     form.setData('password', event.target.value)
@@ -127,11 +145,27 @@ export default function BiometricIdField({
                             />
                         </label>
                     )}
-                    {link.id !== null && (
+                    {replacing && (
+                        <label className="flex items-center gap-2">
+                            <input
+                                type="checkbox"
+                                checked={form.data.dated_change}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'dated_change',
+                                        event.target.checked,
+                                    )
+                                }
+                            />
+                            Keep the old ID's attendance before a cutoff
+                        </label>
+                    )}
+                    {link.id !== null && !correcting && (
                         <label className="block">
-                            Previous link ends
+                            Change takes effect
                             <Input
                                 type="datetime-local"
+                                required
                                 value={form.data.previous_effective_to}
                                 onChange={(event) =>
                                     form.setData(
@@ -141,36 +175,6 @@ export default function BiometricIdField({
                                 }
                             />
                         </label>
-                    )}
-                    {form.data.biometric_id && (
-                        <>
-                            <label className="block">
-                                New link starts (optional)
-                                <Input
-                                    type="datetime-local"
-                                    value={form.data.effective_from}
-                                    onChange={(event) =>
-                                        form.setData(
-                                            'effective_from',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                            </label>
-                            <label className="block">
-                                New link ends (optional)
-                                <Input
-                                    type="datetime-local"
-                                    value={form.data.effective_to}
-                                    onChange={(event) =>
-                                        form.setData(
-                                            'effective_to',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                            </label>
-                        </>
                     )}
                 </div>
             )}

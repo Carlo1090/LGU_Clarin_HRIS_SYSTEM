@@ -36,7 +36,19 @@ export default function AttendanceWorkspaceHeader({
     month?: string | null;
     canManage: boolean;
 }) {
-    const { canViewAttendanceCorrections } = usePage().props;
+    const {
+        props: { canViewAttendanceCorrections },
+        url,
+    } = usePage();
+    const currentFilters = new URLSearchParams(url.split('?')[1] ?? '');
+    const explicitMonth = currentFilters.has('month_default')
+        ? null
+        : currentFilters.get('month');
+    const importFilters = Object.fromEntries(
+        [...currentFilters].filter(([key]) =>
+            ['assigned', 'unassigned', 'biometric_id'].includes(key),
+        ),
+    );
     function viewLink(view: (typeof views)[number]) {
         const current = active === view.id;
         return (
@@ -46,13 +58,34 @@ export default function AttendanceWorkspaceHeader({
                 variant={current ? 'default' : 'outline'}
                 className={current ? 'border border-transparent' : undefined}
             >
-                <Link
-                    href={view.href}
-                    data={month ? { month } : undefined}
-                    aria-current={current ? 'page' : undefined}
-                >
-                    {view.label}
-                </Link>
+                {view.id === 'daily' ? (
+                    <a
+                        href={current ? url : view.href}
+                        aria-current={current ? 'page' : undefined}
+                    >
+                        {view.label}
+                    </a>
+                ) : (
+                    <Link
+                        href={view.href}
+                        data={{
+                            ...importFilters,
+                            ...(view.id === 'import'
+                                ? explicitMonth
+                                    ? { month: explicitMonth }
+                                    : {}
+                                : explicitMonth || month
+                                  ? { month: explicitMonth || month }
+                                  : {}),
+                            ...(!explicitMonth && view.id !== 'import' && month
+                                ? { month_default: 1 }
+                                : {}),
+                        }}
+                        aria-current={current ? 'page' : undefined}
+                    >
+                        {view.label}
+                    </Link>
+                )}
             </Button>
         );
     }
@@ -65,7 +98,6 @@ export default function AttendanceWorkspaceHeader({
             />
             <nav aria-label="Attendance views" className="flex flex-wrap gap-2">
                 {viewLink(views[0])}
-                {viewLink(views[1])}
                 <DailyTimeRecordDialog url="/hris/attendance/dtr/demo" demo />
                 {canManage && views.slice(2, 4).map(viewLink)}
                 {canViewAttendanceCorrections && viewLink(views[4])}

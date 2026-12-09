@@ -10,25 +10,22 @@ use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 /**
- * @phpstan-type ActivationSlip array{employee_number: string, name: string, department: string, activation_code: string, expires_at: string, issuance_id: int}
+ * @phpstan-type PasswordSlip array{employee_number: string, name: string, department: string, temporary_password: string, expires_at: string}
  */
 class EmployeeAccountCreator
 {
-    public const DEFAULT_EXPIRY_DAYS = 14;
-
-    public function __construct(private AttendanceRecomputer $attendance, private BiometricLinkVerifier $verifier) {}
+    public function __construct(private AttendanceRecomputer $attendance, private BiometricLinkVerifier $verifier, private TemporaryPasswordService $passwords) {}
 
     /**
      * @param  array<string, mixed>  $attributes
-     * @return ActivationSlip
+     * @return PasswordSlip
      */
-    public function create(array $attributes, ?string $email, User $actor, int $expiryDays = self::DEFAULT_EXPIRY_DAYS): array
+    public function create(array $attributes, ?string $email, User $actor): array
     {
-        return DB::transaction(function () use ($attributes, $email, $actor, $expiryDays): array {
+        return DB::transaction(function () use ($attributes, $email, $actor): array {
             $department = Department::query()->find($attributes['department_id'] ?? null);
             if ($department === null) {
                 throw ValidationException::withMessages(['department_id' => 'Select an existing department.']);
@@ -52,7 +49,6 @@ class EmployeeAccountCreator
                 'username' => $employee->employee_number,
                 'employee_id' => $employee->id,
                 'role_id' => $role->id,
-                'requires_mfa' => true,
             ])->save();
             $employee->forceFill(['user_id' => $account->id, 'biometric_id' => $bioId])->save();
 
@@ -71,48 +67,21 @@ class EmployeeAccountCreator
                 'model_type' => Employee::class, 'model_id' => $employee->id,
             ]);
 
-            return $this->issue($employee, $account, $actor, $expiryDays);
+            return $this->issuePassword($employee, $account);
         });
     }
 
-    /** @return ActivationSlip */
-    public function reissue(Employee $employee, User $actor): array
+    /** @return PasswordSlip */
+    public function issuePassword(Employee $employee, User $account): array
     {
-        return DB::transaction(function () use ($employee, $actor): array {
-            $account = $employee->user()->lockForUpdate()->firstOrFail();
-            abort_unless($account->role?->name === 'Employee' && $account->is_active, 422, 'Only enabled Employee accounts can receive an activation code.');
-            $account->activationCodes()->whereNull('used_at')->whereNull('revoked_at')->update(['revoked_at' => now()]);
-
-            return $this->issue($employee, $account, $actor, self::DEFAULT_EXPIRY_DAYS, reissued: true);
-        });
-    }
-
-    /** @return ActivationSlip */
-    private function issue(Employee $employee, User $account, User $actor, int $expiryDays, bool $reissued = false): array
-    {
-        $alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-        $code = '';
-        for ($index = 0; $index < 8; $index++) {
-            $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
-        }
-        $expiresAt = now()->addDays($expiryDays);
-        $activation = $account->activationCodes()->create([
-            'issued_by' => $actor->id,
-            'code_hash' => Hash::make($code),
-            'expires_at' => $expiresAt,
-        ]);
-        AuditLog::query()->create([
-            'user_id' => $actor->id, 'action' => $reissued ? 'employee.activation_code_reissued' : 'employee.activation_code_issued',
-            'model_type' => $activation::class, 'model_id' => $activation->id,
-        ]);
+        $password = $this->passwords->assign($account);
 
         return [
             'employee_number' => $employee->employee_number,
             'name' => $account->name,
             'department' => $employee->department->name ?? '',
-            'activation_code' => substr($code, 0, 4).'-'.substr($code, 4),
-            'expires_at' => $expiresAt->copy()->timezone(config('attendance.timezone'))->format('Y-m-d H:i P'),
-            'issuance_id' => $activation->id,
+            'temporary_password' => $password,
+            'expires_at' => $account->temp_password_expires_at->copy()->timezone(config('attendance.timezone'))->format('Y-m-d H:i P'),
         ];
     }
 }

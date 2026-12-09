@@ -9,7 +9,7 @@ import {
     DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 export default function EmployeeAccountStatusAction({
@@ -19,6 +19,9 @@ export default function EmployeeAccountStatusAction({
     employeeId: number;
     action: 'deactivate' | 'reactivate';
 }) {
+    const { onboardingCopy: copy } = usePage<{
+        onboardingCopy: Record<string, string>;
+    }>().props;
     const [open, setOpen] = useState(false);
     const form = useForm({ password: '', reason: '' });
     const deactivating = action === 'deactivate';
@@ -43,7 +46,7 @@ export default function EmployeeAccountStatusAction({
                     <DialogDescription>
                         {deactivating
                             ? 'The account will be disabled and its sessions revoked.'
-                            : 'Existing sessions will be revoked. The employee must use a new code and set a new password.'}
+                            : copy.reactivation_description}
                     </DialogDescription>
                 </DialogHeader>
                 <form

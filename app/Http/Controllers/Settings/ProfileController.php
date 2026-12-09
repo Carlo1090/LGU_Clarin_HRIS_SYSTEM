@@ -7,7 +7,6 @@ use App\Http\Middleware\ExpireIdleHrisSession;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
 use App\Models\User;
-use App\Support\HrisEnrollmentPolicy;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,7 +32,7 @@ class ProfileController extends Controller
 
         return Inertia::render('settings/profile', [
             'details' => $request->user()->only(['phone', 'location', 'bio']),
-            'mustVerifyEmail' => $user instanceof MustVerifyEmail && HrisEnrollmentPolicy::offers($user, 'email_verification'),
+            'mustVerifyEmail' => $user instanceof MustVerifyEmail && ! in_array($user->role?->name, ['Employee', 'HRMO Head', 'HR Office'], true),
             'status' => $request->session()->get('status'),
             'showLastLogin' => $trackLogin,
             'lastLoginAt' => $lastLogin === null ? null : Date::parse($lastLogin)->toIso8601String(),

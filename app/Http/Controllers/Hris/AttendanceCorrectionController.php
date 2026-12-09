@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Attendance\Services\AttendanceRecomputer;
+use App\Attendance\Services\DailyPunchDisplay;
 use App\Attendance\Services\PunchClassifier;
 use App\Attendance\Services\ScheduleResolver;
 use App\Http\Controllers\Controller;
@@ -36,6 +37,7 @@ class AttendanceCorrectionController extends Controller
             'employee' => ['nullable', 'integer', 'min:1'],
             'request' => ['sometimes', 'required', 'integer', 'min:1'],
             'month' => ['nullable', 'date_format:Y-m', 'regex:/^[1-9][0-9]{3}-/'],
+            'date' => ['sometimes', 'required', 'date_format:Y-m-d'],
         ]);
 
         $self = $user->role?->name === 'Employee';
@@ -55,6 +57,10 @@ class AttendanceCorrectionController extends Controller
             $query->forWorkDates($from, $to);
         }
         $flagged = $employee ? $attendance->reviewSummary($employee, $from, $to)['flagged'] : [];
+        $selectedDate = $filters['date'] ?? null;
+        if ($employee && $selectedDate && substr($selectedDate, 0, 7) === $month && DailyPunchDisplay::hasProblemOn($employee->id, $selectedDate)) {
+            $flagged[$selectedDate] = 'incomplete';
+        }
         $punches = [];
         $rawSlots = [];
         $canFile = $employee !== null && ($self || $user->role?->name === 'HR Office');
@@ -94,6 +100,7 @@ class AttendanceCorrectionController extends Controller
             'month' => $month,
             'queueMonth' => $employee ? $month : ($filters['month'] ?? null),
             'flagged' => (object) $flagged,
+            'selectedDate' => isset($flagged[$selectedDate ?? '']) ? $selectedDate : null,
             'punches' => (object) $punches,
             'canFile' => $canFile,
             'rawSlots' => (object) $rawSlots,
@@ -128,7 +135,8 @@ class AttendanceCorrectionController extends Controller
                     throw ValidationException::withMessages(['proposed_at' => 'Use the work date or a time within the scheduled shift window.']);
                 }
             }
-            if (! isset($attendance->reviewSummary($owner, $date, $date)['flagged'][$date])) {
+            if (! isset($attendance->reviewSummary($owner, $date, $date)['flagged'][$date])
+                && ! DailyPunchDisplay::hasProblemOn($employeeId, $date)) {
                 throw ValidationException::withMessages(['work_date' => 'Choose a flagged attendance day.']);
             }
             if ($owner->attendanceCorrections()->where('work_date', $date)->where('slot', $data['slot'])

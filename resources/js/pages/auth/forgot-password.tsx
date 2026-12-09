@@ -9,7 +9,13 @@ import { Label } from '@/components/ui/label';
 import { login } from '@/routes';
 import { email } from '@/routes/password';
 
-export default function ForgotPassword({ status }: { status?: string }) {
+export default function ForgotPassword({
+    status,
+    contactHr,
+}: {
+    status?: string;
+    contactHr: string;
+}) {
     return (
         <>
             <Head title="Forgot password" />
@@ -21,6 +27,7 @@ export default function ForgotPassword({ status }: { status?: string }) {
             )}
 
             <div className="space-y-6">
+                <p className="text-sm">{contactHr}</p>
                 <Form {...email.form()}>
                     {({ processing, errors }) => (
                         <>
@@ -65,5 +72,5 @@ export default function ForgotPassword({ status }: { status?: string }) {
 
 ForgotPassword.layout = {
     title: 'Forgot password',
-    description: 'Enter your email to receive a password reset link',
+    description: 'Staff with an email on file can request a reset link.',
 };

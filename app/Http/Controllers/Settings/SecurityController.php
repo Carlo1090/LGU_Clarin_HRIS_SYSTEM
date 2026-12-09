@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
 use App\Http\Requests\Settings\TwoFactorAuthenticationRequest;
-use App\Support\HrisEnrollmentPolicy;
+use App\Models\AuditLog;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -20,14 +22,12 @@ class SecurityController extends Controller
     public function edit(TwoFactorAuthenticationRequest $request): Response
     {
         $user = $request->user();
-        $canEnrollTotp = HrisEnrollmentPolicy::offers($user, 'totp');
-        $canEnrollPasskeys = HrisEnrollmentPolicy::offers($user, 'passkeys');
         $totpEnabled = $user->hasEnabledTwoFactorAuthentication();
         $props = [
-            'requiresMfaEnrollment' => $canEnrollTotp && $user->requires_mfa && ! $totpEnabled,
-            'canManageTwoFactor' => Features::canManageTwoFactorAuthentication() && ($canEnrollTotp || $totpEnabled),
+            'requiresMfaEnrollment' => in_array($user->role?->name, config('auth.require_2fa_roles'), true) && ! $totpEnabled,
+            'canManageTwoFactor' => Features::canManageTwoFactorAuthentication(),
             'canManagePasskeys' => Features::canManagePasskeys(),
-            'canEnrollPasskeys' => $canEnrollPasskeys,
+            'canEnrollPasskeys' => Features::canManagePasskeys(),
             'passkeys' => Features::canManagePasskeys()
                 ? $request->user()
                     ->passkeys()
@@ -62,10 +62,14 @@ class SecurityController extends Controller
      */
     public function update(PasswordUpdateRequest $request): RedirectResponse
     {
-        $request->user()->forceFill([
-            'password' => $request->password,
-            'must_change_password' => false,
-        ])->save();
+        DB::transaction(function () use ($request): void {
+            $user = $request->user();
+            $user->forceFill(['password' => $request->password, 'password_changed_at' => now()])->save();
+            AuditLog::query()->create([
+                'user_id' => $user->id, 'action' => 'auth.password_changed',
+                'model_type' => User::class, 'model_id' => $user->id,
+            ]);
+        });
         $request->session()->put('auth.password_confirmed_at', now()->timestamp);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Password updated.')]);

@@ -109,10 +109,16 @@ class AttendanceLogParser
         ];
         $this->verifier->verifyPending($actor);
         $summary = $this->attendance->recomputeImport($parsed['rows']);
+        $dates = $summary['work_dates'];
+        foreach ($parsed['rows'] as $row) {
+            $date = substr($row['punched_at'], 0, 10);
+            $dates[$date] = $date;
+        }
         $batch->update($counts + [
             'recompute_summary' => [
                 'employees_affected' => count($summary['employee_ids']),
                 'unlinked_machine_ids' => $summary['unlinked_machine_ids'],
+                'date_range' => $dates === [] ? null : ['from' => min($dates), 'to' => max($dates)],
             ],
             'status' => 'completed',
             'error_message' => null,

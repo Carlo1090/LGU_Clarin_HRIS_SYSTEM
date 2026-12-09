@@ -248,16 +248,16 @@
 }
 
 @media print {
-    body:has([data-activation-slip-sheet]) * {
+    body:has([data-password-slip-sheet]) * {
         visibility: hidden;
     }
 
-    [data-activation-slip-sheet],
-    [data-activation-slip-sheet] * {
+    [data-password-slip-sheet],
+    [data-password-slip-sheet] * {
         visibility: visible !important;
     }
 
-    [data-activation-slip-sheet] {
+    [data-password-slip-sheet] {
         position: absolute;
         inset: 0;
         width: 100%;
