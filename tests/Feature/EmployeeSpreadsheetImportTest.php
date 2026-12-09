@@ -73,6 +73,9 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $this->assertStringContainsString('Employee Number', $worksheet);
         $this->assertStringContainsString('Department', $worksheet);
         $zip->close();
+        $this->post(route('hris.employees.import.preview'), [
+            'file' => new UploadedFile($path, 'employees.xlsx', null, UPLOAD_ERR_OK, true),
+        ])->assertSessionHasErrors(['file' => 'No employees were found below the row 1 headers.']);
         unlink($path);
     }
 
@@ -126,7 +129,7 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $preview = $this->actingAs($actor)->post(route('hris.employees.import.preview'), ['file' => $this->workbook([[
             'Employee Number' => 'EMP-IMPORT-01', 'First Name' => 'Jordan', 'Middle Name' => 'A', 'Last Name' => 'Sample',
             'Department' => $department->name, 'Position' => 'Nurse I', 'Suffix' => 'Jr.', 'Employment Status' => 'active',
-        ]])])->assertRedirect();
+        ]], '/xl/worksheets/sheet1.xml')])->assertRedirect();
         $token = parse_url($preview->headers->get('Location'), PHP_URL_QUERY);
         parse_str((string) $token, $query);
         $token = $query['token'] ?? null;
@@ -216,7 +219,7 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $this->assertDatabaseMissing('users', ['employee_id' => $employee->id]);
     }
 
-    private function workbook(array $rows): UploadedFile
+    private function workbook(array $rows, string $sheetTarget = 'worksheets/sheet1.xml'): UploadedFile
     {
         $headers = ['Employee Number', 'First Name', 'Middle Name', 'Last Name', 'Suffix', 'Department', 'Position', 'Employment Status', 'Email Address'];
         $path = tempnam(sys_get_temp_dir(), 'employees-').'.xlsx';
@@ -224,7 +227,7 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
         $zip->addFromString('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
         $zip->addFromString('xl/workbook.xml', '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="EMPLOYEES" sheetId="1" r:id="rId1"/></sheets></workbook>');
-        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="'.$sheetTarget.'"/></Relationships>');
         $sheetRows = [$headers];
         foreach ($rows as $row) {
             $sheetRows[] = array_map(fn ($header) => $row[$header] ?? '', $headers);

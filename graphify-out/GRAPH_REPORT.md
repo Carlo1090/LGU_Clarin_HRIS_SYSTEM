@@ -1,7 +1,7 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-09)
 
 ## Corpus Check
-- 413 files · ~494,947 words
+- 413 files · ~494,987 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 47 file(s) not represented in the graph (top: (none) 30, .css 10, .conf 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7a425fc7`
+- Built from commit: `03892e47`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -654,4 +654,4 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Employee` be split into smaller, more focused modules?**
   _Cohesion score 0.09915966386554621 - nodes in this community are weakly interconnected._
 - **Why does `react` connect `two-factor-setup-modal.tsx` to `sidebar.tsx`, `scheduled-hr-reminders.tsx`, `index.ts`, `two-factor-recovery-codes.tsx`, `Button`, `use-appearance.tsx`, `@inertiajs/react`, `Button`, `two-factor-challenge.tsx`, `leave-form-preview-dialog.tsx`, `Input`, `button.tsx`, `cn`, `Input`, `WorkspaceHeader`, `welcome.tsx`, `HrisResourceController`, `dashboard.tsx`, `plantilla-items.tsx`, `breadcrumbs.tsx`?**
-  _High betweenness centrality (0.021) - this node is a cross-community bridge._
+  _High betweenness centrality (0.022) - this node is a cross-community bridge._
