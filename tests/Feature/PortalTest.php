@@ -308,6 +308,27 @@ test('only HR Office and HRMO Head can approve leave and each approval charges t
     expect($pending->refresh()->status)->toBe('approved');
     expect($pending->approved_by)->toBe($hrmo->id);
     expect($credit->refresh()->remaining_days)->toBe(1);
+
+    $rejected = $pending->replicate()->fill(['status' => 'pending', 'approved_by' => null]);
+    $rejected->save();
+    $awaiting = $rejected->replicate()->fill(['status' => 'hr_validated']);
+    $awaiting->save();
+
+    $list = '/hris/leave-applications';
+    $this->post("/hris/leave-applications/{$rejected->id}/review", ['decision' => 'reject'])->assertRedirect();
+    $this->get($list)->assertInertia(fn (Assert $page) => $page
+        ->where('leaveStatus', 'pending')
+        ->has('records.data', 1)
+        ->where('records.data.0.id', $awaiting->id));
+    $this->get($list.'?status=approved')->assertInertia(fn (Assert $page) => $page
+        ->where('leaveStatus', 'approved')
+        ->has('records.data', 2)
+        ->where('records.data.0.id', $pending->id)
+        ->where('records.data.1.id', $leave->id));
+    $this->get($list.'?status=rejected')->assertInertia(fn (Assert $page) => $page
+        ->where('leaveStatus', 'rejected')
+        ->has('records.data', 1)
+        ->where('records.data.0.id', $rejected->id));
 });
 
 test('approved employees and HR officers file slot corrections for HRMO decision without editing punches', function () {

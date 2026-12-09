@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class LeaveApplication extends Model
 {
+    public const PENDING_STATUSES = ['pending', 'department_reviewed', 'hr_validated'];
+
     /** @use HasFactory<LeaveApplicationFactory> */
     use HasFactory;
 

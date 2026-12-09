@@ -614,7 +614,13 @@ class HrisResourceController extends Controller
         }
 
         if ($resource === 'leave-applications') {
-            $query->with(['employee.department', 'employee.position', 'employee.plantillaItem', 'leaveType:id,name']);
+            $leaveStatus = $request->query('status');
+            if (! in_array($leaveStatus, ['approved', 'rejected'], true)) {
+                $leaveStatus = 'pending';
+            }
+
+            $query->whereIn('status', $leaveStatus === 'pending' ? LeaveApplication::PENDING_STATUSES : [$leaveStatus])
+                ->with(['employee.department', 'employee.position', 'employee.plantillaItem', 'leaveType:id,name']);
         }
 
         $records = ($resource === 'employees' ? $query : $query->latest('id'))->paginate(20)->withQueryString();
@@ -644,6 +650,7 @@ class HrisResourceController extends Controller
             ...($resource === 'announcements' ? ['scheduledReminders' => $reminders->sortBy('deadline')->values()] : []),
             'leaveReviewStages' => $resource === 'leave-applications' ? LeaveReviewController::stages($request->user()) : [],
             ...($resource === 'leave-applications' ? [
+                'leaveStatus' => $leaveStatus,
                 'leaveForms' => $records->getCollection()->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => $this->leaveForm($leave)]),
             ] : []),
             'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',

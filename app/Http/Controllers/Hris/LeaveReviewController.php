@@ -21,7 +21,7 @@ class LeaveReviewController extends Controller
             return [];
         }
 
-        return array_fill_keys(['pending', 'department_reviewed', 'hr_validated'], ['approved', 'Approve leave']);
+        return array_fill_keys(LeaveApplication::PENDING_STATUSES, ['approved', 'Approve leave']);
     }
 
     public function __invoke(Request $request, LeaveApplication $leave): RedirectResponse

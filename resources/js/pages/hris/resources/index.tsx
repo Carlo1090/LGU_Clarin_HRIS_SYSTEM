@@ -52,6 +52,7 @@ type Props = {
     title: string;
     fields: Field[];
     canManage: boolean;
+    leaveStatus?: 'pending' | 'approved' | 'rejected';
     leaveForms?: Record<number, Omit<LeaveDraft, 'reasonDetails'>>;
     leaveReviewStages?: Record<string, [string, string]>;
     canCreateLeaveOnBehalf?: boolean;
@@ -198,6 +199,7 @@ function ResourceRecords({
     title,
     fields: serverFields,
     canManage,
+    leaveStatus,
     leaveForms = {},
     leaveReviewStages = {},
     canCreateLeaveOnBehalf = false,
@@ -1079,9 +1081,34 @@ function ResourceRecords({
                             {records.data.length} on this page
                         </span>
                     </div>
+                    {leaveStatus && (
+                        <nav
+                            aria-label="Leave application status"
+                            className="flex flex-wrap gap-2 border-t px-5 py-3"
+                        >
+                            {(['pending', 'approved', 'rejected'] as const).map(
+                                (status) => (
+                                    <Button
+                                        key={status}
+                                        asChild
+                                        size="sm"
+                                        variant={leaveStatus === status ? 'default' : 'outline'}
+                                    >
+                                        <Link
+                                            href={`/hris/leave-applications?status=${status}`}
+                                            aria-current={leaveStatus === status ? 'page' : undefined}
+                                            className="capitalize"
+                                        >
+                                            {status}
+                                        </Link>
+                                    </Button>
+                                ),
+                            )}
+                        </nav>
+                    )}
                     <DirectorySearch
                         columns={[{ name: 'id', label: 'ID' }, ...fields]}
-                        label={`Search ${title.toLowerCase()}`}
+                        label={`Search ${leaveStatus ? leaveStatus + ' ' : ''}${title.toLowerCase()}`}
                     />
                     <DirectoryResults>
                         {directory ? (
