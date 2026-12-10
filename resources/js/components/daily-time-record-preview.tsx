@@ -71,6 +71,160 @@ const columns = [
     'Remarks',
 ];
 
+function PrintableDailyTimeRecord({
+    name,
+    periodLabel,
+    officialHours,
+    records,
+    demo,
+    punchProblems = {},
+    reviewSlots = {},
+}: Omit<DailyTimeRecordData, 'backUrl'>) {
+    const days = Array.from({ length: 31 }, (_, index) => index + 1);
+    const totalUndertime = days.reduce((total, day) => {
+        const record = records[day];
+        return punchProblems[day]
+            ? total
+            : total +
+                  (record?.undertimeHours ?? 0) * 60 +
+                  (record?.undertimeMinutes ?? 0);
+    }, 0);
+
+    return (
+        <article>
+            <p className="text-[7pt]">
+                CIVIL SERVICE FORM No. 48{demo && ' · Fictional data'}
+            </p>
+            <h1 className="my-2 text-center text-[11pt] font-bold">
+                DAILY TIME RECORD
+            </h1>
+            <p className="border-b text-center text-[11pt] font-bold uppercase">
+                {name}
+            </p>
+            <p className="text-center">(Name)</p>
+            <p className="my-2">
+                For the month of <strong>{periodLabel}</strong>
+            </p>
+            <div className="mb-2 grid grid-cols-2 items-center gap-2">
+                <p>
+                    Official hours for arrival
+                    <br />
+                    and departure
+                </p>
+                <div>
+                    <p>Regular days {officialHours ?? '_______________'}</p>
+                    <p>Saturdays _________________</p>
+                </div>
+            </div>
+            <table
+                aria-label="Daily Time Record"
+                className="w-full table-fixed border-collapse text-center"
+            >
+                <colgroup>
+                    <col className="w-[8%]" />
+                    <col span={4} className="w-[13.5%]" />
+                    <col span={2} className="w-[10%]" />
+                    <col className="w-[18%]" />
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th scope="col" rowSpan={2}>
+                            Day
+                        </th>
+                        <th scope="colgroup" colSpan={2}>
+                            A.M.
+                        </th>
+                        <th scope="colgroup" colSpan={2}>
+                            P.M.
+                        </th>
+                        <th scope="colgroup" colSpan={2}>
+                            UNDER TIME
+                        </th>
+                        <th scope="col" rowSpan={2}>
+                            Remarks
+                        </th>
+                    </tr>
+                    <tr>
+                        {[
+                            'Arrival',
+                            'Departure',
+                            'Arrival',
+                            'Departure',
+                            'Hours',
+                            'Minutes',
+                        ].map((label, index) => (
+                            <th key={index} scope="col">
+                                {label}
+                            </th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {days.map((day) => {
+                        const record = records[day];
+                        const review = punchProblems[day];
+
+                        return (
+                            <tr key={day}>
+                                <th scope="row" className="font-normal">
+                                    {day}
+                                </th>
+                                {timeSlots.map(([slot, correction]) => (
+                                    <td key={slot}>
+                                        {!review ||
+                                        record?.correctionNotes?.[correction]
+                                            ? record?.[slot]
+                                            : reviewSlots[day]?.[correction]}
+                                    </td>
+                                ))}
+                                <td>{!review && record?.undertimeHours}</td>
+                                <td>{!review && record?.undertimeMinutes}</td>
+                                <td className="break-words">
+                                    {record?.approvedRemark ??
+                                        (demo && record?.remarks)}
+                                    {review && <div>Needs review</div>}
+                                </td>
+                            </tr>
+                        );
+                    })}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th scope="row" colSpan={5}>
+                            TOTAL
+                        </th>
+                        <td>
+                            {totalUndertime > 0
+                                ? Math.floor(totalUndertime / 60)
+                                : ''}
+                        </td>
+                        <td>{totalUndertime > 0 ? totalUndertime % 60 : ''}</td>
+                        <td />
+                    </tr>
+                </tfoot>
+            </table>
+            <footer className="mt-2 space-y-2">
+                <p>
+                    I CERTIFY on my honor that the above is a true and correct
+                    report of the hours of work performed, record of which was
+                    made daily at the time of arrival at and departure from
+                    office.
+                </p>
+                <p className="mx-auto mt-4 w-3/4 border-t text-center">
+                    Signature of Employee
+                </p>
+                <p>Verified as to the prescribed office hours:</p>
+                <p className="mx-auto mt-4 w-3/4 border-t text-center">
+                    In Charge
+                </p>
+                <p className="text-center text-[7pt]">
+                    (See Instruction on back)
+                </p>
+            </footer>
+        </article>
+    );
+}
+
 export default function DailyTimeRecordPreview({
     demo = false,
     name,
@@ -256,12 +410,12 @@ export default function DailyTimeRecordPreview({
             <div
                 className={
                     workspace
-                        ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] print:block'
-                        : undefined
+                        ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] print:hidden'
+                        : 'print:hidden'
                 }
             >
-                <div className="overflow-x-auto print:overflow-visible">
-                    <article className="mx-auto max-w-xl min-w-[26rem] rounded-md border bg-white px-5 py-7 font-[Arial,sans-serif] text-sm leading-tight text-slate-900 sm:px-8 print:max-w-[150mm] print:min-w-0 print:border-0 print:p-0 print:text-[10pt]">
+                <div className="overflow-x-auto">
+                    <article className="mx-auto max-w-xl min-w-[26rem] rounded-md border bg-white px-5 py-7 font-[Arial,sans-serif] text-sm leading-tight text-slate-900 sm:px-8">
                         <div className="flex justify-between gap-2">
                             {demo && (
                                 <p className="font-bold">
@@ -385,46 +539,34 @@ export default function DailyTimeRecordPreview({
                                                     />
                                                 </td>
                                             )}
-                                            {timeSlots.map(
-                                                ([slot, correction]) => (
-                                                    <td
-                                                        key={slot}
-                                                        className={
-                                                            review
-                                                                ? 'hidden print:table-cell'
-                                                                : undefined
-                                                        }
-                                                        title={
-                                                            review
-                                                                ? undefined
-                                                                : (record
-                                                                      ?.slotTimes?.[
-                                                                      slot
-                                                                  ] ??
-                                                                  undefined)
-                                                        }
-                                                    >
-                                                        {!review ||
-                                                        record
-                                                            ?.correctionNotes?.[
-                                                            correction
-                                                        ]
-                                                            ? record?.[slot]
-                                                            : reviewSlots[
-                                                                  day
-                                                              ]?.[correction]}
-                                                        {!review &&
-                                                            record
-                                                                ?.correctionNotes?.[
-                                                                correction
-                                                            ] && (
-                                                                <span className="print:hidden">
-                                                                    *
-                                                                </span>
-                                                            )}
-                                                    </td>
-                                                ),
-                                            )}
+                                            {!review &&
+                                                timeSlots.map(
+                                                    ([slot, correction]) => (
+                                                        <td
+                                                            key={slot}
+                                                            title={
+                                                                review
+                                                                    ? undefined
+                                                                    : (record
+                                                                          ?.slotTimes?.[
+                                                                          slot
+                                                                      ] ??
+                                                                      undefined)
+                                                            }
+                                                        >
+                                                            {record?.[slot]}
+                                                            {!review &&
+                                                                record
+                                                                    ?.correctionNotes?.[
+                                                                    correction
+                                                                ] && (
+                                                                    <span className="print:hidden">
+                                                                        *
+                                                                    </span>
+                                                                )}
+                                                        </td>
+                                                    ),
+                                                )}
                                             <td>
                                                 {!review &&
                                                     record?.undertimeHours}
@@ -444,14 +586,6 @@ export default function DailyTimeRecordPreview({
                                                     >
                                                         {record.remarks}
                                                     </span>
-                                                )}
-                                                <span className="hidden print:inline">
-                                                    {record?.approvedRemark}
-                                                </span>
-                                                {review && (
-                                                    <div className="hidden print:block">
-                                                        Needs review
-                                                    </div>
                                                 )}
                                                 {review && correctionsUrl && (
                                                     <Link
@@ -497,6 +631,20 @@ export default function DailyTimeRecordPreview({
                     </article>
                 </div>
                 {sidebar}
+            </div>
+            <div className="dtr-print-sheet hidden print:grid">
+                {[1, 2].map((copy) => (
+                    <PrintableDailyTimeRecord
+                        key={copy}
+                        name={name}
+                        periodLabel={periodLabel}
+                        officialHours={officialHours}
+                        records={records}
+                        demo={demo}
+                        punchProblems={punchProblems}
+                        reviewSlots={reviewSlots}
+                    />
+                ))}
             </div>
         </div>
     );

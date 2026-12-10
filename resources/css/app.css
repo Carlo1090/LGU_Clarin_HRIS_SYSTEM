@@ -247,7 +247,41 @@
     --sidebar-ring: #a6eb20;
 }
 
+@page dtr {
+    size: letter portrait;
+    margin: 0;
+}
+
 @media print {
+    html:has(.dtr-print-sheet) {
+        page: dtr;
+    }
+
+    .dtr-print-sheet {
+        grid-template-columns: repeat(2, 3.82in);
+        justify-content: center;
+        gap: 0.16in;
+        padding: 0.35in 0;
+        break-inside: avoid;
+        background: white;
+        color: black;
+        font: 8pt/1.15 Arial, sans-serif;
+    }
+
+    .dtr-print-sheet table {
+        border-collapse: separate;
+        border-spacing: 0;
+        border-top: 2px solid;
+        border-left: 1px solid;
+    }
+
+    .dtr-print-sheet :is(th, td) {
+        border-right: 1px solid;
+        border-bottom: 2px solid;
+        padding: 0 1pt;
+        height: 19px;
+    }
+
     body:has([data-password-slip-sheet]) * {
         visibility: hidden;
     }

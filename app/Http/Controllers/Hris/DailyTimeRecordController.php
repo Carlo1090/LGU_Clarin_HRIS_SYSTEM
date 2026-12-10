@@ -187,11 +187,12 @@ class DailyTimeRecordController extends Controller
                     : 'attendance', false),
         ];
 
+        $startSchedule = $assigned[$startDate] ?? null;
+        if ($startSchedule && count($assigned) === $lastDay - $firstDay + 1 && ! array_filter($assigned, fn (array $schedule) => $schedule !== $startSchedule)) {
+            $preview['officialHours'] = sprintf('%s–%s / %s–%s', $startSchedule['am_in'], $startSchedule['am_out'], $startSchedule['pm_in'], $startSchedule['pm_out']);
+        }
+
         if ($workspace) {
-            $startSchedule = $assigned[$startDate] ?? null;
-            if ($startSchedule && count($assigned) === $lastDay - $firstDay + 1 && ! array_filter($assigned, fn (array $schedule) => $schedule !== $startSchedule)) {
-                $preview['officialHours'] = sprintf('%s–%s / %s–%s', $startSchedule['am_in'], $startSchedule['am_out'], $startSchedule['pm_in'], $startSchedule['pm_out']);
-            }
             $preview['workspace'] = [
                 'employeeNumber' => $employee->employee_number,
                 'biometricId' => $employee->biometric_id,
