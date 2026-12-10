@@ -329,6 +329,11 @@ export default function DailyTimeRecordPreview({
                                         (period !== 'first' || day <= 15) &&
                                         (period !== 'second' || day >= 16);
                                     const review = punchProblems[day];
+                                    const hasCorrections =
+                                        Object.keys(
+                                            record?.correctionNotes ?? {},
+                                        ).length > 0;
+                                    const rawPunches = punchTimes[day] ?? [];
 
                                     return (
                                         <tr
@@ -371,13 +376,14 @@ export default function DailyTimeRecordPreview({
                                             {review && (
                                                 <td
                                                     colSpan={4}
-                                                    className="text-slate-700 print:hidden"
+                                                    className={
+                                                        hasCorrections
+                                                            ? 'text-slate-700 print:hidden'
+                                                            : 'text-slate-700'
+                                                    }
                                                 >
                                                     <AttendancePunchReview
-                                                        times={
-                                                            punchTimes[day] ??
-                                                            []
-                                                        }
+                                                        times={rawPunches}
                                                     />
                                                 </td>
                                             )}
@@ -387,7 +393,9 @@ export default function DailyTimeRecordPreview({
                                                         key={slot}
                                                         className={
                                                             review
-                                                                ? 'hidden print:table-cell'
+                                                                ? hasCorrections
+                                                                    ? 'hidden print:table-cell'
+                                                                    : 'hidden'
                                                                 : undefined
                                                         }
                                                         title={
@@ -444,6 +452,16 @@ export default function DailyTimeRecordPreview({
                                                 {review && (
                                                     <div className="hidden print:block">
                                                         Needs review
+                                                        {hasCorrections && (
+                                                            <div>
+                                                                Raw punches:{' '}
+                                                                <AttendancePunchReview
+                                                                    times={
+                                                                        rawPunches
+                                                                    }
+                                                                />
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 )}
                                                 {review && correctionsUrl && (
