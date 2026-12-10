@@ -24,11 +24,32 @@ uses(TestCase::class, RefreshDatabase::class);
 test('employee portal returns only the signed-in employee records', function () {
     $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $role->id]);
-    $employee = Employee::factory()->create(['profile_review_status' => 'approved', 'user_id' => $user->id]);
+    $employee = Employee::factory()->create(['profile_review_status' => 'approved', 'user_id' => $user->id, 'biometric_id' => 1090]);
     $user->forceFill(['employee_id' => $employee->id])->save();
 
     AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'attendance_date' => '2026-11-03']);
     AttendanceRecord::factory()->create(['attendance_date' => '2026-11-04']);
+    Employee::factory()->create(['biometric_id' => 1091]);
+    $batch = AttendanceImport::create(['file_name' => 'included.dat', 'status' => 'completed']);
+    $excluded = AttendanceImport::create(['file_name' => 'excluded.dat', 'status' => 'completed']);
+    $excluded->forceFill(['excluded_at' => now()])->save();
+    foreach ([
+        ['2026-11-03 08:00:00', 1090, $batch],
+        ['2026-11-04 08:00:00', 1091, $batch],
+        ['2026-11-05 08:00:00', 1090, $batch],
+        ['2026-11-06 08:00:00', 1090, $batch],
+        ['2026-11-06 12:00:00', 1090, $batch],
+        ['2026-11-06 13:00:00', 1090, $batch],
+        ['2026-11-06 17:00:00', 1090, $batch],
+        ['2026-11-07 08:00:00', 1090, $excluded],
+    ] as [$timestamp, $biometricId, $import]) {
+        AttendancePunch::create([
+            'attendance_import_id' => $import->id,
+            'biometric_id' => $biometricId,
+            'machine_user_id' => $biometricId,
+            'punched_at' => $timestamp,
+        ]);
+    }
 
     $this->actingAs($user)->get('/hris/portal/my-attendance')
         ->assertInertia(fn (Assert $page) => $page
@@ -38,8 +59,10 @@ test('employee portal returns only the signed-in employee records', function () 
             ->where('dtrPreviewUrl', "/hris/attendance/dtr/{$employee->id}")
             ->where('dtrDemoUrl', '/hris/attendance/dtr/demo')
             ->where('leaveApplicant', null)
-            ->has('records.data', 1)
-            ->where('records.data.0.0', '2026-11-03'));
+            ->has('records.data', 3)
+            ->where('records.data.0', ['2026-11-06', '08:00:00', '17:00:00', '8.00', 'complete'])
+            ->where('records.data.1', ['2026-11-05', '08:00:00', null, null, 'needs_review'])
+            ->where('records.data.2.0', '2026-11-03'));
 
     $this->get('/hris/portal/staffing')->assertForbidden();
 });

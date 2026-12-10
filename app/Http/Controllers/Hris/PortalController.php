@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers\Hris;
 
+use App\Attendance\Services\DailyPunchDisplay;
 use App\Http\Controllers\Controller;
+use App\Models\AttendancePunch;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveType;
 use App\Models\Payslip;
 use App\Models\User;
+use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -153,9 +156,8 @@ class PortalController extends Controller
                         $row->payroll ? number_format((float) $row->payroll->net_pay, 2) : null,
                     ]) : null],
             'my-profile' => ['Your employment information on file with HRMO.', ['Employee number', 'Name', 'Department', 'Position', 'Status'], null],
-            'my-attendance' => ['Your daily time records.', ['Date', 'Time in', 'Time out', 'Hours', 'Status'],
-                $employee?->attendanceRecords()->orderByDesc('attendance_date')->orderByDesc('id')->simplePaginate(20)
-                    ->through(fn ($row) => [$row->attendance_date, $row->time_in, $row->time_out, $row->total_hours, $row->status])],
+            'my-attendance' => ['Your daily time records.', ['Date', 'First recorded time', 'Last recorded time', 'Hours', 'Status'],
+                $employee ? $this->attendance($employee) : null],
             'my-leave-credits' => ['Your recorded leave balances by year.', ['Year', 'Leave type', 'Earned', 'Used', 'Remaining'],
                 $employee?->leaveCredits()->with('leaveType')->orderByDesc('year')->orderByDesc('id')->simplePaginate(20)
                     ->through(fn ($row) => [$row->year, $row->leaveType?->name, $row->earned_days, $row->used_days, $row->remaining_days])],
@@ -198,5 +200,43 @@ class PortalController extends Controller
                 ? LeaveType::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'description'])
                 : null,
         ]);
+    }
+
+    private function attendance(Employee $employee): Paginator
+    {
+        $manualRecords = $employee->attendanceRecords();
+        $punches = AttendancePunch::query()->included()->ownedBy($employee->id);
+        $manualDates = (clone $manualRecords)->select('attendance_date as work_date')->toBase();
+        $punchDates = (clone $punches)->selectRaw('DATE(punched_at) as work_date')->toBase();
+        $days = DB::query()->fromSub($manualDates->union($punchDates), 'attendance_dates')
+            ->orderByDesc('work_date')->simplePaginate(20);
+        $dates = $days->getCollection()->pluck('work_date');
+        if ($dates->isEmpty()) {
+            return $days;
+        }
+
+        $manual = $manualRecords->whereIn('attendance_date', $dates)->latest('id')->get()->unique('attendance_date')->keyBy('attendance_date');
+        $imported = $punches->whereBetween('punched_at', [$dates->last().' 00:00:00', $dates->first().' 23:59:59'])
+            ->orderBy('punched_at')->pluck('punched_at')
+            ->groupBy(fn (string $time) => substr($time, 0, 10));
+
+        return $days->through(function (object $day) use ($manual, $imported): array {
+            $date = $day->work_date;
+            $record = $manual->get($date);
+            if ($record) {
+                return [$date, $record->time_in, $record->time_out, $record->total_hours, $record->status];
+            }
+
+            $times = $imported->get($date, collect())->map(fn (string $time) => substr($time, 11, 8))->all();
+            $minutes = DailyPunchDisplay::workedMinutes($times);
+
+            return [
+                $date,
+                $times[0] ?? null,
+                count($times) > 1 ? end($times) : null,
+                $minutes === null ? null : number_format($minutes / 60, 2, '.', ''),
+                $minutes === null ? 'needs_review' : 'complete',
+            ];
+        });
     }
 }
