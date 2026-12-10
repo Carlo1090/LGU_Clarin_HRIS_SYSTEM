@@ -441,6 +441,11 @@ export default function DailyTimeRecordPreview({
                                                 <span className="hidden print:inline">
                                                     {record?.approvedRemark}
                                                 </span>
+                                                {review && (
+                                                    <div className="hidden print:block">
+                                                        Needs review
+                                                    </div>
+                                                )}
                                                 {review && correctionsUrl && (
                                                     <Link
                                                         href={`${correctionsUrl}&date=${month}-${String(day).padStart(2, '0')}`}
