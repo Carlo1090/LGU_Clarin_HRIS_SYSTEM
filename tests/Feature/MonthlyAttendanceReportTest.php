@@ -118,11 +118,12 @@ test('August Form 48 flags only the four irregular punch days without a schedule
     $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
     $employee->forceFill(['biometric_id' => 15])->save();
     $file = '';
-    foreach ([17 => 3, 18 => 4, 19 => 5, 20 => 4, 24 => 3, 25 => 4, 26 => 5, 27 => 4, 28 => 4] as $day => $count) {
+    foreach ([17 => 3, 18 => 4, 19 => 5, 20 => 4, 25 => 4, 26 => 5, 27 => 4, 28 => 4] as $day => $count) {
         foreach (array_slice(['07:32:10', '12:00:00', '12:58:00', '16:23:00', '18:00:00'], 0, $count) as $time) {
             $file .= "15\t2026-08-{$day} {$time}\t1\t0\t1\t0\n";
         }
     }
+    $file .= "15\t2026-08-24 08:00:00\t1\t0\t1\t0\n";
     $this->actingAs($hr)->post('/hris/attendance/logs', [
         'file' => UploadedFile::fake()->createWithContent('august.dat', $file),
         'confirm' => true,
@@ -148,6 +149,10 @@ test('August Form 48 flags only the four irregular punch days without a schedule
         ])
         ->where('punchTimes.17', ['07:32:10', '12:00:00', '12:58:00'])
         ->has('punchTimes.19', 5)
+        ->where('reviewSlots.24', ['am_in' => '08:00', 'am_out' => null, 'pm_in' => null, 'pm_out' => null])
+        ->where('reviewSlots.17', ['am_in' => '07:32', 'am_out' => '12:00', 'pm_in' => '12:58', 'pm_out' => null])
+        ->where('reviewSlots.19.pm_out', '18:00')
+        ->missing('reviewSlots.18')
         ->missing('records.17.amIn')
         ->where('records.17.approvedRemark', 'VL')
         ->missing('records.19.remarks')

@@ -15,6 +15,9 @@ export type DailyTimeRecordData = {
     officialHours?: string;
     punchTimes?: Record<string, string[]>;
     punchProblems?: Record<number, boolean>;
+    reviewSlots?: Partial<
+        Record<number, Record<(typeof timeSlots)[number][1], string | null>>
+    >;
     correctionsUrl?: string | null;
     hasSchedule?: boolean;
     scheduleEmployeeId?: number | null;
@@ -78,6 +81,7 @@ export default function DailyTimeRecordPreview({
     records,
     punchTimes = {},
     punchProblems = {},
+    reviewSlots = {},
     correctionsUrl,
     hasSchedule,
     scheduleEmployeeId,
@@ -329,11 +333,6 @@ export default function DailyTimeRecordPreview({
                                         (period !== 'first' || day <= 15) &&
                                         (period !== 'second' || day >= 16);
                                     const review = punchProblems[day];
-                                    const hasCorrections =
-                                        Object.keys(
-                                            record?.correctionNotes ?? {},
-                                        ).length > 0;
-                                    const rawPunches = punchTimes[day] ?? [];
 
                                     return (
                                         <tr
@@ -376,14 +375,13 @@ export default function DailyTimeRecordPreview({
                                             {review && (
                                                 <td
                                                     colSpan={4}
-                                                    className={
-                                                        hasCorrections
-                                                            ? 'text-slate-700 print:hidden'
-                                                            : 'text-slate-700'
-                                                    }
+                                                    className="text-slate-700 print:hidden"
                                                 >
                                                     <AttendancePunchReview
-                                                        times={rawPunches}
+                                                        times={
+                                                            punchTimes[day] ??
+                                                            []
+                                                        }
                                                     />
                                                 </td>
                                             )}
@@ -393,9 +391,7 @@ export default function DailyTimeRecordPreview({
                                                         key={slot}
                                                         className={
                                                             review
-                                                                ? hasCorrections
-                                                                    ? 'hidden print:table-cell'
-                                                                    : 'hidden'
+                                                                ? 'hidden print:table-cell'
                                                                 : undefined
                                                         }
                                                         title={
@@ -408,12 +404,15 @@ export default function DailyTimeRecordPreview({
                                                                   undefined)
                                                         }
                                                     >
-                                                        {(!review ||
-                                                            record
-                                                                ?.correctionNotes?.[
-                                                                correction
-                                                            ]) &&
-                                                            record?.[slot]}
+                                                        {!review ||
+                                                        record
+                                                            ?.correctionNotes?.[
+                                                            correction
+                                                        ]
+                                                            ? record?.[slot]
+                                                            : reviewSlots[
+                                                                  day
+                                                              ]?.[correction]}
                                                         {!review &&
                                                             record
                                                                 ?.correctionNotes?.[
@@ -452,16 +451,6 @@ export default function DailyTimeRecordPreview({
                                                 {review && (
                                                     <div className="hidden print:block">
                                                         Needs review
-                                                        {hasCorrections && (
-                                                            <div>
-                                                                Raw punches:{' '}
-                                                                <AttendancePunchReview
-                                                                    times={
-                                                                        rawPunches
-                                                                    }
-                                                                />
-                                                            </div>
-                                                        )}
                                                     </div>
                                                 )}
                                                 {review && correctionsUrl && (

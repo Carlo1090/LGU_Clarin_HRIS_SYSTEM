@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Hris;
 
 use App\Attendance\Models\AttendanceDaily;
 use App\Attendance\Services\DailyPunchDisplay;
+use App\Attendance\Services\PunchClassifier;
 use App\Attendance\Services\ScheduleResolver;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceCorrection;
@@ -19,7 +20,7 @@ use Inertia\Response;
 
 class DailyTimeRecordController extends Controller
 {
-    public function __invoke(Request $request, Employee $employee, ScheduleResolver $schedules): Response|JsonResponse
+    public function __invoke(Request $request, Employee $employee, ScheduleResolver $schedules, PunchClassifier $classifier): Response|JsonResponse
     {
         $user = $request->user();
         $selfService = $user->role?->name === 'Employee';
@@ -154,6 +155,15 @@ class DailyTimeRecordController extends Controller
 
         $givenNames = implode(' ', array_filter([$employee->first_name, $employee->middle_name, $employee->suffix]));
         $assigned = $schedules->forPeriod($employee->id, $startDate, $endDate);
+        $reviewSlots = [];
+        foreach (array_keys($punchProblems) as $day) {
+            $date = $calendar->copy()->day($day)->toDateString();
+            $punchesForDay = array_map(fn (string $time) => ['punched_at' => $date.' '.$time], $punchTimes->get($day));
+            // Use standard daytime slots for the preview when no work schedule is assigned.
+            $schedule = $assigned[$date] ?? ['am_in' => '08:00', 'am_out' => '12:00', 'pm_in' => '13:00', 'pm_out' => '17:00'];
+            $slots = $classifier->classify($punchesForDay, $schedule, $date)['slots'];
+            $reviewSlots[$day] = array_map(fn (?string $time) => $time === null ? null : substr($time, 11, 5), $slots);
+        }
 
         $preview = [
             'name' => "{$employee->last_name}, {$givenNames}",
@@ -163,6 +173,7 @@ class DailyTimeRecordController extends Controller
             'records' => (object) $records,
             'punchTimes' => (object) $punchTimes->all(),
             'punchProblems' => (object) $punchProblems,
+            'reviewSlots' => (object) $reviewSlots,
             'hasSchedule' => $assigned !== [],
             'scheduleEmployeeId' => Gate::allows('manage-attendance-schedules') ? $employee->id : null,
             'correctionsUrl' => AttendanceCorrectionController::available($user)
