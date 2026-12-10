@@ -7,6 +7,7 @@ import DailyTimeRecordPreview, {
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
+    DialogClose,
     DialogContent,
     DialogTitle,
     DialogTrigger,
@@ -92,11 +93,13 @@ function PreviewContent({ url }: { url: string }) {
 export default function DailyTimeRecordDialog({
     url,
     demo = false,
+    returnLabel,
 }: {
     url: string;
     demo?: boolean;
+    returnLabel?: string;
 }) {
-    const label = demo ? 'View DTR demo' : 'Preview DTR';
+    const label = demo ? 'View DTR demo' : returnLabel ? 'View DTR' : 'Preview DTR';
 
     return (
         <Dialog>
@@ -104,11 +107,11 @@ export default function DailyTimeRecordDialog({
                 <Button
                     type="button"
                     variant="outline"
-                    size={demo ? 'default' : 'icon'}
+                    size={demo ? 'default' : returnLabel ? 'sm' : 'icon'}
                     aria-label={label}
                     title={label}
                 >
-                    {demo ? label : <Eye aria-hidden="true" />}
+                    {demo || returnLabel ? label : <Eye aria-hidden="true" />}
                 </Button>
             </DialogTrigger>
             <DialogContent
@@ -121,6 +124,16 @@ export default function DailyTimeRecordDialog({
                         ? 'Daily Time Record demo'
                         : 'Daily Time Record preview'}
                 </DialogTitle>
+                {returnLabel && (
+                    <DialogClose asChild>
+                        <Button
+                            variant="outline"
+                            className="justify-self-start print:hidden"
+                        >
+                            {returnLabel}
+                        </Button>
+                    </DialogClose>
+                )}
                 <PreviewContent url={url} />
             </DialogContent>
         </Dialog>
