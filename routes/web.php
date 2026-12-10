@@ -97,6 +97,7 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
         Route::put('employees/{employee}/biometric-id', BiometricLinkController::class)->whereNumber('employee')->name('employees.biometric-id.update');
         Route::patch('employees/{employee}/biometric-id/lock', [BiometricLinkController::class, 'setLock'])->whereNumber('employee')->name('employees.biometric-id.lock');
         Route::get('attendance/dtr/demo', [DailyTimeRecordController::class, 'demo'])->name('attendance.dtr.demo');
+        Route::patch('attendance/dtr/mayor', [DailyTimeRecordController::class, 'updateMayor'])->name('attendance.dtr.mayor.update');
         Route::get('attendance/dtr/{employee}', DailyTimeRecordController::class)->whereNumber('employee')->name('attendance.dtr');
         Route::get('attendance/corrections', [AttendanceCorrectionController::class, 'index'])->name('attendance-corrections.index');
         Route::post('attendance/corrections', [AttendanceCorrectionController::class, 'store'])->name('attendance-corrections.store');

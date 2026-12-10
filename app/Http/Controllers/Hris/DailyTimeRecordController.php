@@ -10,16 +10,21 @@ use App\Http\Controllers\Controller;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
+use App\Models\AuditLog;
 use App\Models\Employee;
+use App\Models\SystemSetting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DailyTimeRecordController extends Controller
 {
+    private const MAYOR_NAME_SETTING = 'attendance.dtr_mayor_name';
+
     public function __invoke(Request $request, Employee $employee, ScheduleResolver $schedules, PunchClassifier $classifier): Response|JsonResponse
     {
         $user = $request->user();
@@ -174,6 +179,10 @@ class DailyTimeRecordController extends Controller
             'punchTimes' => (object) $punchTimes->all(),
             'punchProblems' => (object) $punchProblems,
             'reviewSlots' => (object) $reviewSlots,
+            'mayorName' => $this->mayorName(),
+            'mayorSettingsUrl' => Gate::allows('manage-hris-resource', 'system-settings')
+                ? route('hris.attendance.dtr.mayor.update', absolute: false)
+                : null,
             'hasSchedule' => $assigned !== [],
             'scheduleEmployeeId' => Gate::allows('manage-attendance-schedules') ? $employee->id : null,
             'correctionsUrl' => AttendanceCorrectionController::available($user)
@@ -211,6 +220,38 @@ class DailyTimeRecordController extends Controller
             : Inertia::render('hris/daily-time-record', $preview);
     }
 
+    public function updateMayor(Request $request): JsonResponse
+    {
+        Gate::authorize('manage-hris-resource', 'system-settings');
+
+        $data = $request->validate(['mayor_name' => ['required', 'string', 'max:120', 'not_regex:/[\r\n]/']]);
+        $name = $data['mayor_name'];
+
+        DB::transaction(function () use ($request, $name): void {
+            $setting = SystemSetting::query()->updateOrCreate(['key' => self::MAYOR_NAME_SETTING], [
+                'value' => $name,
+                'category' => 'attendance',
+                'description' => 'Municipal Mayor name printed on Civil Service Form 48.',
+                'is_active' => true,
+            ]);
+            AuditLog::query()->create([
+                'user_id' => $request->user()->id,
+                'action' => 'attendance.dtr_mayor_updated',
+                'model_type' => SystemSetting::class,
+                'model_id' => $setting->id,
+            ]);
+        });
+
+        return response()->json(['mayorName' => $name]);
+    }
+
+    private function mayorName(): string
+    {
+        $name = SystemSetting::query()->where('key', self::MAYOR_NAME_SETTING)->where('is_active', true)->value('value');
+
+        return $name ?: 'Engr. Eugeniano E. Ibarra';
+    }
+
     public function demo(Request $request): Response|JsonResponse
     {
         $selfService = $request->user()->role?->name === 'Employee';
@@ -223,6 +264,7 @@ class DailyTimeRecordController extends Controller
             'name' => 'Reyes, Alex M.',
             'periodLabel' => 'October 16–31, 2026',
             'officialHours' => '08:00–12:00 / 13:00–17:00',
+            'mayorName' => $this->mayorName(),
             'records' => [
                 17 => ['remarks' => 'Saturday'],
                 18 => ['remarks' => 'Sunday'],

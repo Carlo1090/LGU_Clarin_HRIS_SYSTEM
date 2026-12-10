@@ -1,5 +1,5 @@
 import { useTableSearch } from '@/components/table-search';
-import { Link, router } from '@inertiajs/react';
+import { Link, router, useHttp } from '@inertiajs/react';
 import type { FormEvent, ReactNode } from 'react';
 import AttendancePunchReview from '@/components/attendance-punch-review';
 import AttendanceScheduleBanner from '@/components/attendance-schedule-banner';
@@ -13,6 +13,8 @@ export type DailyTimeRecordData = {
     period?: 'full' | 'first' | 'second';
     periodLabel: string;
     officialHours?: string;
+    mayorName?: string;
+    mayorSettingsUrl?: string | null;
     punchTimes?: Record<string, string[]>;
     punchProblems?: Record<number, boolean>;
     reviewSlots?: Partial<
@@ -75,6 +77,7 @@ function PrintableDailyTimeRecord({
     name,
     periodLabel,
     officialHours,
+    mayorName,
     records,
     demo,
     punchProblems = {},
@@ -210,13 +213,14 @@ function PrintableDailyTimeRecord({
                     made daily at the time of arrival at and departure from
                     office.
                 </p>
-                <p className="mx-auto mt-4 w-3/4 border-t text-center">
+                <p className="mx-auto mt-4 w-3/4 border-t-2 border-black pt-1 text-center">
                     Signature of Employee
                 </p>
                 <p>Verified as to the prescribed office hours:</p>
-                <p className="mx-auto mt-4 w-3/4 border-t text-center">
-                    In Charge
-                </p>
+                <div className="mx-auto mt-4 w-3/4 border-t-2 border-black pt-1 text-center">
+                    <p className="font-bold uppercase">{mayorName}</p>
+                    <p>Municipal Mayor</p>
+                </div>
                 <p className="text-center text-[7pt]">
                     (See Instruction on back)
                 </p>
@@ -232,6 +236,8 @@ export default function DailyTimeRecordPreview({
     period,
     periodLabel,
     officialHours,
+    mayorName = '',
+    mayorSettingsUrl,
     records,
     punchTimes = {},
     punchProblems = {},
@@ -256,6 +262,10 @@ export default function DailyTimeRecordPreview({
     selectedDay?: number;
     onSelectDay?: (day: number) => void;
 }) {
+    const mayorForm = useHttp<{ mayor_name: string }, { mayorName: string }>({
+        mayor_name: mayorName,
+    });
+    const printedMayorName = mayorForm.response?.mayorName ?? mayorName;
     const days = Array.from({ length: 31 }, (_, index) => index + 1);
     const monthEnd = month
         ? new Date(
@@ -342,13 +352,77 @@ export default function DailyTimeRecordPreview({
                     )}
                     <Button
                         type="button"
-                        disabled={busy || Boolean(error)}
+                        disabled={
+                            busy || mayorForm.processing || Boolean(error)
+                        }
                         onClick={() => window.print()}
                         variant={workspace ? 'outline' : 'default'}
                     >
                         Print DTR (Form 48)
                     </Button>
                 </div>
+                {mayorSettingsUrl && (
+                    <details className="rounded-md border p-3">
+                        <summary className="cursor-pointer text-sm font-medium">
+                            Edit DTR signatory
+                        </summary>
+                        <form
+                            className="mt-3 flex flex-wrap items-end gap-3"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                void mayorForm
+                                    .patch(mayorSettingsUrl, {
+                                        onSuccess: ({ mayorName }) =>
+                                            mayorForm.setData(
+                                                'mayor_name',
+                                                mayorName,
+                                            ),
+                                    })
+                                    .catch(() => {
+                                        mayorForm.setError(
+                                            'mayor_name',
+                                            'Could not save the mayor name. Try again.',
+                                        );
+                                    });
+                            }}
+                        >
+                            <label className="grid gap-1 text-sm">
+                                Municipal Mayor name
+                                <Input
+                                    value={mayorForm.data.mayor_name}
+                                    onChange={(event) =>
+                                        mayorForm.setData(
+                                            'mayor_name',
+                                            event.target.value,
+                                        )
+                                    }
+                                    maxLength={120}
+                                    required
+                                />
+                            </label>
+                            <Button
+                                type="submit"
+                                variant="outline"
+                                disabled={mayorForm.processing}
+                            >
+                                Save mayor name
+                            </Button>
+                            {mayorForm.errors.mayor_name && (
+                                <p
+                                    role="alert"
+                                    className="text-sm text-destructive"
+                                >
+                                    {mayorForm.errors.mayor_name}
+                                </p>
+                            )}
+                            {mayorForm.recentlySuccessful && (
+                                <p role="status" className="text-sm">
+                                    Mayor name saved.
+                                </p>
+                            )}
+                        </form>
+                    </details>
+                )}
                 {previewUrl && (
                     <form
                         action={previewUrl}
@@ -620,11 +694,14 @@ export default function DailyTimeRecordPreview({
                                 performed, record of which was made daily at the
                                 time of arrival and departure.
                             </p>
-                            <div className="mt-8 w-3/4 border-t pt-1">
+                            <div className="mt-8 w-3/4 border-t-2 border-black pt-1">
                                 Signature of Employee
                             </div>
                             <p>Verified as to the prescribed office hours:</p>
-                            <div className="mt-8 w-3/4 border-t pt-1">
+                            <div className="mt-8 w-3/4 border-t-2 border-black pt-1">
+                                <p className="font-bold uppercase">
+                                    {printedMayorName}
+                                </p>
                                 Municipal Mayor
                             </div>
                         </footer>
@@ -639,6 +716,7 @@ export default function DailyTimeRecordPreview({
                         name={name}
                         periodLabel={periodLabel}
                         officialHours={officialHours}
+                        mayorName={printedMayorName}
                         records={records}
                         demo={demo}
                         punchProblems={punchProblems}

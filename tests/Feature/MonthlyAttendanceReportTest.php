@@ -19,6 +19,29 @@ beforeEach(function () {
     $this->withoutVite();
 });
 
+test('only the HRMO Head can change the mayor name used by Form 48', function () {
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+    $employee = Employee::factory()->create();
+    $preview = route('hris.attendance.dtr', $employee);
+    $settings = route('hris.attendance.dtr.mayor.update');
+
+    $this->actingAs($hr)->getJson($preview)->assertOk()
+        ->assertJsonPath('mayorName', 'Engr. Eugeniano E. Ibarra')
+        ->assertJsonPath('mayorSettingsUrl', null);
+    $this->patchJson($settings, ['mayor_name' => 'Example Mayor'])->assertForbidden();
+
+    $this->actingAs($head)->getJson($preview)->assertOk()
+        ->assertJsonPath('mayorSettingsUrl', route('hris.attendance.dtr.mayor.update', absolute: false));
+    $this->patchJson($settings, ['mayor_name' => "Two\nLines"])->assertUnprocessable()
+        ->assertJsonValidationErrors('mayor_name');
+    $this->patchJson($settings, ['mayor_name' => 'Example Mayor'])->assertOk()
+        ->assertJsonPath('mayorName', 'Example Mayor');
+
+    $this->actingAs($hr)->getJson($preview)->assertOk()->assertJsonPath('mayorName', 'Example Mayor');
+    $this->assertDatabaseHas('audit_logs', ['user_id' => $head->id, 'action' => 'attendance.dtr_mayor_updated']);
+});
+
 test('the monthly report groups linked punches by date and preserves unknown lateness when sorting', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $adams = Employee::factory()->create(['last_name' => 'Adams', 'date_hired' => '2020-01-01']);
