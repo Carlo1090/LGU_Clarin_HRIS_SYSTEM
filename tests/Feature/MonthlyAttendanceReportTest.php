@@ -81,6 +81,8 @@ test('the monthly report groups linked punches by date and preserves unknown lat
         ->where('detail.days.2.worked_minutes', null)
         ->where('detail.days.0.lateness', 'on_time')
         ->where('detail.days.1.clock_in', '08:05:01')
+        ->where('detail.days.1.starts_at', '08:00')
+        ->where('detail.days.1.grace_minutes', 5)
         ->where('detail.days.1.lateness', 'late')
         ->where('detail.days.2.clock_in', null)
         ->where('detail.days.2.lateness', 'undetermined'));

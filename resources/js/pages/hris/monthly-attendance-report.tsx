@@ -37,6 +37,9 @@ type Day = {
     assigned_start: string | null;
     assigned_grace_minutes: number | null;
     assigned_lateness: 'on_time' | 'late' | null;
+    starts_at: string | null;
+    grace_minutes: number | null;
+    lateness: 'on_time' | 'late' | 'undetermined';
 };
 type EmployeeDetail = {
     id: number;
@@ -68,6 +71,7 @@ const sortColumns = [
 const latenessLabels = {
     on_time: 'On time',
     late: 'Late',
+    undetermined: 'Undetermined',
 };
 
 function DailyRecords({
@@ -81,12 +85,12 @@ function DailyRecords({
     const attentionDays = detail.days.filter((day) => day.punch_problem);
     const search = useTableSearch(
         attentionOnly ? attentionDays : detail.days,
-        ['Date', 'Punch times', 'Punch count', 'Lateness'],
+        ['Date', 'Punch times', 'Punch count', 'Report lateness'],
         (row) => [
             row.work_date,
             row.punch_times.join(' '),
             row.punch_count,
-            row.assigned_lateness ? latenessLabels[row.assigned_lateness] : '',
+            latenessLabels[row.lateness],
         ],
         'Search daily records',
     );
@@ -217,8 +221,13 @@ function DailyRecords({
                                     'Date',
                                     ...slotColumns.map(([, label]) => label),
                                     'Hours worked',
+                                    'Clock-in rule',
+                                    'Report lateness',
                                     ...(detail.has_schedule
-                                        ? ['Scheduled start', 'Lateness']
+                                        ? [
+                                              'Work schedule start',
+                                              'Schedule lateness',
+                                          ]
                                         : []),
                                     'Status',
                                 ].map((label) => (
@@ -271,6 +280,15 @@ function DailyRecords({
                                             ? '-'
                                             : `${Math.floor(day.worked_minutes / 60)}h ${day.worked_minutes % 60}m`}
                                     </td>
+                                    <td className="p-2.5">
+                                        {day.starts_at?.slice(0, 5) ?? '-'}
+                                        {day.starts_at &&
+                                            !!day.grace_minutes &&
+                                            ` + ${day.grace_minutes} min`}
+                                    </td>
+                                    <td className="p-2.5">
+                                        {latenessLabels[day.lateness]}
+                                    </td>
                                     {detail.has_schedule && (
                                         <>
                                             <td
@@ -307,14 +325,9 @@ function DailyRecords({
                                                     ? 'rounded-full'
                                                     : 'rounded-full bg-emerald-600/15 text-emerald-800 dark:text-emerald-300'
                                             }
-                                            title={
-                                                day.punch_problem
-                                                    ? `${day.punch_count} punches recorded. Missing slot unknown.`
-                                                    : undefined
-                                            }
                                         >
                                             {day.punch_problem
-                                                ? 'Missing punch'
+                                                ? 'Needs review'
                                                 : 'Complete'}
                                         </Badge>
                                         <span className="text-xs text-muted-foreground">
@@ -333,7 +346,7 @@ function DailyRecords({
                             {!search.rows.length && (
                                 <tr>
                                     <td
-                                        colSpan={detail.has_schedule ? 9 : 7}
+                                        colSpan={detail.has_schedule ? 11 : 9}
                                         className="border-t p-3 text-muted-foreground"
                                     >
                                         No matching attendance days.
@@ -343,18 +356,24 @@ function DailyRecords({
                         </tbody>
                     </table>
                 </div>
-            ) : detail.has_biometric_id ? (
-                <p className="text-sm text-muted-foreground">
-                    No imported punches for this month.
-                </p>
             ) : (
-                <p className="text-sm text-muted-foreground">
-                    Assign a Biometric ID to this employee on the{' '}
-                    <Link href="/hris/employees" className="underline">
-                        Employees
-                    </Link>{' '}
-                    page.
-                </p>
+                <div className="space-y-2 text-sm text-muted-foreground">
+                    {detail.has_biometric_id ? (
+                        <p>No imported punches for this month.</p>
+                    ) : (
+                        <p>
+                            Assign a Biometric ID to this employee on the{' '}
+                            <Link href="/hris/employees" className="underline">
+                                Employees
+                            </Link>{' '}
+                            page.
+                        </p>
+                    )}
+                    <DailyTimeRecordDialog
+                        url={`/hris/attendance/dtr/${detail.id}?month=${month}&period=full`}
+                        returnLabel="Back to Monthly Attendance Report"
+                    />
+                </div>
             )}
         </section>
     );
@@ -407,8 +426,7 @@ export default function MonthlyAttendanceReport({
                 <p className="text-sm text-muted-foreground">
                     A date with imported punches counts as one attended day. The
                     first punch on a four-punch day is used as the clock-in.
-                    Lateness is undetermined when either a clock-in or scheduled
-                    start is unavailable.
+                    Late arrival totals use each employee’s clock-in rule.
                 </p>
             </section>
             <div className="flex flex-wrap items-end justify-between gap-4">

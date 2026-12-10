@@ -119,6 +119,19 @@ class EmployeeSpreadsheetImportTest extends TestCase
         }
     }
 
+    public function test_duplicate_template_statuses_return_an_inline_validation_error(): void
+    {
+        $this->seed();
+        $hrmo = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+
+        $this->actingAs($hrmo)->from(route('hris.employees.import'))
+            ->put(route('hris.employees.import.template.update'), [
+                'columns' => app(EmployeeImportTemplate::class)->columns(),
+                'status_options' => ['Seasonal', 'Seasonal'],
+            ])->assertRedirect(route('hris.employees.import'))
+            ->assertSessionHasErrors(['status_options' => 'Enter distinct status names without blank values.']);
+    }
+
     public function test_employee_workbook_imports_employee_profile_and_creates_login_without_email(): void
     {
         $this->withoutVite();

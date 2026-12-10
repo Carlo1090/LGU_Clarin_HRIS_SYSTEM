@@ -68,7 +68,10 @@ export default function ImportEmployees({
         token: token ?? '',
         password: '',
     });
-    const templateForm = useForm({ columns, status_options: statusOptions });
+    const templateForm = useForm({
+        columns,
+        status_options: statusOptions.join('\n'),
+    });
     const [newColumn, setNewColumn] = useState('');
     const requiredColumns = [
         'employee_number',
@@ -91,6 +94,19 @@ export default function ImportEmployees({
         apply.transform((data) => ({ ...data, token: token ?? '' }));
         apply.post('/hris/employees/import', {
             onFinish: () => apply.reset('password'),
+        });
+    }
+
+    function saveTemplate() {
+        templateForm.transform((data) => ({
+            ...data,
+            status_options: data.status_options
+                .split(/\r?\n/)
+                .map((status) => status.trim())
+                .filter(Boolean),
+        }));
+        templateForm.put('/hris/employees/import/template', {
+            onSuccess: () => setEditTemplate(false),
         });
     }
 
@@ -131,9 +147,10 @@ export default function ImportEmployees({
                             type="button"
                             variant="outline"
                             onClick={() => {
+                                templateForm.clearErrors();
                                 templateForm.setData({
                                     columns,
-                                    status_options: statusOptions,
+                                    status_options: statusOptions.join('\n'),
                                 });
                                 setNewColumn('');
                                 setEditTemplate(true);
@@ -172,7 +189,7 @@ export default function ImportEmployees({
                             role="dialog"
                             aria-modal="true"
                             aria-labelledby="template-editor-title"
-                            className="w-full max-w-2xl space-y-4 rounded-xl border bg-background p-6 shadow-xl"
+                            className="max-h-[90dvh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-xl border bg-background p-6 shadow-xl"
                         >
                             <div>
                                 <h2
@@ -299,16 +316,11 @@ export default function ImportEmployees({
                                 </Label>
                                 <textarea
                                     id="status-options"
-                                    value={templateForm.data.status_options.join(
-                                        '\n',
-                                    )}
+                                    value={templateForm.data.status_options}
                                     onChange={(event) =>
                                         templateForm.setData(
                                             'status_options',
-                                            event.target.value
-                                                .split(/\r?\n/)
-                                                .map((item) => item.trim())
-                                                .filter(Boolean),
+                                            event.target.value,
                                         )
                                     }
                                     className="min-h-20 w-full rounded-md border bg-background p-3 text-sm"
@@ -318,13 +330,16 @@ export default function ImportEmployees({
                                     characters each.
                                 </p>
                             </div>
-                            <InputError
-                                message={
-                                    templateForm.errors.columns as
-                                        | string
-                                        | undefined
-                                }
-                            />
+                            <div role="alert">
+                                {Object.entries(templateForm.errors).map(
+                                    ([field, message]) => (
+                                        <InputError
+                                            key={field}
+                                            message={message}
+                                        />
+                                    ),
+                                )}
+                            </div>
                             <div className="flex justify-end gap-2">
                                 <Button
                                     type="button"
@@ -336,15 +351,7 @@ export default function ImportEmployees({
                                 <Button
                                     type="button"
                                     disabled={templateForm.processing}
-                                    onClick={() =>
-                                        templateForm.put(
-                                            '/hris/employees/import/template',
-                                            {
-                                                onSuccess: () =>
-                                                    setEditTemplate(false),
-                                            },
-                                        )
-                                    }
+                                    onClick={saveTemplate}
                                 >
                                     Save template
                                 </Button>

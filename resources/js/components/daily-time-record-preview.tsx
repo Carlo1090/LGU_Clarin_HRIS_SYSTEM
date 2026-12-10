@@ -184,7 +184,7 @@ export default function DailyTimeRecordPreview({
                     )}
                     <Button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || Boolean(error)}
                         onClick={() => window.print()}
                         variant={workspace ? 'outline' : 'default'}
                     >
