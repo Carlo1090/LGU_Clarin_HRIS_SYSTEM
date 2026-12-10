@@ -338,7 +338,7 @@ function DailyRecords({
                                         </span>
                                         <DailyTimeRecordDialog
                                             url={`/hris/attendance/dtr/${detail.id}?month=${day.work_date.slice(0, 7)}&period=${Number(day.work_date.slice(-2)) <= 15 ? 'first' : 'second'}`}
-                                            returnLabel="Back to Monthly Attendance Report"
+                                            triggerLabel="View DTR"
                                         />
                                     </td>
                                 </tr>
@@ -371,7 +371,7 @@ function DailyRecords({
                     )}
                     <DailyTimeRecordDialog
                         url={`/hris/attendance/dtr/${detail.id}?month=${month}&period=full`}
-                        returnLabel="Back to Monthly Attendance Report"
+                        triggerLabel="View DTR"
                     />
                 </div>
             )}
