@@ -16,12 +16,15 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
 
 test('employee portal returns only the signed-in employee records', function () {
+    $this->withoutVite();
+    $this->travelTo(Carbon::parse('2026-10-31 17:00:00 UTC'));
     $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->create(['role_id' => $role->id]);
     $employee = Employee::factory()->create(['profile_review_status' => 'approved', 'user_id' => $user->id, 'biometric_id' => 1090]);
@@ -29,7 +32,7 @@ test('employee portal returns only the signed-in employee records', function () 
 
     AttendanceRecord::factory()->create(['employee_id' => $employee->id, 'attendance_date' => '2026-11-03']);
     AttendanceRecord::factory()->create(['attendance_date' => '2026-11-04']);
-    Employee::factory()->create(['biometric_id' => 1091]);
+    $other = Employee::factory()->create(['biometric_id' => 1091, 'profile_review_status' => 'approved']);
     $batch = AttendanceImport::create(['file_name' => 'included.dat', 'status' => 'completed']);
     $excluded = AttendanceImport::create(['file_name' => 'excluded.dat', 'status' => 'completed']);
     $excluded->forceFill(['excluded_at' => now()])->save();
@@ -41,7 +44,8 @@ test('employee portal returns only the signed-in employee records', function () 
         ['2026-11-06 12:00:00', 1090, $batch],
         ['2026-11-06 13:00:00', 1090, $batch],
         ['2026-11-06 17:00:00', 1090, $batch],
-        ['2026-11-07 08:00:00', 1090, $excluded],
+        ['2026-11-08 08:00:00', 1091, $batch],
+        ['2026-11-09 08:00:00', 1090, $excluded],
     ] as [$timestamp, $biometricId, $import]) {
         AttendancePunch::create([
             'attendance_import_id' => $import->id,
@@ -51,20 +55,81 @@ test('employee portal returns only the signed-in employee records', function () 
         ]);
     }
 
-    $this->actingAs($user)->get('/hris/portal/my-attendance')
+    DB::table('attendance_holidays')->insert(['date' => '2026-11-07', 'name' => 'Demo holiday']);
+    $path = '/hris/portal/my-attendance';
+    $this->getJson($path)->assertUnauthorized();
+    $this->actingAs($user)->get($path.'?month=2026-11&view=calendar&status=needs_review')
         ->assertInertia(fn (Assert $page) => $page
-            ->component('hris/portal')
+            ->component('hris/my-attendance')
             ->where('hrisNavigation.0.href', '/hris/portal/my-attendance')
             ->where('hrisNavigation.1.href', '/hris/portal/my-leave-requests')
             ->where('dtrPreviewUrl', "/hris/attendance/dtr/{$employee->id}")
-            ->where('dtrDemoUrl', '/hris/attendance/dtr/demo')
-            ->where('leaveApplicant', null)
-            ->has('records.data', 3)
-            ->where('records.data.0', ['2026-11-06', '08:00:00', '17:00:00', '8.00', 'complete'])
-            ->where('records.data.1', ['2026-11-05', '08:00:00', null, null, 'needs_review'])
-            ->where('records.data.2.0', '2026-11-03'));
+            ->where('today', '2026-11-01')
+            ->where('copy.title', 'My attendance'));
 
+    $this->getJson($path)->assertOk()
+        ->assertHeader('Cache-Control', 'no-store, private')
+        ->assertJsonPath('month', '2026-11')
+        ->assertJsonCount(3, 'days')
+        ->assertJsonPath('days.0.date', '2026-11-06')
+        ->assertJsonPath('days.0.minutes_worked', 480)
+        ->assertJsonPath('days.0.status', 'complete')
+        ->assertJsonPath('days.0.punches.2', ['time' => '13:00:00', 'slot' => 'pm_in'])
+        ->assertJsonMissingPath('days.0.late_minutes')
+        ->assertJsonPath('days.1.date', '2026-11-05')
+        ->assertJsonPath('days.1.first_punch', '08:00:00')
+        ->assertJsonPath('days.1.last_punch', null)
+        ->assertJsonPath('days.1.minutes_worked', null)
+        ->assertJsonPath('days.1.review_reason', 'no_afternoon')
+        ->assertJsonPath('days.2.date', '2026-11-03')
+        ->assertJsonPath('summary', ['days_with_punches' => 3, 'minutes_worked' => 960, 'needs_review' => 1, 'corrections_pending' => 0])
+        ->assertJsonPath('meta.punctuality', false)
+        ->assertJsonPath('meta.last_import_date', '2026-11-08')
+        ->assertJsonPath('meta.holidays.2026-11-07', 'Demo holiday');
+
+    $this->getJson($path.'?month=2026-10')->assertOk()->assertJsonCount(0, 'days');
+    $this->getJson($path.'?month=2026-13')->assertUnprocessable()->assertJsonValidationErrors('month');
+    $this->getJson($path."?month=2026-11&employee={$other->id}")->assertForbidden();
     $this->get('/hris/portal/staffing')->assertForbidden();
+    app()->setLocale('fil');
+    $this->get($path)->assertInertia(fn (Assert $page) => $page->where('copy.title', 'Aking pagpasok'));
+
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $this->actingAs($hr)->getJson($path)->assertForbidden();
+    $user->forceFill(['employee_id' => $other->id])->save();
+    $this->actingAs($user->fresh())->getJson($path)->assertForbidden();
+});
+
+test('the monthly attendance endpoint assigns overnight punches to their work date', function () {
+    config(['attendance.self_service_punctuality' => true]);
+    $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
+    $user = User::factory()->for($role)->create();
+    $employee = Employee::factory()->create(['user_id' => $user->id, 'biometric_id' => 1090, 'profile_review_status' => 'approved']);
+    $user->forceFill(['employee_id' => $employee->id])->save();
+    DepartmentSchedule::create([
+        'department_id' => $employee->department_id, 'effective_from' => '2026-10-01',
+        'am_in' => '20:00', 'am_out' => '23:30', 'pm_in' => '00:30', 'pm_out' => '05:00',
+        'crosses_midnight' => true, 'grace_minutes' => 5,
+    ]);
+    $import = AttendanceImport::create(['file_name' => 'shift.dat', 'status' => 'completed']);
+    foreach (['2026-10-31 20:10:00', '2026-10-31 23:30:00', '2026-11-01 00:30:00', '2026-11-01 04:55:00'] as $timestamp) {
+        AttendancePunch::create([
+            'attendance_import_id' => $import->id, 'biometric_id' => 1090,
+            'machine_user_id' => 1090, 'punched_at' => $timestamp,
+        ]);
+    }
+
+    $path = '/hris/portal/my-attendance';
+    $this->actingAs($user)->getJson($path.'?month=2026-10')->assertOk()
+        ->assertJsonCount(1, 'days')
+        ->assertJsonPath('days.0.date', '2026-10-31')
+        ->assertJsonPath('days.0.status', 'complete')
+        ->assertJsonPath('days.0.last_punch', '04:55:00')
+        ->assertJsonPath('days.0.minutes_worked', 465)
+        ->assertJsonPath('days.0.late_minutes', 5)
+        ->assertJsonPath('days.0.undertime_minutes', 5)
+        ->assertJsonPath('meta.last_import_date', '2026-11-01');
+    $this->getJson($path.'?month=2026-11')->assertOk()->assertJsonCount(0, 'days');
 });
 
 test('HR navigation includes attendance records and omits a separate corrections entry', function () {
@@ -355,6 +420,7 @@ test('only HR Office and HRMO Head can approve leave and each approval charges t
 });
 
 test('approved employees and HR officers file slot corrections for HRMO decision without editing punches', function () {
+    $this->withoutVite();
     $this->travelTo(Carbon::parse('2026-11-26 12:00:00'));
     $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
     $user = User::factory()->for($role)->create();
@@ -387,6 +453,12 @@ test('approved employees and HR officers file slot corrections for HRMO decision
     ];
 
     $this->actingAs($user)->get('/hris/portal/my-attendance')->assertInertia(fn (Assert $page) => $page->where('correctionsUrl', $path));
+    $monthUrl = '/hris/portal/my-attendance?month=2026-11';
+    $this->getJson($monthUrl)->assertOk()
+        ->assertJsonPath('days.0.status', 'needs_review')
+        ->assertJsonPath('days.0.punches.2.slot', 'pm_out')
+        ->assertJsonPath('days.0.slots.pm_in', null);
+    $this->get($path.'?month=2026-11&date=2026-11-18')->assertInertia(fn (Assert $page) => $page->where('selectedDate', '2026-11-18'));
     $this->get($path."?employee={$other->id}")->assertForbidden();
     $this->get($path)->assertInertia(fn (Assert $page) => $page
         ->where('employeeId', $employee->id)
@@ -401,6 +473,10 @@ test('approved employees and HR officers file slot corrections for HRMO decision
     $this->post($path, $data)->assertRedirect($path.'?month=2026-11');
     $this->post($path, $data)->assertSessionHasErrors('slot');
     $withdrawn = $employee->attendanceCorrections()->sole();
+    $this->getJson($monthUrl)->assertOk()
+        ->assertJsonPath('days.0.status', 'correction_pending')
+        ->assertJsonPath('days.0.correction', ['id' => $withdrawn->id, 'status' => 'pending'])
+        ->assertJsonPath('summary.corrections_pending', 1);
     $withdrawUrl = "{$path}/{$withdrawn->id}/withdraw";
     $this->actingAs($officer)->post($withdrawUrl)->assertForbidden();
     $this->actingAs($user)->post($withdrawUrl)->assertRedirect();
@@ -470,6 +546,12 @@ test('approved employees and HR officers file slot corrections for HRMO decision
 
     $this->actingAs($user)->get($path.'?request='.$entry->id)
         ->assertInertia(fn (Assert $page) => $page->where('selected.status', 'approved'));
+    $this->getJson($monthUrl)->assertOk()
+        ->assertJsonPath('days.0.status', 'correction_approved')
+        ->assertJsonPath('days.0.slots.pm_in', '13:05:00')
+        ->assertJsonCount(3, 'days.0.punches')
+        ->assertJsonPath('days.0.minutes_worked', 475)
+        ->assertJsonMissingPath('days.0.correction.evidence');
     $this->getJson("/hris/attendance/dtr/{$employee->id}?month=2026-11")
         ->assertOk()
         ->assertJsonPath('records.18.pmIn', '13:05')

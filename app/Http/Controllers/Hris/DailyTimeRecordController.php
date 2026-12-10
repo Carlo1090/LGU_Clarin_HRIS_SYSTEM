@@ -165,7 +165,7 @@ class DailyTimeRecordController extends Controller
             $date = $calendar->copy()->day($day)->toDateString();
             $punchesForDay = array_map(fn (string $time) => ['punched_at' => $date.' '.$time], $punchTimes->get($day));
             // Use standard daytime slots for the preview when no work schedule is assigned.
-            $schedule = $assigned[$date] ?? ['am_in' => '08:00', 'am_out' => '12:00', 'pm_in' => '13:00', 'pm_out' => '17:00'];
+            $schedule = $assigned[$date] ?? PunchClassifier::DAYTIME_REFERENCE;
             $slots = $classifier->classify($punchesForDay, $schedule, $date)['slots'];
             $reviewSlots[$day] = array_map(fn (?string $time) => $time === null ? null : substr($time, 11, 5), $slots);
         }
@@ -190,7 +190,7 @@ class DailyTimeRecordController extends Controller
                 : null,
             'previewUrl' => route('hris.attendance.dtr', $employee, false),
             'backUrl' => $selfService
-                ? route('hris.portal', 'my-attendance', false)
+                ? route('hris.portal', ['page' => 'my-attendance', 'month' => $calendar->format('Y-m')], false)
                 : route('hris.resources.index', $workspace
                     ? ['resource' => 'attendance', 'month' => $calendar->format('Y-m'), 'period' => $period]
                     : 'attendance', false),

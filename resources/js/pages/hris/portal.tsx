@@ -1,7 +1,6 @@
 import { useTableSearch } from '@/components/table-search';
 import WorkspaceHeader from '@/components/workspace-header';
 import { Head, Link, useForm } from '@inertiajs/react';
-import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import LeaveFormPreviewDialog, {
     leaveReasons,
     leaveTypes as formLeaveTypes,
@@ -21,9 +20,6 @@ type Props = {
     } | null;
     profile?: Cell[] | null;
     missingEmployee?: boolean;
-    dtrPreviewUrl?: string | null;
-    dtrDemoUrl?: string | null;
-    correctionsUrl?: string | null;
     leaveTypes?: { id: number; name: string; description: string | null }[] | null;
     leaveApplicant?: LeaveApplicant | null;
     filingDate?: string | null;
@@ -354,9 +350,6 @@ export default function PortalPage({
     records,
     profile,
     missingEmployee,
-    dtrPreviewUrl,
-    dtrDemoUrl,
-    correctionsUrl,
     leaveTypes,
     leaveApplicant,
     filingDate,
@@ -376,22 +369,6 @@ export default function PortalPage({
                     filingDate={filingDate ?? ''}
                 />
             )}
-            {dtrDemoUrl && (
-                <div className="flex flex-wrap gap-2">
-                    {dtrPreviewUrl && (
-                        <DailyTimeRecordDialog url={dtrPreviewUrl} />
-                    )}
-                    {correctionsUrl && (
-                        <Link
-                            href={correctionsUrl}
-                            className="dashboard-action"
-                        >
-                            View punches and request corrections
-                        </Link>
-                    )}
-                </div>
-            )}
-
             <section
                 aria-label={title}
                 className="workspace-panel overflow-hidden"

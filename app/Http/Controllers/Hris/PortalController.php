@@ -2,19 +2,19 @@
 
 namespace App\Http\Controllers\Hris;
 
-use App\Attendance\Services\DailyPunchDisplay;
+use App\Attendance\Services\EmployeeAttendanceMonth;
 use App\Http\Controllers\Controller;
-use App\Models\AttendancePunch;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveType;
 use App\Models\Payslip;
 use App\Models\User;
-use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -47,7 +47,7 @@ class PortalController extends Controller
         foreach (self::PAGES[$user->role?->name] ?? [] as $page => $title) {
             $items[] = $page === 'my-profile'
                 ? ['title' => 'My HR profile', 'href' => route('hris.my-profile', absolute: false)]
-                : ['title' => $title, 'href' => route('hris.portal', $page, false)];
+                : ['title' => $page === 'my-attendance' ? trans('attendance.title') : $title, 'href' => route('hris.portal', $page, false)];
         }
 
         return $items;
@@ -96,7 +96,7 @@ class PortalController extends Controller
         return to_route('hris.portal', ['page' => 'my-leave-requests']);
     }
 
-    public function __invoke(Request $request, string $page): Response
+    public function __invoke(Request $request, string $page): Response|JsonResponse
     {
         $user = $request->user();
         $title = self::PAGES[$user->role?->name][$page] ?? null;
@@ -146,6 +146,10 @@ class PortalController extends Controller
             $employee = null;
         }
 
+        if ($page === 'my-attendance') {
+            return $this->attendance($request, $employee);
+        }
+
         [$description, $columns, $records] = match ($page) {
             'my-payslips' => ['Gross and net pay from your released payslips.', ['Payroll period', 'Gross pay (PHP)', 'Net pay (PHP)'],
                 $employee ? Payslip::query()->releasedForEmployee($employee->id)
@@ -156,8 +160,6 @@ class PortalController extends Controller
                         $row->payroll ? number_format((float) $row->payroll->net_pay, 2) : null,
                     ]) : null],
             'my-profile' => ['Your employment information on file with HRMO.', ['Employee number', 'Name', 'Department', 'Position', 'Status'], null],
-            'my-attendance' => ['Your daily time records.', ['Date', 'First recorded time', 'Last recorded time', 'Hours', 'Status'],
-                $employee ? $this->attendance($employee) : null],
             'my-leave-credits' => ['Your recorded leave balances by year.', ['Year', 'Leave type', 'Earned', 'Used', 'Remaining'],
                 $employee?->leaveCredits()->with('leaveType')->orderByDesc('year')->orderByDesc('id')->simplePaginate(20)
                     ->through(fn ($row) => [$row->year, $row->leaveType?->name, $row->earned_days, $row->used_days, $row->remaining_days])],
@@ -180,10 +182,6 @@ class PortalController extends Controller
                 $employee->employment_status,
             ] : null,
             'missingEmployee' => $employee === null,
-            'dtrPreviewUrl' => $page === 'my-attendance' && $employee ? route('hris.attendance.dtr', $employee, false) : null,
-            'dtrDemoUrl' => $page === 'my-attendance' ? route('hris.attendance.dtr.demo', absolute: false) : null,
-            'correctionsUrl' => $page === 'my-attendance' && $employee
-                ? route('hris.attendance-corrections.index', absolute: false) : null,
             'leaveApplicant' => $page === 'my-leave-requests' && $employee ? [
                 'firstName' => $employee->first_name,
                 'middleName' => $employee->middle_name,
@@ -202,41 +200,33 @@ class PortalController extends Controller
         ]);
     }
 
-    private function attendance(Employee $employee): Paginator
+    private function attendance(Request $request, ?Employee $employee): Response|JsonResponse
     {
-        $manualRecords = $employee->attendanceRecords();
-        $punches = AttendancePunch::query()->included()->ownedBy($employee->id);
-        $manualDates = (clone $manualRecords)->select('attendance_date as work_date')->toBase();
-        $punchDates = (clone $punches)->selectRaw('DATE(punched_at) as work_date')->toBase();
-        $days = DB::query()->fromSub($manualDates->union($punchDates), 'attendance_dates')
-            ->orderByDesc('work_date')->simplePaginate(20);
-        $dates = $days->getCollection()->pluck('work_date');
-        if ($dates->isEmpty()) {
-            return $days;
+        $today = now('Asia/Manila')->toDateString();
+        if ($employee !== null) {
+            Gate::authorize('view-own-attendance', $employee);
         }
 
-        $manual = $manualRecords->whereIn('attendance_date', $dates)->latest('id')->get()->unique('attendance_date')->keyBy('attendance_date');
-        $imported = $punches->whereBetween('punched_at', [$dates->last().' 00:00:00', $dates->first().' 23:59:59'])
-            ->orderBy('punched_at')->pluck('punched_at')
-            ->groupBy(fn (string $time) => substr($time, 0, 10));
+        if ($request->wantsJson()) {
+            abort_if($employee === null || $request->has('employee'), 403);
+            $filters = $request->validate([
+                'month' => ['sometimes', 'required', 'date_format:Y-m', 'regex:/^[1-9][0-9]{3}-/'],
+            ]);
 
-        return $days->through(function (object $day) use ($manual, $imported): array {
-            $date = $day->work_date;
-            $record = $manual->get($date);
-            if ($record) {
-                return [$date, $record->time_in, $record->time_out, $record->total_hours, $record->status];
-            }
+            return response()->json(app(EmployeeAttendanceMonth::class)->forEmployee(
+                $employee,
+                $filters['month'] ?? substr($today, 0, 7),
+                AttendanceCorrectionController::OPEN_STATUSES,
+            ))->header('Cache-Control', 'private, no-store')->header('Vary', 'Accept');
+        }
 
-            $times = $imported->get($date, collect())->map(fn (string $time) => substr($time, 11, 8))->all();
-            $minutes = DailyPunchDisplay::workedMinutes($times);
-
-            return [
-                $date,
-                $times[0] ?? null,
-                count($times) > 1 ? end($times) : null,
-                $minutes === null ? null : number_format($minutes / 60, 2, '.', ''),
-                $minutes === null ? 'needs_review' : 'complete',
-            ];
-        });
+        return Inertia::render('hris/my-attendance', [
+            'today' => $today,
+            'copy' => trans('attendance'),
+            'locale' => app()->getLocale(),
+            'attendanceUrl' => route('hris.portal', ['page' => 'my-attendance'], false),
+            'dtrPreviewUrl' => $employee ? route('hris.attendance.dtr', $employee, false) : null,
+            'correctionsUrl' => $employee ? route('hris.attendance-corrections.index', absolute: false) : null,
+        ]);
     }
 }

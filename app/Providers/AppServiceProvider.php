@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Attendance\Contracts\EmployeeDirectory;
 use App\Attendance\Services\PunchClassifier;
 use App\Attendance\Support\HrisEmployeeDirectory;
+use App\Models\Employee;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
@@ -45,6 +46,10 @@ class AppServiceProvider extends ServiceProvider
         ];
 
         Gate::define('view-hris-resource', fn (User $user, string $resource): bool => in_array($resource, $access[$user->role?->name] ?? [], true));
+        Gate::define('view-own-attendance', fn (User $user, Employee $employee): bool => $user->is_active
+            && $user->role?->name === 'Employee'
+            && $user->employee_id === $employee->id
+            && $employee->user_id === $user->id);
         Gate::define('manage-attendance-schedules', fn (User $user): bool => in_array($user->role?->name, ['HR Office', 'HRMO Head'], true));
         Gate::define('manage-hris-resource', fn (User $user, string $resource): bool => ! in_array($resource, ['roles', 'departments'], true)
             && (in_array($resource, $manage[$user->role?->name] ?? [], true)));

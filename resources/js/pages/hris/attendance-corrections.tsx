@@ -104,7 +104,7 @@ export default function AttendanceCorrections({
                     description="View your punches, flagged days, and correction requests."
                 >
                     <Link
-                        href="/hris/portal/my-attendance"
+                        href={`/hris/portal/my-attendance?month=${month}`}
                         className="underline"
                     >
                         Daily time records
