@@ -44,12 +44,29 @@ function EmployeeDtr({
 }) {
     const { workspace, punchTimes = {}, records, month, period } = data;
     const reviewDays = Object.entries(workspace?.reviewDays ?? {});
+    const { url } = usePage();
+    const requestedDay = Number(
+        new URLSearchParams(url.split('?')[1]).get('day'),
+    );
+    const monthEnd = month
+        ? new Date(
+              Number(month.slice(0, 4)),
+              Number(month.slice(5)),
+              0,
+          ).getDate()
+        : 31;
+    const dayInPeriod =
+        Number.isInteger(requestedDay) &&
+        requestedDay >= (period === 'second' ? 16 : 1) &&
+        requestedDay <= (period === 'first' ? 15 : monthEnd);
     const [day, setDay] = useState(
-        Number(
-            reviewDays[0]?.[0].slice(-2) ??
-                Object.keys(punchTimes).at(-1) ??
-                (period === 'second' ? 16 : 1),
-        ),
+        dayInPeriod
+            ? requestedDay
+            : Number(
+                  reviewDays[0]?.[0].slice(-2) ??
+                      Object.keys(punchTimes).at(-1) ??
+                      (period === 'second' ? 16 : 1),
+              ),
     );
     const date = `${month}-${String(day).padStart(2, '0')}`;
     const dateLabel = new Date(`${date}T00:00:00`).toLocaleDateString('en-PH', {

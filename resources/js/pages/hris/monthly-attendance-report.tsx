@@ -328,8 +328,13 @@ function DailyRecords({
                                             variant="ghost"
                                         >
                                             <Link
-                                                href={`/hris/attendance/daily-punches?employee=${detail.id}&start_date=${day.work_date}&end_date=${day.work_date}`}
-                                                aria-label={`View raw punches for ${dateFormat.format(new Date(day.work_date))}`}
+                                                href={`/hris/attendance/dtr/${detail.id}`}
+                                                data={{
+                                                    month: day.work_date.slice(0, 7),
+                                                    period: Number(day.work_date.slice(-2)) <= 15 ? 'first' : 'second',
+                                                    day: Number(day.work_date.slice(-2)),
+                                                }}
+                                                aria-label={`View DTR for ${dateFormat.format(new Date(day.work_date))}`}
                                             >
                                                 View
                                             </Link>

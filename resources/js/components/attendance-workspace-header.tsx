@@ -4,7 +4,7 @@ import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import { Button } from '@/components/ui/button';
 
 const views = [
-    { id: 'records', label: 'Employees', href: '/hris/attendance' },
+    { id: 'records', label: 'DTR Overview', href: '/hris/attendance' },
     {
         id: 'daily',
         label: 'Daily Punches',
