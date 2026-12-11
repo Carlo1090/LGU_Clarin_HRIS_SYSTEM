@@ -69,8 +69,10 @@ class DailyPunchController
             $request->session()->put($sessionKey, array_filter($data['filters'], static fn ($value) => $value !== null));
         }
 
-        return Inertia::render('hris/daily-punches', $data)->toResponse($request)
-            ->header('Cache-Control', 'private, no-store');
+        $response = Inertia::render('hris/daily-punches', $data)->toResponse($request);
+        $response->headers->set('Cache-Control', 'private, no-store');
+
+        return $response;
     }
 
     private function dateFromGroupKey(string $key): string

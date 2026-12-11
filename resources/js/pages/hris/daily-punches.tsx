@@ -109,9 +109,14 @@ export default function DailyPunches({
                     onChange={(event) => {
                         const form = event.currentTarget;
                         const data = new FormData(form);
-                        const start = String(data.get('start_date'));
-                        const end = String(data.get('end_date'));
-                        if (form.checkValidity() && start <= end) {
+                        const start = data.get('start_date');
+                        const end = data.get('end_date');
+                        if (
+                            typeof start === 'string' &&
+                            typeof end === 'string' &&
+                            form.checkValidity() &&
+                            start <= end
+                        ) {
                             form.requestSubmit();
                         }
                     }}

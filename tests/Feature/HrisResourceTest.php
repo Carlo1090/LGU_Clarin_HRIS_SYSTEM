@@ -8,6 +8,9 @@ use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\Payroll;
+use App\Models\PayrollPeriod;
+use App\Models\Payslip;
 use App\Models\Position;
 use App\Models\Role;
 use App\Models\User;
@@ -24,6 +27,35 @@ class HrisResourceTest extends TestCase
         parent::setUp();
 
         $this->withoutVite();
+    }
+
+    public function test_closed_and_released_payroll_survives_direct_and_cascading_edits(): void
+    {
+        $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+        $released = PayrollPeriod::factory()->create(['released_at' => now()->subDay()]);
+        $closed = PayrollPeriod::factory()->create(['status' => 'closed']);
+        $draft = PayrollPeriod::factory()->create();
+        $payroll = Payroll::factory()->for($released, 'payrollPeriod')->create(['status' => 'paid']);
+        $payslip = Payslip::query()->create(['employee_id' => $payroll->employee_id, 'payroll_id' => $payroll->id, 'generated_at' => now()]);
+        $amounts = ['gross_pay' => 1000, 'net_pay' => 800, 'status' => 'draft'];
+        $input = $amounts + ['employee_id' => $payroll->employee_id, 'payroll_period_id' => $draft->id];
+
+        $this->actingAs($head)->put("/hris/payrolls/{$payroll->id}", $input)->assertSessionHasErrors('payroll_period_id');
+        $this->delete("/hris/payrolls/{$payroll->id}")->assertSessionHasErrors('record');
+        $this->delete("/hris/payroll-periods/{$released->id}")->assertSessionHasErrors('record');
+        $this->delete("/hris/employees/{$payroll->employee_id}")->assertSessionHasErrors('record');
+        $this->assertModelExists($payslip);
+
+        $this->post('/hris/payrolls', array_replace($input, ['payroll_period_id' => $closed->id]))
+            ->assertSessionHasErrors('payroll_period_id');
+        $this->put("/hris/payroll-periods/{$closed->id}", [
+            'code' => $closed->code, 'start_date' => $closed->start_date, 'end_date' => $closed->end_date, 'status' => 'draft',
+        ])->assertSessionHasErrors('status');
+        $this->post('/hris/payrolls', $input)->assertRedirect('/hris/payrolls')->assertSessionHasNoErrors();
+        $new = $draft->payrolls()->sole();
+        $this->put("/hris/payrolls/{$new->id}", array_replace($input, ['net_pay' => 900]))
+            ->assertRedirect('/hris/payrolls')->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('payrolls', ['id' => $new->id, 'net_pay' => 900]);
     }
 
     public function test_employee_directory_search_finds_photos_across_pages_and_obeys_department_scope(): void

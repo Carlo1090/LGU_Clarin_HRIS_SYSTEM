@@ -81,7 +81,8 @@ class EmployeeAccountCreator
             'name' => $account->name,
             'department' => $employee->department->name ?? '',
             'temporary_password' => $password,
-            'expires_at' => $account->temp_password_expires_at->copy()->timezone(config('attendance.timezone'))->format('Y-m-d H:i P'),
+            'expires_at' => ($account->temp_password_expires_at ?? throw new \LogicException('Temporary password expiry was not saved.'))
+                ->copy()->timezone(config('attendance.timezone'))->format('Y-m-d H:i P'),
         ];
     }
 }

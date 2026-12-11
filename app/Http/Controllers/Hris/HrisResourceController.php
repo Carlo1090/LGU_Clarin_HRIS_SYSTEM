@@ -524,12 +524,11 @@ class HrisResourceController extends Controller
             $query->with('user:id,email,role_id,password,is_active', 'user.role:id,name');
         }
 
+        $leaveStatus = $request->query('status');
+        if (! in_array($leaveStatus, ['approved', 'rejected'], true)) {
+            $leaveStatus = 'pending';
+        }
         if ($resource === 'leave-applications') {
-            $leaveStatus = $request->query('status');
-            if (! in_array($leaveStatus, ['approved', 'rejected'], true)) {
-                $leaveStatus = 'pending';
-            }
-
             $query->whereIn('status', $leaveStatus === 'pending' ? LeaveApplication::PENDING_STATUSES : [$leaveStatus])
                 ->with(['employee.department', 'employee.position', 'employee.plantillaItem', 'leaveType:id,name']);
         }
@@ -562,7 +561,8 @@ class HrisResourceController extends Controller
             'leaveReviewStages' => $resource === 'leave-applications' ? LeaveReviewController::stages($request->user()) : [],
             ...($resource === 'leave-applications' ? [
                 'leaveStatus' => $leaveStatus,
-                'leaveForms' => $records->getCollection()->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => $this->leaveForm($leave)]),
+                'leaveForms' => $records->getCollection()->whereInstanceOf(LeaveApplication::class)
+                    ->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => $this->leaveForm($leave)]),
             ] : []),
             'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',
             'canImport' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
@@ -588,6 +588,7 @@ class HrisResourceController extends Controller
         ]);
     }
 
+    /** @return array<string, mixed> */
     private function leaveForm(LeaveApplication $leave): array
     {
         $employee = $leave->employee;
@@ -753,7 +754,14 @@ class HrisResourceController extends Controller
         if ($resource === 'announcements') {
             $data = $this->announcementSchedule($data) + ['posted_by' => $request->user()->id, 'audience' => 'all'];
         }
-        $model::query()->create($data);
+        if ($model === Payroll::class) {
+            DB::transaction(function () use ($data): void {
+                $this->requireEditablePayrollPeriods([(int) $data['payroll_period_id']], 'payroll_period_id');
+                Payroll::query()->create($data);
+            }, attempts: 3);
+        } else {
+            $model::query()->create($data);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'kind' => 'create', 'message' => $config['title'].' record created.']);
 
@@ -815,6 +823,18 @@ class HrisResourceController extends Controller
 
                 $entry->update($data);
             });
+        } elseif ($entry instanceof Payroll || $entry instanceof PayrollPeriod) {
+            DB::transaction(function () use ($entry, $data): void {
+                $current = $entry->newQuery()->lockForUpdate()->findOrFail($entry->id);
+                if ($current instanceof Payroll) {
+                    $this->requireEditablePayrollPeriods([
+                        $current->payroll_period_id, (int) $data['payroll_period_id'],
+                    ], 'payroll_period_id');
+                } else {
+                    $this->requireEditablePayrollPeriods([$current->id], 'status');
+                }
+                $current->update($data);
+            }, attempts: 3);
         } else {
             $entry->update($data);
         }
@@ -832,11 +852,36 @@ class HrisResourceController extends Controller
         Gate::authorize('manage-hris-resource', $resource);
         $config = $this->resourceConfig($resource);
         $model = $config['model'];
-        $model::query()->findOrFail($record)->delete();
+        DB::transaction(function () use ($model, $record): void {
+            $entry = $model::query()->lockForUpdate()->findOrFail($record);
+            $periods = match (true) {
+                $entry instanceof Payroll => [$entry->payroll_period_id],
+                $entry instanceof PayrollPeriod => [$entry->id],
+                $entry instanceof Employee => array_values(array_map(intval(...), $entry->payrolls()->distinct()->pluck('payroll_period_id')->all())),
+                default => [],
+            };
+            $this->requireEditablePayrollPeriods($periods, 'record');
+            $entry->delete();
+        }, attempts: 3);
 
         Inertia::flash('toast', ['type' => 'success', 'kind' => 'delete', 'message' => $config['title'].' record deleted.']);
 
         return $this->resourceIndexAfterMutation($resource);
+    }
+
+    /** @param list<int> $ids */
+    private function requireEditablePayrollPeriods(array $ids, string $field): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        foreach (PayrollPeriod::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get() as $period) {
+            if (strtolower(trim($period->status)) === 'closed'
+                || ($period->released_at !== null && Date::parse($period->released_at)->lte(now()))) {
+                throw ValidationException::withMessages([$field => 'Closed or released payroll periods and their records cannot be changed or deleted.']);
+            }
+        }
     }
 
     /**

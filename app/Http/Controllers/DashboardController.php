@@ -80,18 +80,27 @@ class DashboardController extends Controller
         ]);
     }
 
-    /** @return list<array{employeeNumber: string, name: string, kind: string, expiresAt: string}> */
+    /** @return list<array{employeeNumber: string, name: string, lockedAt: string}> */
     private function employeeLockouts(): array
     {
-        return User::query()->with('employee:id,employee_number')
+        $accounts = User::query()->with('employee:id,employee_number')
             ->whereHas('role', fn ($role) => $role->where('name', 'Employee'))
             ->whereHas('employee')->where('is_active', true)->whereNotNull('locked_at')->latest('locked_at')
-            ->get(['id', 'name', 'employee_id', 'locked_at'])
-            ->map(fn (User $account) => [
-                'employeeNumber' => $account->employee->employee_number,
+            ->get(['id', 'name', 'employee_id', 'locked_at']);
+        $lockouts = [];
+        foreach ($accounts as $account) {
+            $employee = $account->employee;
+            if ($employee === null || $account->locked_at === null) {
+                continue;
+            }
+            $lockouts[] = [
+                'employeeNumber' => $employee->employee_number,
                 'name' => $account->name,
                 'lockedAt' => $account->locked_at->toIso8601String(),
-            ])->all();
+            ];
+        }
+
+        return $lockouts;
     }
 
     /** @return array{label: string, value: string} */

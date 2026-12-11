@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
+/** @phpstan-import-type ResolvedSchedule from ScheduleResolver */
 class EmployeeAttendanceMonth
 {
     public function __construct(
@@ -18,7 +19,10 @@ class EmployeeAttendanceMonth
         private PunchClassifier $classifier,
     ) {}
 
-    /** @param list<string> $openStatuses */
+    /**
+     * @param  list<string>  $openStatuses
+     * @return array<string, mixed>
+     */
     public function forEmployee(Employee $employee, string $month, array $openStatuses): array
     {
         $start = Carbon::parse($month.'-01');
@@ -31,26 +35,10 @@ class EmployeeAttendanceMonth
         $corrections = $employee->attendanceCorrections()->forWorkDates($from, $to)
             ->with('attendanceRecord:id,attendance_date')->latest('id')->get()
             ->groupBy(fn (AttendanceCorrection $row): string => $row->work_date
-                ?? $row->attendanceRecord?->attendance_date ?? substr($row->proposed_time_in ?? '', 0, 10));
+                ?? $row->attendanceRecord->attendance_date ?? substr($row->proposed_time_in ?? '', 0, 10));
 
-        $earlyDays = $this->attendance->earlyDays();
-        $lateDays = $this->attendance->lateDays();
-        $firstPunchDate = $start->copy()->subDays($earlyDays);
-        $lastPunchDate = $end->copy()->addDays($lateDays);
-        $firstSchedule = $firstPunchDate->copy()->subDays($lateDays)->toDateString();
-        $lastSchedule = $lastPunchDate->copy()->addDays($earlyDays)->toDateString();
-        $schedules = $this->schedules->forPeriod($employee->id, $firstSchedule, $lastSchedule);
-        $windows = [];
-        foreach (Carbon::parse($firstSchedule)->daysUntil($lastSchedule) as $date) {
-            $key = $date->toDateString();
-            $windows[$key] = isset($schedules[$key]) ? $this->classifier->boundaries($key, $schedules[$key]) : null;
-        }
-        $punches = AttendancePunch::query()->included()->ownedBy($employee->id)
-            ->whereBetween('punched_at', [$firstPunchDate->startOfDay(), $lastPunchDate->endOfDay()])
-            ->orderBy('punched_at')->orderBy('id')->pluck('punched_at')
-            ->groupBy(function (string $timestamp) use ($employee, &$windows): string {
-                return $this->attendance->workDateFor($employee->id, $timestamp, $windows);
-            });
+        $schedules = $this->schedules->forPeriod($employee->id, $from, $to);
+        $punches = $this->attendance->recordedPunchesByWorkDate($employee->id, $from, $to);
 
         $punctuality = config('attendance.self_service_punctuality');
         $days = [];
@@ -58,7 +46,7 @@ class EmployeeAttendanceMonth
         for ($date = $end->copy()->startOfDay(); $date->gte($start); $date->subDay()) {
             $key = $date->toDateString();
             $record = $manual->get($key);
-            $timestamps = $punches->get($key, collect())->all();
+            $timestamps = $punches[$key] ?? [];
             $requests = $corrections->get($key, collect());
             if ($record === null && $timestamps === [] && $requests->isEmpty()) {
                 continue;
@@ -93,8 +81,10 @@ class EmployeeAttendanceMonth
 
     /**
      * @param  list<string>  $timestamps
+     * @param  ResolvedSchedule|null  $schedule
      * @param  Collection<int, AttendanceCorrection>  $requests
      * @param  Collection<int, AttendanceCorrection>  $pending
+     * @return array<string, mixed>
      */
     private function day(string $date, ?AttendanceRecord $record, array $timestamps, ?array $schedule, Collection $requests, Collection $pending, bool $punctuality): array
     {
@@ -118,7 +108,7 @@ class EmployeeAttendanceMonth
         ], true);
         $minutes = match (true) {
             $offDuty || $missing !== [] => null,
-            $manual => $record->total_hours === null ? null : (int) round($record->total_hours * 60),
+            $manual => (int) round($record->total_hours * 60),
             default => $this->workedMinutes($slots),
         };
         $review = match (true) {
@@ -176,7 +166,13 @@ class EmployeeAttendanceMonth
     /** @param array<string, string|null> $slots */
     private function workedMinutes(array $slots): ?int
     {
-        $ordered = array_values(array_map(fn (string $time): int => Carbon::parse($time)->timestamp, $slots));
+        $ordered = [];
+        foreach ($slots as $time) {
+            if ($time === null) {
+                return null;
+            }
+            $ordered[] = Carbon::parse($time)->getTimestamp();
+        }
         [$amIn, $amOut, $pmIn, $pmOut] = $ordered;
 
         return $amIn <= $amOut && $amOut <= $pmIn && $pmIn <= $pmOut

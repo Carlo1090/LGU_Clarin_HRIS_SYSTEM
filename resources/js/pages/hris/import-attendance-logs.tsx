@@ -670,6 +670,7 @@ export default function ImportAttendanceLogs({
                                             'Unassigned'
                                         )}
                                         {canLink &&
+                                            group.biometric_id > 0 &&
                                             group.unlinked_count > 0 && (
                                                 <Link
                                                     href="/hris/employees"

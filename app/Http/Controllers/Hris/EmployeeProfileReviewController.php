@@ -280,10 +280,10 @@ class EmployeeProfileReviewController
 
         return Inertia::render('hris/privacy-notice-settings', [
             'notice' => [
-                'content' => $latestNotice?->content
+                'content' => $latestNotice->content
                     ?? self::setting('employee_profile.privacy_notice') ?? '',
                 'version' => $latestNotice?->version,
-                'isPlaceholder' => $latestNotice?->is_development_placeholder ?? false,
+                'isPlaceholder' => $latestNotice->is_development_placeholder ?? false,
             ],
             'history' => $history,
             'allowDevelopmentPlaceholder' => app()->environment(['local', 'testing']),
@@ -465,18 +465,19 @@ class EmployeeProfileReviewController
         HrisPasswordConfirmation::require($request);
 
         DB::transaction(function () use ($actor, $data): void {
-            $decisions = collect($data['decisions']);
-            if ($decisions->pluck('decision')->unique()->count() !== 1
-                || $decisions->pluck('reason')->map(fn ($reason) => $reason ?? '')->unique()->count() !== 1) {
+            $decisions = $data['decisions'];
+            $reasons = array_map(fn (array $decision) => $decision['reason'] ?? '', $decisions);
+            if (count(array_unique(array_column($decisions, 'decision'))) !== 1
+                || count(array_unique($reasons)) !== 1) {
                 throw ValidationException::withMessages([
                     'decisions' => 'Use one decision and one reason for a single employee batch.',
                 ]);
             }
-            $revisionIds = collect($data['decisions'])->pluck('revision_id')->map(fn ($id): int => (int) $id);
-            $revisionCount = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())->count();
-            $employeeIds = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())
+            $revisionIds = array_map(intval(...), array_column($decisions, 'revision_id'));
+            $revisionCount = Revision::query()->whereIntegerInRaw('id', $revisionIds)->count();
+            $employeeIds = Revision::query()->whereIntegerInRaw('id', $revisionIds)
                 ->distinct()->orderBy('employee_id')->pluck('employee_id');
-            abort_if($revisionCount !== $revisionIds->count(), 404);
+            abort_if($revisionCount !== count($revisionIds), 404);
             if ($employeeIds->count() !== 1) {
                 throw ValidationException::withMessages([
                     'decisions' => 'Review one employee at a time.',
@@ -484,10 +485,10 @@ class EmployeeProfileReviewController
             }
             $employees = Employee::query()->whereIntegerInRaw('id', $employeeIds->all())
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-            $revisions = Revision::query()->whereIntegerInRaw('id', $revisionIds->all())
+            $revisions = Revision::query()->whereIntegerInRaw('id', $revisionIds)
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
-            foreach ($data['decisions'] as $decision) {
+            foreach ($decisions as $decision) {
                 $revision = $revisions->get((int) $decision['revision_id']);
                 abort_if($revision === null, 404);
                 $employee = $employees->get($revision->employee_id);

@@ -97,6 +97,21 @@ test('attendance logs import directly on selection, reject malformed rows, and s
         ->where('punches.data.2.punched_at', '2026-10-20 17:00:00'));
 });
 
+test('an import retains counts and details for unlinked device user zero', function () {
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $url = '/hris/attendance/logs';
+    $this->actingAs($hr)->post($url, [
+        'file' => UploadedFile::fake()->createWithContent('zero.dat', "0\t2026-10-19 08:00:00\t1\t0\t1\t0\n"),
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    $this->get($url.'?unassigned=1&biometric_id=0')->assertInertia(fn (Assert $page) => $page
+        ->has('groups.data', 1)
+        ->where('groups.data.0.biometric_id', 0)
+        ->where('groups.data.0.punch_count', 1)
+        ->where('groups.data.0.unlinked_count', 1)
+        ->where('punches.data.0.punched_at', '2026-10-19 08:00:00'));
+});
+
 test('an overnight out punch imported separately recomputes the shift start date', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['biometric_id' => 15]);

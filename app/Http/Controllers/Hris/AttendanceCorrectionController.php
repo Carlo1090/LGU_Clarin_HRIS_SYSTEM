@@ -58,7 +58,8 @@ class AttendanceCorrectionController extends Controller
         }
         $flagged = $employee ? $attendance->reviewSummary($employee, $from, $to)['flagged'] : [];
         $selectedDate = $filters['date'] ?? null;
-        if ($employee && $selectedDate && substr($selectedDate, 0, 7) === $month && DailyPunchDisplay::hasProblemOn($employee->id, $selectedDate)) {
+        if ($employee && $selectedDate && ! isset($flagged[$selectedDate]) && substr($selectedDate, 0, 7) === $month
+            && DailyPunchDisplay::isProblem(count($attendance->employeeDay($employee->id, $selectedDate)['punches']))) {
             $flagged[$selectedDate] = 'incomplete';
         }
         $punches = [];
@@ -113,11 +114,12 @@ class AttendanceCorrectionController extends Controller
         $user = $request->user();
         abort_unless(self::available($user) && $user->role?->name !== 'HRMO Head', 403);
         $self = $user->role?->name === 'Employee';
+        $localNow = now(config('attendance.timezone'));
         $data = $request->validate([
             'employee' => [$self ? 'nullable' : 'required', 'integer', 'min:1'],
-            'work_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'work_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$localNow->toDateString()],
             'slot' => ['required', Rule::in(AttendanceCorrection::SLOTS)],
-            'proposed_at' => ['required', 'date_format:Y-m-d\TH:i', 'before_or_equal:now'],
+            'proposed_at' => ['required', 'date_format:Y-m-d\TH:i', 'before_or_equal:'.$localNow->format('Y-m-d\TH:i')],
             'reason' => ['required', 'string', 'max:2000'],
             'evidence' => ['nullable', 'string', 'max:2000'],
         ]);
@@ -135,15 +137,15 @@ class AttendanceCorrectionController extends Controller
                     throw ValidationException::withMessages(['proposed_at' => 'Use the work date or a time within the scheduled shift window.']);
                 }
             }
+            $raw = $attendance->employeeDay($owner->id, $date)['punches'];
             if (! isset($attendance->reviewSummary($owner, $date, $date)['flagged'][$date])
-                && ! DailyPunchDisplay::hasProblemOn($employeeId, $date)) {
+                && ! DailyPunchDisplay::isProblem(count($raw))) {
                 throw ValidationException::withMessages(['work_date' => 'Choose a flagged attendance day.']);
             }
             if ($owner->attendanceCorrections()->where('work_date', $date)->where('slot', $data['slot'])
                 ->whereIn('status', self::OPEN_STATUSES)->exists()) {
                 throw ValidationException::withMessages(['slot' => 'This slot already has a pending request.']);
             }
-            $raw = $attendance->employeeDay($owner->id, $date)['punches'];
             if (! collect($raw)->contains('slot', $data['slot']) && blank($data['evidence'] ?? null)) {
                 throw ValidationException::withMessages(['evidence' => 'No raw punch on record for this slot. Enter an evidence or memo reference.']);
             }

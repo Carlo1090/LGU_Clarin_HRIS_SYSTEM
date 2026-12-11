@@ -226,7 +226,8 @@ export default function CreateLeaveApplication({
                                                 {name}
                                                 {(description || reference) && (
                                                     <small className="ml-1 text-muted-foreground">
-                                                        {description || `(${reference})`}
+                                                        {description ||
+                                                            `(${reference})`}
                                                     </small>
                                                 )}
                                             </span>

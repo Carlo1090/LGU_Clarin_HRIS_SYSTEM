@@ -247,6 +247,37 @@ class AttendanceRecomputer
         return array_values($dates);
     }
 
+    /** @return array<string, list<string>> */
+    public function recordedPunchesByWorkDate(int $employeeId, string $from, string $to): array
+    {
+        $earlyDays = $this->earlyDays();
+        $lateDays = $this->lateDays();
+        $firstPunchDate = Carbon::parse($from)->subDays($earlyDays);
+        $lastPunchDate = Carbon::parse($to)->addDays($lateDays);
+        $firstSchedule = $firstPunchDate->copy()->subDays($lateDays)->toDateString();
+        $lastSchedule = $lastPunchDate->copy()->addDays($earlyDays)->toDateString();
+        $schedules = $this->resolver->forPeriod($employeeId, $firstSchedule, $lastSchedule);
+        $windows = [];
+        foreach (Carbon::parse($firstSchedule)->daysUntil($lastSchedule) as $date) {
+            $key = $date->toDateString();
+            $windows[$key] = isset($schedules[$key]) ? $this->classifier->boundaries($key, $schedules[$key]) : null;
+        }
+
+        $days = [];
+        $punches = AttendancePunch::query()->included()->ownedBy($employeeId)
+            ->where('punched_at', '>=', $firstPunchDate->toDateString().' 00:00:00')
+            ->where('punched_at', '<', $lastPunchDate->addDay()->toDateString().' 00:00:00')
+            ->orderBy('punched_at')->orderBy('id')->pluck('punched_at');
+        foreach ($punches as $timestamp) {
+            $date = $this->workDateFor($employeeId, $timestamp, $windows);
+            if ($date >= $from && $date <= $to) {
+                $days[$date][] = $timestamp;
+            }
+        }
+
+        return $days;
+    }
+
     /** @param array<string, array<string, Carbon>|null> $windows */
     public function workDateFor(int $employeeId, string $timestamp, array &$windows): string
     {

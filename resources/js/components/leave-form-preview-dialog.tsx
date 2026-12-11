@@ -543,7 +543,10 @@ export default function LeaveFormPreviewDialog({
                         {submitted.actions}
                     </div>
                 )}
-                <LeaveFormPreview draft={draft} submitted={Boolean(submitted)} />
+                <LeaveFormPreview
+                    draft={draft}
+                    submitted={Boolean(submitted)}
+                />
             </DialogContent>
         </Dialog>
     );

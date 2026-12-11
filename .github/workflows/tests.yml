@@ -57,6 +57,9 @@ jobs:
       - name: TypeScript
         run: npm run types:check
 
+      - name: Frontend tests
+        run: npx vp test run
+
       - name: PHP formatting
         run: composer lint:check
 

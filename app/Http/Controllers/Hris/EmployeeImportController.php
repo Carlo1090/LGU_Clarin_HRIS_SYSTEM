@@ -78,7 +78,7 @@ class EmployeeImportController
             'status_options' => ['required', 'array', 'min:1', 'max:8'],
             'status_options.*' => ['required', 'string', 'max:30', 'not_regex:/,/'],
         ]);
-        $statuses = array_map(trim(...), $input['status_options']);
+        $statuses = array_map(trim(...), array_values($input['status_options']));
         if (in_array('', $statuses, true) || count(array_unique($statuses)) !== count($statuses)) {
             throw ValidationException::withMessages(['status_options' => 'Enter distinct status names without blank values.']);
         }

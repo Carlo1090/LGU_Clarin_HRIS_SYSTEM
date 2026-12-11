@@ -158,7 +158,7 @@ class AttendanceLogImportController
             ->simplePaginate(20, ['machine_user_id'], 'group_page')
             ->withQueryString();
 
-        $ids = $groupIds->getCollection()->pluck('machine_user_id')->filter()->unique()->values();
+        $ids = $groupIds->getCollection()->pluck('machine_user_id')->unique()->values();
         $ownerSql = AttendancePunch::employeeIdSql();
         $stats = $ids->isEmpty()
             ? collect()

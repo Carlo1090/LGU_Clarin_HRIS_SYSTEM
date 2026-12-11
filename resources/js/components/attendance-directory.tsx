@@ -242,9 +242,12 @@ export default function AttendanceDirectory({
                                                 href={`/hris/attendance/dtr/${employee.id}`}
                                                 data={{
                                                     ...(selectedMonth
-                                                        ? { month: selectedMonth }
+                                                        ? {
+                                                              month: selectedMonth,
+                                                          }
                                                         : {}),
-                                                    ...(period === 'first' || period === 'second'
+                                                    ...(period === 'first' ||
+                                                    period === 'second'
                                                         ? { period }
                                                         : {}),
                                                 }}

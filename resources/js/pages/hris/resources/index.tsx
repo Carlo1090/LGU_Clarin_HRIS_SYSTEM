@@ -368,7 +368,12 @@ function ResourceRecords({
                     : undefined,
             )
         ) {
-            router.delete(`/hris/${resource}/${row.id}`);
+            router.delete(`/hris/${resource}/${row.id}`, {
+                onError: (errors) =>
+                    feedback.error(
+                        errors.record ?? 'Record could not be deleted',
+                    ),
+            });
         }
     };
 
@@ -377,14 +382,13 @@ function ResourceRecords({
         if (
             resource === 'leave-applications' &&
             field.name === 'status' &&
-            ['pending', 'department_reviewed', 'hr_validated'].includes(String(value))
+            ['pending', 'department_reviewed', 'hr_validated'].includes(
+                String(value),
+            )
         ) {
             return 'Awaiting approval';
         }
-        if (
-            resource === 'leave-applications' &&
-            field.name === 'status'
-        ) {
+        if (resource === 'leave-applications' && field.name === 'status') {
             return String(value).replaceAll('_', ' ');
         }
         if (resource === 'employees' && isSexField(field.name)) {
@@ -454,7 +458,8 @@ function ResourceRecords({
                                         <Alert className="border-red-500/60 bg-red-50 dark:bg-red-950/40">
                                             <CircleAlert aria-hidden="true" />
                                             <AlertTitle>
-                                                {reviewError.decision === 'advance'
+                                                {reviewError.decision ===
+                                                'advance'
                                                     ? 'Approval blocked'
                                                     : 'Rejection blocked'}
                                             </AlertTitle>
@@ -1071,11 +1076,19 @@ function ResourceRecords({
                                         key={status}
                                         asChild
                                         size="sm"
-                                        variant={leaveStatus === status ? 'default' : 'outline'}
+                                        variant={
+                                            leaveStatus === status
+                                                ? 'default'
+                                                : 'outline'
+                                        }
                                     >
                                         <Link
                                             href={`/hris/leave-applications?status=${status}`}
-                                            aria-current={leaveStatus === status ? 'page' : undefined}
+                                            aria-current={
+                                                leaveStatus === status
+                                                    ? 'page'
+                                                    : undefined
+                                            }
                                             className="capitalize"
                                         >
                                             {status}

@@ -151,7 +151,7 @@ test('profile review lists employees and keeps every employee field together acr
     ]);
 
     for ($index = 0; $index < 21; $index++) {
-        $employee = Employee::factory()->create();
+        $employee = Employee::factory()->create(['employee_number' => sprintf('REVIEW-%02d', $index)]);
         $owner = User::factory()->for($employee)->create([
             'role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id,
         ]);

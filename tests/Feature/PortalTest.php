@@ -130,6 +130,40 @@ test('the monthly attendance endpoint assigns overnight punches to their work da
         ->assertJsonPath('days.0.undertime_minutes', 5)
         ->assertJsonPath('meta.last_import_date', '2026-11-01');
     $this->getJson($path.'?month=2026-11')->assertOk()->assertJsonCount(0, 'days');
+
+    $dtr = "/hris/attendance/dtr/{$employee->id}";
+    $this->getJson($dtr)->assertOk()
+        ->assertJsonPath('month', '2026-10')
+        ->assertJsonPath('records.31.amIn', '20:10')
+        ->assertJsonPath('records.31.pmOut', '04:55')
+        ->assertJsonPath('punchTimes.31', ['20:10:00', '23:30:00', '00:30:00', '04:55:00'])
+        ->assertJsonMissingPath('punchProblems.31');
+    $this->getJson($dtr.'?month=2026-11')->assertOk()->assertJsonMissingPath('punchTimes.1');
+});
+
+test('attendance corrections use device-local time for the same day and reject future times', function () {
+    $this->travelTo(Carbon::parse('2026-11-25 22:00:00 UTC'));
+    $role = Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
+    $user = User::factory()->for($role)->create();
+    $employee = Employee::factory()->create([
+        'user_id' => $user->id, 'biometric_id' => 1090, 'profile_review_status' => 'approved',
+    ]);
+    $user->forceFill(['employee_id' => $employee->id])->save();
+    $import = AttendanceImport::create(['file_name' => 'early-shift.dat', 'status' => 'completed']);
+    AttendancePunch::create([
+        'attendance_import_id' => $import->id, 'biometric_id' => 1090,
+        'machine_user_id' => 1090, 'punched_at' => '2026-11-26 05:00:00',
+    ]);
+    $path = '/hris/attendance/corrections';
+    $request = [
+        'work_date' => '2026-11-26', 'slot' => 'am_in', 'proposed_at' => '2026-11-26T05:30',
+        'reason' => 'Entry time needs correction', 'evidence' => 'Memo for early shift',
+    ];
+
+    $this->actingAs($user)->post($path, array_replace($request, ['proposed_at' => '2026-11-26T06:01']))
+        ->assertSessionHasErrors('proposed_at');
+    $this->post($path, $request)->assertRedirect($path.'?month=2026-11');
+    $this->assertDatabaseHas('attendance_corrections', ['employee_id' => $employee->id, 'proposed_at' => '2026-11-26 05:30:00']);
 });
 
 test('HR navigation includes attendance records and omits a separate corrections entry', function () {
@@ -301,6 +335,7 @@ test('employees can submit pending leave for themselves and cannot submit overla
         'end_date' => '2026-11-24',
         'days_requested' => 2,
         'reason' => 'Personal leave',
+        'commutation' => true,
         'employee_id' => $other->id,
         'status' => 'approved',
     ];
@@ -310,6 +345,7 @@ test('employees can submit pending leave for themselves and cannot submit overla
         'employee_id' => $employee->id,
         'status' => 'pending',
         'approved_by' => null,
+        'commutation' => true,
     ]);
     $this->post($url, $data)->assertSessionHasErrors('start_date');
     $this->assertDatabaseCount('leave_applications', 1);

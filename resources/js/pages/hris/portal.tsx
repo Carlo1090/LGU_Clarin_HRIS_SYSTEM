@@ -20,7 +20,9 @@ type Props = {
     } | null;
     profile?: Cell[] | null;
     missingEmployee?: boolean;
-    leaveTypes?: { id: number; name: string; description: string | null }[] | null;
+    leaveTypes?:
+        | { id: number; name: string; description: string | null }[]
+        | null;
     leaveApplicant?: LeaveApplicant | null;
     filingDate?: string | null;
 };
@@ -148,7 +150,8 @@ function LeaveRequestForm({
                                             {name}
                                             {(description || reference) && (
                                                 <small className="ml-1 text-muted-foreground">
-                                                    {description || `(${reference})`}
+                                                    {description ||
+                                                        `(${reference})`}
                                                 </small>
                                             )}
                                         </span>

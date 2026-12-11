@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Attendance\Models\AttendanceDaily;
+use App\Attendance\Services\AttendanceRecomputer;
 use App\Attendance\Services\DailyPunchDisplay;
 use App\Attendance\Services\PunchClassifier;
 use App\Attendance\Services\ScheduleResolver;
@@ -25,7 +26,7 @@ class DailyTimeRecordController extends Controller
 {
     private const MAYOR_NAME_SETTING = 'attendance.dtr_mayor_name';
 
-    public function __invoke(Request $request, Employee $employee, ScheduleResolver $schedules, PunchClassifier $classifier): Response|JsonResponse
+    public function __invoke(Request $request, Employee $employee, ScheduleResolver $schedules, PunchClassifier $classifier, AttendanceRecomputer $attendanceDays): Response|JsonResponse
     {
         $user = $request->user();
         $selfService = $user->role?->name === 'Employee';
@@ -49,15 +50,20 @@ class DailyTimeRecordController extends Controller
         $latestDate = null;
         if ($month === null) {
             $lastPunch = (clone $punches)->max('punched_at');
-            $latestDate = max((clone $attendance)->max('attendance_date'), $lastPunch ? substr($lastPunch, 0, 10) : null);
+            $windows = [];
+            $latestDate = max(
+                (clone $attendance)->max('attendance_date'),
+                $lastPunch ? $attendanceDays->workDateFor($employee->id, $lastPunch, $windows) : null,
+            );
         }
-        $calendar = Date::parse($month ? $month.'-01' : ($latestDate ?? now()))->startOfMonth();
+        $calendar = Date::parse($month ? $month.'-01' : ($latestDate ?? now(config('attendance.timezone'))))->startOfMonth();
+        $from = $calendar->toDateString();
+        $to = $calendar->endOfMonth()->toDateString();
+        $punchesByDate = $attendanceDays->recordedPunchesByWorkDate($employee->id, $from, $to);
         if ($workspace && ! isset($filters['period'])) {
-            $from = $calendar->toDateString();
-            $to = $calendar->copy()->endOfMonth()->toDateString();
             $latestDate ??= max(
                 (clone $attendance)->whereBetween('attendance_date', [$from, $to])->max('attendance_date'),
-                substr((string) (clone $punches)->whereBetween('punched_at', [$from.' 00:00:00', $to.' 23:59:59'])->max('punched_at'), 0, 10),
+                $punchesByDate === [] ? null : max(array_keys($punchesByDate)),
             );
             $period = $latestDate && (int) substr($latestDate, -2) <= 15 ? 'first' : 'second';
         }
@@ -88,10 +94,11 @@ class DailyTimeRecordController extends Controller
                 'remarks' => $record->status === 'present' ? null : ucfirst(str_replace('_', ' ', $record->status)),
             ])->all();
 
-        $punchTimes = $punches->whereBetween('punched_at', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
-            ->orderBy('punched_at')->pluck('punched_at')
-            ->groupBy(fn (string $time) => (int) substr($time, 8, 2))
-            ->map(fn ($times) => array_values($times->map(fn (string $time) => substr($time, 11, 8))->all()));
+        $punchTimes = collect($punchesByDate)
+            ->filter(fn (array $times, string $date) => $date >= $startDate && $date <= $endDate)
+            ->mapWithKeys(fn (array $times, string $date) => [
+                (int) substr($date, 8, 2) => array_map(fn (string $time) => substr($time, 11, 8), $times),
+            ]);
         $punchProblems = [];
         foreach ($punchTimes as $day => $times) {
             $slots = DailyPunchDisplay::slots($times);
@@ -163,7 +170,7 @@ class DailyTimeRecordController extends Controller
         $reviewSlots = [];
         foreach (array_keys($punchProblems) as $day) {
             $date = $calendar->copy()->day($day)->toDateString();
-            $punchesForDay = array_map(fn (string $time) => ['punched_at' => $date.' '.$time], $punchTimes->get($day));
+            $punchesForDay = array_map(fn (string $time) => ['punched_at' => $time], $punchesByDate[$date]);
             // Use standard daytime slots for the preview when no work schedule is assigned.
             $schedule = $assigned[$date] ?? PunchClassifier::DAYTIME_REFERENCE;
             $slots = $classifier->classify($punchesForDay, $schedule, $date)['slots'];
