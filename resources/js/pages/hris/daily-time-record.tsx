@@ -14,11 +14,7 @@ export default function DailyTimeRecord(data: DailyTimeRecordData) {
         <main
             className={`workspace-dtr mx-auto p-4 sm:p-8 print:max-w-none print:p-0 ${data.workspace ? 'min-h-screen max-w-6xl bg-muted/50 print:min-h-0 print:bg-white' : 'max-w-3xl'}`}
         >
-            <Head
-                title={
-                    data.demo ? 'Daily Time Record Demo' : 'Daily Time Record'
-                }
-            />
+            <Head title="Daily Time Record" />
             {data.workspace ? (
                 <EmployeeDtr
                     key={`${data.previewUrl}-${data.month}-${data.period}`}

@@ -11,6 +11,7 @@ use App\Models\AttendanceCorrection;
 use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\User;
+use App\Support\AttendanceWorkspace;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -106,6 +107,8 @@ class AttendanceCorrectionController extends Controller
             'canFile' => $canFile,
             'rawSlots' => (object) $rawSlots,
             'canManageAttendance' => $user->can('manage-hris-resource', 'attendance'),
+            'workspacePending' => fn () => $user->can('manage-hris-resource', 'attendance')
+                ? AttendanceWorkspace::pending($from, $to) : null,
         ]);
     }
 

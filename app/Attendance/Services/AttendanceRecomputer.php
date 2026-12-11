@@ -123,6 +123,9 @@ class AttendanceRecomputer
      *     flags: array<string,mixed>,
      *     slots: array<string,string|null>,
      *     status: 'complete'|'incomplete'|'absent'|'no_schedule',
+     *     late_minutes_am: int,
+     *     late_minutes_pm: int,
+     *     undertime_minutes: int,
      *     schedule_source: 'override'|'department'|null,
      *     schedule_id: int|null,
      *     ...<string, mixed>
@@ -193,19 +196,23 @@ class AttendanceRecomputer
 
     /**
      * @param  Collection<int, AttendanceDaily>|null  $daily
-     * @return array{complete:int, flagged:array<string,string>}
+     * @param  list<string>|null  $workDates
+     * @return array{complete:int, present:int, flagged:array<string,string>, late_minutes:int|null, undertime_minutes:int|null}
      */
-    public function reviewSummary(Employee $employee, string $from, string $to, ?Collection $daily = null): array
+    public function reviewSummary(Employee $employee, string $from, string $to, ?Collection $daily = null, ?array $workDates = null): array
     {
         $manual = ($employee->relationLoaded('attendanceRecords') ? $employee->attendanceRecords
             : $employee->attendanceRecords()->whereBetween('attendance_date', [$from, $to])->latest('id')->get())
             ->unique('attendance_date')->keyBy('attendance_date');
         $stored = ($daily ?? AttendanceDaily::where('employee_id', $employee->id)->whereBetween('work_date', [$from, $to])->get())
             ->keyBy(fn (AttendanceDaily $day): string => $day->work_date->toDateString());
+        $punchedDays = array_flip($workDates ?? $this->recordedWorkDates($employee->id, $from, $to));
         $dates = array_unique([...$manual->keys(), ...$stored->filter(fn (AttendanceDaily $day) => $day->status === 'absent' || ! empty($day->flags['correction_slots']))->keys(),
-            ...$this->recordedWorkDates($employee->id, $from, $to)]);
+            ...array_keys($punchedDays)]);
         $complete = 0;
+        $present = 0;
         $flagged = [];
+        $late = $undertime = null;
         foreach ($dates as $date) {
             $record = $manual->get($date);
             $calculated = $stored->get($date);
@@ -216,17 +223,33 @@ class AttendanceRecomputer
                 }
                 $status = $record->time_in && $record->time_out ? 'complete' : 'incomplete';
             } else {
-                $status = $calculated->status ?? $this->employeeDay($employee->id, $date)['status'];
+                $day = $calculated ?? $this->employeeDay($employee->id, $date);
+                $status = $day['status'];
+                if ($status !== 'no_schedule' && ($day['late_minutes_am'] !== null || $day['late_minutes_pm'] !== null)) {
+                    $late = ($late ?? 0) + ($day['late_minutes_am'] ?? 0) + ($day['late_minutes_pm'] ?? 0);
+                }
+                if ($status !== 'no_schedule' && $day['undertime_minutes'] !== null) {
+                    $undertime = ($undertime ?? 0) + $day['undertime_minutes'];
+                }
             }
             if ($status === 'complete') {
                 $complete++;
             } elseif (in_array($status, ['incomplete', 'absent', 'no_schedule'], true)) {
                 $flagged[$date] = $status;
             }
+            if ($status === 'complete' || ($status !== 'absent' && (isset($punchedDays[$date]) || $record?->time_in || $record?->time_out))) {
+                $present++;
+            }
         }
         ksort($flagged);
 
-        return ['complete' => $complete, 'flagged' => $flagged];
+        return [
+            'complete' => $complete,
+            'present' => $present,
+            'flagged' => $flagged,
+            'late_minutes' => $late === null ? null : (int) $late,
+            'undertime_minutes' => $undertime === null ? null : (int) $undertime,
+        ];
     }
 
     /** @return list<string> */
@@ -247,8 +270,11 @@ class AttendanceRecomputer
         return array_values($dates);
     }
 
-    /** @return array<string, list<string>> */
-    public function recordedPunchesByWorkDate(int $employeeId, string $from, string $to): array
+    /**
+     * @param  iterable<string>|null  $timestamps  Included, time-ordered punches within the padded work-date range.
+     * @return array<string, list<string>>
+     */
+    public function recordedPunchesByWorkDate(int $employeeId, string $from, string $to, ?iterable $timestamps = null): array
     {
         $earlyDays = $this->earlyDays();
         $lateDays = $this->lateDays();
@@ -264,7 +290,7 @@ class AttendanceRecomputer
         }
 
         $days = [];
-        $punches = AttendancePunch::query()->included()->ownedBy($employeeId)
+        $punches = $timestamps ?? AttendancePunch::query()->included()->ownedBy($employeeId)
             ->where('punched_at', '>=', $firstPunchDate->toDateString().' 00:00:00')
             ->where('punched_at', '<', $lastPunchDate->addDay()->toDateString().' 00:00:00')
             ->orderBy('punched_at')->orderBy('id')->pluck('punched_at');

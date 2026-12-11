@@ -1,302 +1,437 @@
-import { DirectorySearch } from '@/components/table-search';
-import { WorkspaceMetrics } from '@/components/workspace-metrics';
-import { Form, Head, Link, usePage } from '@inertiajs/react';
+import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import {
-    CalendarCheck2,
-    CalendarClock,
-    CalendarMinus,
-    UsersRound,
-} from 'lucide-react';
-import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
+    AttendanceMonthSelect,
+    AttendanceSearch,
+    attendanceSelectClass,
+    attendanceStatusStyles,
+    useAttendanceCopy,
+} from '@/components/attendance-workspace-controls';
+import { AttendanceWorkspaceTabs } from '@/components/attendance-workspace-header';
 import RecordPagination, {
     type RecordPageLink,
 } from '@/components/record-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import PersonAvatar from '@/components/person-avatar';
-import { attendanceStatusLabel } from '@/lib/attendance-status';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { CircleAlert } from 'lucide-react';
+import { useState } from 'react';
 
+type Status = 'complete' | 'review' | 'empty';
+type Filters = { q: string; workplace: number | null; status: Status | '' };
 type EmployeeAttendance = {
     id: number;
     name: string;
     employee_number: string;
-    avatar?: string | null;
     department: string | null;
-    attendance_complete_days: number;
-    attendance_review_days: number;
+    status: Status;
+    present_days: number;
+    missing_days: number;
+    late_minutes: number | null;
+    undertime_minutes: number | null;
     requests_pending: number;
-    review_days: { date: string; finding: string | null; state: string }[];
 };
 
 export type AttendanceDirectoryProps = {
     attendanceDirectory: true;
     title: string;
     attendanceMonth: string;
+    months: string[];
     canManageAttendance: boolean;
     unlinkedMachineIds: number;
-    records: {
-        data: EmployeeAttendance[];
-        from: number | null;
-        to: number | null;
-        total: number;
-        links: RecordPageLink[];
-    };
+    statusCounts: Record<Status | 'all', number>;
+    pendingCount: number;
+    workplaces: { id: number; name: string }[];
+    filters: Filters;
+    records: { data: EmployeeAttendance[]; links: RecordPageLink[] };
 };
 
-const statuses = {
-    complete: {
-        label: 'Complete logs',
-        icon: CalendarCheck2,
-        badge: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
-    },
-    review: {
-        label: 'Employees with flagged days',
-        icon: CalendarClock,
-        badge: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
-    },
-    empty: {
-        label: 'No work logs',
-        icon: CalendarMinus,
-        badge: 'bg-muted text-muted-foreground',
-    },
-};
-
-function statusFor(employee: EmployeeAttendance): keyof typeof statuses {
-    if (employee.attendance_review_days > 0) return 'review';
-    if (employee.attendance_complete_days > 0) return 'complete';
-    return 'empty';
-}
+const path = '/hris/attendance';
+const statuses = ['complete', 'review', 'empty'] as const;
+const partialProps = [
+    'attendanceMonth',
+    'filters',
+    'records',
+    'statusCounts',
+    'pendingCount',
+    'unlinkedMachineIds',
+];
 
 export default function AttendanceDirectory({
     title,
     attendanceMonth,
+    months,
     canManageAttendance,
     unlinkedMachineIds,
+    statusCounts,
+    pendingCount,
+    workplaces,
+    filters,
     records,
 }: AttendanceDirectoryProps) {
-    const { url } = usePage();
-    const search = new URL(url, 'http://localhost').searchParams;
-    const selectedMonth = search.has('month_default')
-        ? null
-        : search.get('month');
-    const period = search.get('period');
-    const totals = { complete: 0, review: 0, empty: 0 };
-    for (const employee of records.data) totals[statusFor(employee)]++;
-    const monthLabel = new Intl.DateTimeFormat('en-PH', {
-        month: 'long',
-        year: 'numeric',
-        timeZone: 'UTC',
-    }).format(new Date(attendanceMonth + '-01T00:00:00Z'));
-    const metrics = [
-        {
-            label: 'Employees on this page',
-            icon: UsersRound,
-            count: records.data.length,
-        },
-        ...(['complete', 'review', 'empty'] as const).map((key) => ({
-            ...statuses[key],
-            count: totals[key],
-        })),
-    ];
+    const { t } = useAttendanceCopy();
+    const {
+        url,
+        props: { canViewAttendanceCorrections },
+    } = usePage();
+    const selectedPeriod = new URLSearchParams(url.split('?')[1]).get('period');
+    const period =
+        selectedPeriod === 'first' || selectedPeriod === 'second'
+            ? selectedPeriod
+            : undefined;
+    const [loading, setLoading] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const [pendingFilters, setPendingFilters] = useState<
+        (Filters & { month: string }) | null
+    >(null);
+
+    function filter(change: Partial<Filters & { month: string }>) {
+        const next = {
+            ...(pendingFilters ?? { ...filters, month: attendanceMonth }),
+            ...change,
+        };
+        router.get(
+            path,
+            {
+                month: next.month,
+                q: next.q || undefined,
+                workplace: next.workplace || undefined,
+                status: next.status || undefined,
+                period,
+            },
+            {
+                only: partialProps,
+                preserveScroll: true,
+                preserveState: true,
+                onStart: () => {
+                    setFailed(false);
+                    setLoading(true);
+                    setPendingFilters(next);
+                },
+                onError: () => setFailed(true),
+                onNetworkError: () => {
+                    setFailed(true);
+                },
+                onHttpException: () => {
+                    setFailed(true);
+                },
+                onFinish: () => {
+                    setLoading(false);
+                    setPendingFilters(null);
+                },
+            },
+        );
+    }
+
+    const minutes = (count: number | null) =>
+        count === null ? '—' : count + ' ' + t('minutes');
 
     return (
         <div className="workspace-page">
             <Head title={title} />
-            <AttendanceWorkspaceHeader
+            <header className="flex flex-wrap items-end justify-between gap-3">
+                <h1 className="self-center text-2xl font-semibold tracking-tight">
+                    {title}
+                </h1>
+                <div className="flex flex-wrap items-end gap-3">
+                    <AttendanceMonthSelect
+                        month={pendingFilters?.month ?? attendanceMonth}
+                        months={months}
+                        onChange={(month) => filter({ month })}
+                    />
+                    {canManageAttendance && (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => router.get(path + '/logs')}
+                        >
+                            {t('import_logs')}
+                        </Button>
+                    )}
+                </div>
+            </header>
+            <AttendanceWorkspaceTabs
                 active="records"
                 month={attendanceMonth}
                 canManage={canManageAttendance}
+                pendingCount={pendingCount}
             />
-            <section
-                className="dashboard-metrics-banner"
-                aria-labelledby="attendance-overview"
-            >
-                <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-                    <div>
-                        <h2
-                            id="attendance-overview"
-                            className="text-xl font-semibold tracking-tight"
-                        >
-                            {monthLabel}
-                        </h2>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            Log status for the employees on this page.
-                        </p>
-                        {unlinkedMachineIds > 0 && (
-                            <Link
-                                className="text-sm underline"
-                                href={`/hris/attendance/logs?month=${attendanceMonth}&unassigned=1`}
-                            >
-                                {unlinkedMachineIds} unlinked machine{' '}
-                                {unlinkedMachineIds === 1 ? 'ID' : 'IDs'} this
-                                month
-                            </Link>
-                        )}
+
+            {unlinkedMachineIds > 0 ? (
+                <section
+                    className={
+                        'flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 ' +
+                        attendanceStatusStyles.review
+                    }
+                >
+                    <div className="flex gap-3">
+                        <CircleAlert
+                            aria-hidden="true"
+                            className="mt-0.5 size-5 shrink-0"
+                        />
+                        <div>
+                            <p className="font-semibold">
+                                {t('unlinked_warning', {
+                                    count: unlinkedMachineIds,
+                                })}
+                            </p>
+                            <p className="mt-1 text-sm">{t('unlinked_note')}</p>
+                        </div>
                     </div>
-                    <Form
-                        key={attendanceMonth}
-                        action="/hris/attendance"
-                        method="get"
-                        className="flex max-w-full flex-wrap items-end gap-2"
-                    >
-                        {['q', 'column'].map(
-                            (key) =>
-                                search.has(key) && (
-                                    <input
-                                        key={key}
-                                        type="hidden"
-                                        name={key}
-                                        value={search.get(key) ?? ''}
-                                    />
-                                ),
-                        )}
-                        <label className="grid min-w-0 gap-1 text-xs font-medium">
-                            Attendance month
-                            <Input
-                                name="month"
-                                type="month"
-                                defaultValue={attendanceMonth}
-                                required
-                                className="w-full bg-card"
-                            />
-                        </label>
-                        <Button type="submit" className="dashboard-action">
-                            Show month
+                    {canManageAttendance && (
+                        <Button
+                            type="button"
+                            onClick={() =>
+                                router.get(path + '/logs', {
+                                    month: attendanceMonth,
+                                    unassigned: 1,
+                                })
+                            }
+                        >
+                            {t('link_ids')}
                         </Button>
-                    </Form>
-                </div>
-                <WorkspaceMetrics metrics={metrics} />
-            </section>
+                    )}
+                </section>
+            ) : (
+                <p
+                    className={
+                        'w-fit rounded-md px-3 py-1.5 text-sm ' +
+                        attendanceStatusStyles.complete
+                    }
+                >
+                    {t('all_linked')}
+                </p>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {(['all', ...statuses] as const).map((key) => (
+                    <button
+                        key={key}
+                        type="button"
+                        aria-pressed={(filters.status || 'all') === key}
+                        onClick={() =>
+                            filter({ status: key === 'all' ? '' : key })
+                        }
+                        className="rounded-xl border-2 bg-card p-3 text-left text-sm font-medium hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:border-primary sm:p-4"
+                    >
+                        <span className="block">
+                            {t(key === 'all' ? 'all_employees' : key)}
+                        </span>
+                        <span
+                            className={
+                                'mt-1 block text-2xl font-semibold tabular-nums ' +
+                                (key === 'review'
+                                    ? 'text-amber-800 dark:text-amber-200'
+                                    : '')
+                            }
+                        >
+                            {statusCounts[key]}
+                        </span>
+                    </button>
+                ))}
+            </div>
+
             <section
                 className="workspace-panel overflow-hidden"
-                aria-labelledby="attendance-employees"
+                aria-label={t('overview')}
             >
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-5 sm:px-6">
-                    <h2
-                        id="attendance-employees"
-                        className="text-lg font-semibold tracking-tight"
-                    >
-                        Employee attendance
-                    </h2>
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                        {records.from && records.to
-                            ? `${records.from}–${records.to} of ${records.total} employees`
-                            : `${records.total} employees`}
-                    </span>
+                <div className="flex flex-wrap items-end gap-3 p-4">
+                    <AttendanceSearch
+                        query={filters.q}
+                        label={t('employee_search')}
+                        onSearch={(q) => filter({ q })}
+                    />
+                    <label className="grid max-w-full min-w-32 gap-1 text-sm font-medium">
+                        {t('workplace')}
+                        <select
+                            className={attendanceSelectClass}
+                            value={filters.workplace ?? ''}
+                            onChange={(event) =>
+                                filter({
+                                    workplace:
+                                        Number(event.target.value) || null,
+                                })
+                            }
+                        >
+                            <option value="">{t('all')}</option>
+                            {workplaces.map(({ id, name }) => (
+                                <option key={id} value={id}>
+                                    {name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    <label className="grid min-w-32 gap-1 text-sm font-medium">
+                        {t('status')}
+                        <select
+                            className={attendanceSelectClass}
+                            value={filters.status}
+                            onChange={(event) =>
+                                filter({
+                                    status: event.target
+                                        .value as Filters['status'],
+                                })
+                            }
+                        >
+                            <option value="">{t('all')}</option>
+                            {statuses.map((status) => (
+                                <option key={status} value={status}>
+                                    {t(status)}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
                 </div>
-                <DirectorySearch
-                    columns={[
-                        { name: 'employee', label: 'Employee' },
-                        { name: 'department', label: 'Department' },
-                    ]}
-                    label="Search employee attendance"
-                />
-                {records.data.length > 0 ? (
-                    <ul className="divide-y border-t">
-                        {records.data.map((employee) => {
-                            return (
-                                <li
-                                    key={employee.id}
-                                    className="grid gap-3 px-4 py-4 transition-colors hover:bg-muted/50 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-center sm:px-6"
-                                >
-                                    <div className="flex min-w-0 items-center gap-3">
-                                        <PersonAvatar
-                                            name={employee.name}
-                                            src={employee.avatar}
-                                        />
-                                        <div className="min-w-0">
-                                            <p className="font-semibold break-words">
-                                                {employee.name}
-                                            </p>
-                                            <p className="mt-1 text-xs break-words text-muted-foreground">
-                                                {employee.employee_number} ·{' '}
-                                                {employee.department ??
-                                                    'Unassigned department'}
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <div className="flex flex-wrap gap-1">
-                                        <Badge
-                                            className={
-                                                employee.attendance_review_days
-                                                    ? statuses.review.badge
-                                                    : statuses.empty.badge
-                                            }
-                                        >
-                                            Flagged days ·{' '}
-                                            {employee.attendance_review_days}
-                                        </Badge>
-                                        <Badge variant="outline">
-                                            Requests pending ·{' '}
-                                            {employee.requests_pending}
-                                        </Badge>
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <Button
-                                            asChild
-                                            variant="outline"
-                                            size="sm"
-                                        >
-                                            <Link
-                                                href={`/hris/attendance/dtr/${employee.id}`}
-                                                data={{
-                                                    ...(selectedMonth
-                                                        ? {
-                                                              month: selectedMonth,
-                                                          }
-                                                        : {}),
-                                                    ...(period === 'first' ||
-                                                    period === 'second'
-                                                        ? { period }
-                                                        : {}),
-                                                }}
-                                            >
-                                                View DTR
-                                            </Link>
-                                        </Button>
-                                    </div>
-                                    {employee.review_days.length > 0 && (
-                                        <details className="text-sm sm:col-span-full">
-                                            <summary className="cursor-pointer">
-                                                Day details
-                                            </summary>
-                                            <ul className="mt-2 divide-y rounded-md border px-3">
-                                                {employee.review_days.map(
-                                                    ({
-                                                        date,
-                                                        finding,
-                                                        state,
-                                                    }) => (
-                                                        <li
-                                                            key={date}
-                                                            className="grid gap-1 py-2 sm:grid-cols-3"
-                                                        >
-                                                            <span>{date}</span>
-                                                            <span>
-                                                                {finding
-                                                                    ? attendanceStatusLabel(
-                                                                          finding,
-                                                                      )
-                                                                    : 'Resolved'}
-                                                            </span>
-                                                            <span>{state}</span>
-                                                        </li>
-                                                    ),
-                                                )}
-                                            </ul>
-                                        </details>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
-                ) : (
-                    <p className="border-t p-6 text-sm text-muted-foreground">
-                        No employees found.
+                {loading && (
+                    <p className="px-4 pb-3 text-sm" role="status">
+                        {t('loading')}
                     </p>
                 )}
-                <RecordPagination links={records.links} />
+                {failed && (
+                    <p
+                        className="px-4 pb-3 text-sm text-destructive"
+                        role="alert"
+                    >
+                        {t('load_failed')}
+                    </p>
+                )}
+                <div
+                    role="region"
+                    aria-label={title}
+                    tabIndex={0}
+                    className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                    <table
+                        aria-busy={loading}
+                        className="workspace-record-table w-full min-w-[46rem] text-left text-sm"
+                    >
+                        <thead className="workspace-table-head">
+                            <tr>
+                                {[
+                                    'employee',
+                                    'workplace',
+                                    'present',
+                                    'late',
+                                    'undertime',
+                                    'missing_punches',
+                                    'status',
+                                    'action',
+                                ].map((key) => (
+                                    <th
+                                        key={key}
+                                        scope="col"
+                                        className="py-2 font-semibold whitespace-nowrap"
+                                    >
+                                        {t(key)}
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                            {records.data.map((employee) => {
+                                const dtrQuery = new URLSearchParams({
+                                    month: attendanceMonth,
+                                    ...(period ? { period } : {}),
+                                });
+                                return (
+                                    <tr key={employee.id}>
+                                        <th
+                                            scope="row"
+                                            className="min-w-32 font-semibold"
+                                        >
+                                            {employee.name}
+                                            <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                                                {employee.employee_number}
+                                            </span>
+                                        </th>
+                                        <td>
+                                            {employee.department ??
+                                                t('unassigned_workplace')}
+                                        </td>
+                                        <td className="tabular-nums">
+                                            {employee.present_days}
+                                        </td>
+                                        <td className="whitespace-nowrap tabular-nums">
+                                            {minutes(employee.late_minutes)}
+                                        </td>
+                                        <td className="whitespace-nowrap tabular-nums">
+                                            {minutes(
+                                                employee.undertime_minutes,
+                                            )}
+                                        </td>
+                                        <td className="tabular-nums">
+                                            {employee.missing_days}
+                                        </td>
+                                        <td>
+                                            <Badge
+                                                variant="outline"
+                                                className={
+                                                    attendanceStatusStyles[
+                                                        employee.status
+                                                    ]
+                                                }
+                                            >
+                                                {t(employee.status)}
+                                            </Badge>
+                                            {canViewAttendanceCorrections &&
+                                                employee.requests_pending >
+                                                    0 && (
+                                                    <Link
+                                                        className="mt-1 block text-xs underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+                                                        href={
+                                                            path +
+                                                            '/corrections'
+                                                        }
+                                                        data={{
+                                                            month: attendanceMonth,
+                                                            employee:
+                                                                employee.id,
+                                                        }}
+                                                    >
+                                                        {t('requests_pending', {
+                                                            count: employee.requests_pending,
+                                                        })}
+                                                    </Link>
+                                                )}
+                                        </td>
+                                        <td>
+                                            <DailyTimeRecordDialog
+                                                url={
+                                                    path +
+                                                    '/dtr/' +
+                                                    employee.id +
+                                                    '?' +
+                                                    dtrQuery
+                                                }
+                                                triggerLabel={t('view_dtr')}
+                                            />
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                            {records.data.length === 0 && (
+                                <tr>
+                                    <td
+                                        colSpan={8}
+                                        className="py-6 text-center text-muted-foreground"
+                                    >
+                                        {t('no_employees')}
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+                {records.links.length > 3 && (
+                    <RecordPagination
+                        links={records.links}
+                        labels={{
+                            nav: t('record_pages'),
+                            previous: t('previous'),
+                            next: t('next'),
+                        }}
+                        only={partialProps}
+                    />
+                )}
             </section>
         </div>
     );

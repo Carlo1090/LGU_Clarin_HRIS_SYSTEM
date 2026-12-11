@@ -13,6 +13,7 @@ use App\Models\PayrollPeriod;
 use App\Models\Payslip;
 use App\Models\Position;
 use App\Models\Role;
+use App\Models\TravelOrder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -127,6 +128,50 @@ class HrisResourceTest extends TestCase
                 ->has('records.data', 2)
                 ->where('records.data.0.id', $employee->id));
         $this->getJson("/hris/attendance/dtr/{$withoutEntries->id}")->assertOk();
+    }
+
+    public function test_attendance_filters_and_totals_apply_before_pagination(): void
+    {
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+        $office = Department::factory()->create();
+        Employee::factory()->count(21)->create(['last_name' => 'Adams', 'department_id' => $office->id]);
+        $review = Employee::factory()->create(['first_name' => 'Ana', 'last_name' => 'Zulu', 'department_id' => $office->id]);
+        $complete = Employee::factory()->create(['last_name' => 'Young', 'department_id' => $office->id]);
+        Employee::factory()->create();
+        AttendanceRecord::factory()->for($review)->create([
+            'attendance_date' => '2026-10-15', 'time_in' => '2026-10-15 08:00:00', 'time_out' => null, 'status' => 'incomplete',
+        ]);
+        AttendanceRecord::factory()->for($complete)->create([
+            'attendance_date' => '2026-10-15', 'time_in' => '2026-10-15 08:00:00', 'time_out' => '2026-10-15 17:00:00',
+        ]);
+        TravelOrder::query()->create([
+            'employee_id' => $review->id, 'travel_order_no' => 'TEST-001', 'destination' => 'Test site',
+            'departure_date' => '2026-10-29', 'return_date' => '2026-11-02', 'purpose' => 'Test', 'status' => 'pending',
+        ]);
+        $url = '/hris/attendance?month=2026-10&workplace='.$office->id;
+
+        $this->actingAs($hr)->get($url)->assertInertia(fn ($page) => $page
+            ->has('records.data', 20)->where('records.total', 23)->where('attendanceMonth', '2026-10')
+            ->where('statusCounts', ['all' => 23, 'complete' => 1, 'review' => 1, 'empty' => 21])
+            ->where('pendingCount', 1));
+        $this->get($url.'&status=review')->assertInertia(fn ($page) => $page
+            ->where('filters.status', 'review')->has('records.data', 1)->where('records.data.0.id', $review->id)
+            ->where('records.data.0.present_days', 1)->where('records.data.0.missing_days', 1)
+            ->where('records.data.0.late_minutes', null));
+        $this->get($url.'&status=complete')->assertInertia(fn ($page) => $page
+            ->where('records.total', 1)->where('records.data.0.id', $complete->id));
+        $this->get($url.'&status=empty&page=2')->assertInertia(fn ($page) => $page
+            ->where('records.total', 21)->has('records.data', 1)->where('records.data.0.status', 'empty')
+            ->where('records.prev_page_url', fn ($value) => str_contains($value, 'month=2026-10') && str_contains($value, 'status=empty')));
+        $this->get($url.'&q=Zulu%2C%20Ana')->assertInertia(fn ($page) => $page
+            ->has('records.data', 1)->where('records.data.0.id', $review->id));
+
+        $this->get('/hris/attendance?month=2026-11&status=review')->assertInertia(fn ($page) => $page
+            ->reloadOnly(['attendanceMonth', 'records', 'statusCounts'], fn ($partial) => $partial
+                ->where('attendanceMonth', '2026-11')->where('records.total', 0)
+                ->where('statusCounts.review', 0)->missing('workplaces')));
+        $this->get('/hris/attendance/corrections?month=2026-11')->assertInertia(fn ($page) => $page
+            ->where('workspacePending.officialBusiness', 1));
     }
 
     public function test_attendance_indicators_count_each_recorded_workday_once_for_the_selected_month(): void

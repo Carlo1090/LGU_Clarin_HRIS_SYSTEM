@@ -91,14 +91,12 @@ function PreviewContent({ url }: { url: string }) {
 
 export default function DailyTimeRecordDialog({
     url,
-    demo = false,
     triggerLabel,
 }: {
     url: string;
-    demo?: boolean;
     triggerLabel?: string;
 }) {
-    const label = demo ? 'View DTR demo' : (triggerLabel ?? 'Preview DTR');
+    const label = triggerLabel ?? 'Preview DTR';
 
     return (
         <Dialog>
@@ -106,11 +104,11 @@ export default function DailyTimeRecordDialog({
                 <Button
                     type="button"
                     variant="outline"
-                    size={demo ? 'default' : triggerLabel ? 'sm' : 'icon'}
+                    size={triggerLabel ? 'sm' : 'icon'}
                     aria-label={label}
                     title={label}
                 >
-                    {demo || triggerLabel ? label : <Eye aria-hidden="true" />}
+                    {triggerLabel ? label : <Eye aria-hidden="true" />}
                 </Button>
             </DialogTrigger>
             <DialogContent
@@ -119,9 +117,7 @@ export default function DailyTimeRecordDialog({
                 className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
             >
                 <DialogTitle className="pr-8 print:hidden">
-                    {demo
-                        ? 'Daily Time Record demo'
-                        : 'Daily Time Record preview'}
+                    Daily Time Record preview
                 </DialogTitle>
                 <PreviewContent url={url} />
             </DialogContent>

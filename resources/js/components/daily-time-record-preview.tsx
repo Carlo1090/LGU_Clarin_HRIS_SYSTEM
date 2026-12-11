@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export type DailyTimeRecordData = {
-    demo?: boolean;
     name: string;
     month?: string;
     period?: 'full' | 'first' | 'second';
@@ -79,7 +78,6 @@ function PrintableDailyTimeRecord({
     officialHours,
     mayorName,
     records,
-    demo,
     punchProblems = {},
     reviewSlots = {},
 }: Omit<DailyTimeRecordData, 'backUrl'>) {
@@ -95,9 +93,7 @@ function PrintableDailyTimeRecord({
 
     return (
         <article>
-            <p className="text-[7pt]">
-                CIVIL SERVICE FORM No. 48{demo && ' · Fictional data'}
-            </p>
+            <p className="text-[7pt]">CIVIL SERVICE FORM No. 48</p>
             <h1 className="my-2 text-center text-[11pt] font-bold">
                 DAILY TIME RECORD
             </h1>
@@ -183,8 +179,7 @@ function PrintableDailyTimeRecord({
                                 <td>{!review && record?.undertimeHours}</td>
                                 <td>{!review && record?.undertimeMinutes}</td>
                                 <td className="break-words">
-                                    {record?.approvedRemark ??
-                                        (demo && record?.remarks)}
+                                    {record?.approvedRemark}
                                     {review && <div>Needs review</div>}
                                 </td>
                             </tr>
@@ -230,7 +225,6 @@ function PrintableDailyTimeRecord({
 }
 
 export default function DailyTimeRecordPreview({
-    demo = false,
     name,
     month,
     period,
@@ -465,7 +459,7 @@ export default function DailyTimeRecordPreview({
                         )}
                     </form>
                 )}
-                {!demo && !workspace && (
+                {!workspace && (
                     <p className="text-sm text-muted-foreground">
                         Manual entries show the recorded arrival and departure.
                         Imported days with four punches fill the four time slots
@@ -490,14 +484,7 @@ export default function DailyTimeRecordPreview({
             >
                 <div className="overflow-x-auto">
                     <article className="mx-auto max-w-xl min-w-[26rem] rounded-md border bg-white px-5 py-7 font-[Arial,sans-serif] text-sm leading-tight text-slate-900 sm:px-8">
-                        <div className="flex justify-between gap-2">
-                            {demo && (
-                                <p className="font-bold">
-                                    Demo Â· Fictional data
-                                </p>
-                            )}
-                            <p className="ml-auto">Civil Service Form No. 48</p>
-                        </div>
+                        <p className="text-right">Civil Service Form No. 48</p>
                         <h1 className="my-4 text-center text-xl font-bold">
                             DAILY TIME RECORD
                         </h1>
@@ -651,13 +638,7 @@ export default function DailyTimeRecordPreview({
                                             </td>
                                             <td className="break-words">
                                                 {record?.remarks && (
-                                                    <span
-                                                        className={
-                                                            demo
-                                                                ? undefined
-                                                                : 'print:hidden'
-                                                        }
-                                                    >
+                                                    <span className="print:hidden">
                                                         {record.remarks}
                                                     </span>
                                                 )}
@@ -718,7 +699,6 @@ export default function DailyTimeRecordPreview({
                         officialHours={officialHours}
                         mayorName={printedMayorName}
                         records={records}
-                        demo={demo}
                         punchProblems={punchProblems}
                         reviewSlots={reviewSlots}
                     />

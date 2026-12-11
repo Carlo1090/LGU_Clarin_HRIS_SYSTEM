@@ -51,7 +51,7 @@ test('attendance log preview resolves linked machine IDs through the employee di
         ->and($preview['unlinked_ids'])->toBe([17]);
 });
 
-test('attendance logs import directly on selection, reject malformed rows, and skip repeated punches on re-upload', function () {
+test('attendance log uploads reject malformed rows and skip repeated punches on re-upload', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $url = '/hris/attendance/logs';
     $file = "     15\t2026-10-19 12:00:00\t1\t2\t1\t0\r\n\r\n15\t2026-10-19 07:10:00\t1\t0\t1\t0\r\n7\t2026-10-18 17:00:00\t0\t1\t2\t3\r\n15\t2026-02-30 07:00:00\t1\t0\t1\t0\r\nx\t2026-10-19 07:00:00\t1\t0\t1\t0\r\n";
@@ -69,6 +69,9 @@ test('attendance logs import directly on selection, reject malformed rows, and s
         'raw_3' => 1, 'raw_4' => 2, 'raw_5' => 1, 'raw_6' => 0,
     ]);
     $this->assertDatabaseHas('audit_logs', ['user_id' => $hr->id, 'action' => 'attendance.logs_imported', 'model_id' => $batch->id]);
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->where('latestImport.message', '3 new punches were added. 2 lines could not be read.')
+        ->where('latestImport.total_lines', 5));
 
     $this->post($url, [
         'file' => UploadedFile::fake()->createWithContent('renamed.dat', $file),
@@ -78,6 +81,9 @@ test('attendance logs import directly on selection, reject malformed rows, and s
     expect(AttendanceImport::query()->where('file_name', 'renamed.dat')->firstOrFail()->recompute_summary)
         ->toBe(['employees_affected' => 0, 'unlinked_machine_ids' => [15, 7], 'date_range' => ['from' => '2026-10-18', 'to' => '2026-10-19']]);
     $this->assertDatabaseCount('attendance_punches', 3);
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->where('latestImport.message', 'No new punches were added. 3 lines were already imported and 2 could not be read.')
+        ->has('groups.data', 2));
 
     $this->post($url, [
         'file' => UploadedFile::fake()->createWithContent('overlap.dat', "15\t2026-10-19 12:00:00\t1\t2\t1\t0\n15\t2026-10-20 17:00:00\t0\t1\t2\t3\n"),
@@ -85,9 +91,16 @@ test('attendance logs import directly on selection, reject malformed rows, and s
     ])->assertSessionHasNoErrors()->assertRedirect();
     $this->assertDatabaseHas('attendance_imports', ['file_name' => 'overlap.dat', 'inserted_count' => 1, 'duplicate_count' => 1]);
     $this->assertDatabaseCount('attendance_punches', 4);
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->where('latestImport.message', '1 new punch was added. 1 line was already imported.'));
+    $this->post($url, [
+        'file' => UploadedFile::fake()->createWithContent('duplicate-only.txt', "15\t2026-10-19 12:00:00\t1\t2\t1\t0\n15\t2026-10-20 17:00:00\t0\t1\t2\t3\n"),
+    ])->assertSessionHasNoErrors()->assertRedirect($url);
 
     $this->get($url.'?unassigned=1&biometric_id=15')->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('hris/import-attendance-logs')
+        ->where('latestImport.message', 'No new punches were added. All 2 lines were already imported earlier.')
+        ->where('unlinkedCount', 2)
         ->has('groups.data', 2)
         ->where('groups.data.0.biometric_id', 7)
         ->where('groups.data.1.biometric_id', 15)
@@ -95,6 +108,11 @@ test('attendance logs import directly on selection, reject malformed rows, and s
         ->where('punches.data.0.punched_at', '2026-10-19 07:10:00')
         ->where('punches.data.1.punched_at', '2026-10-19 12:00:00')
         ->where('punches.data.2.punched_at', '2026-10-20 17:00:00'));
+
+    app()->setLocale('fil');
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->where('attendanceLocale', 'fil')->where('attendanceCopy.month', 'Buwan')
+        ->where('latestImport.message', 'Walang bagong tala na idinagdag. Na-import na dati ang lahat ng 2 linya.'));
 });
 
 test('an import retains counts and details for unlinked device user zero', function () {
@@ -195,6 +213,38 @@ test('attendance log list can filter assigned biometric IDs', function () {
             ->where('groups.data.0.employee_number', $employee->employee_number));
 });
 
+test('import month stays independent of file history and linking refreshes the monthly groups', function () {
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $employee = Employee::factory()->create(['first_name' => 'Iñigo', 'last_name' => 'Reyes', 'biometric_id' => null, 'suffix' => null]);
+    $url = '/hris/attendance/logs';
+    $this->actingAs($hr)->post($url, [
+        'file' => UploadedFile::fake()->createWithContent('older.dat', "17\t2026-11-02 07:15:00\t1\t0\t1\t0\n"),
+    ])->assertSessionHasNoErrors();
+    $this->post($url, [
+        'file' => UploadedFile::fake()->createWithContent('latest.dat', "18\t2026-10-02 07:15:00\t1\t0\t1\t0\n"),
+    ])->assertSessionHasNoErrors();
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->where('month', '2026-10')->where('latestImport.file_name', 'latest.dat')
+        ->where('groups.data.0.biometric_id', 18)->where('unlinkedCount', 1)
+        ->where('linkCandidates.0.id', $employee->id));
+    $this->get($url.'?month=2026-11')->assertInertia(fn (Assert $page) => $page
+        ->where('month', '2026-11')->where('latestImport.file_name', 'latest.dat')->where('groups.data.0.biometric_id', 17));
+    $this->get($url.'?month=2026-09')->assertInertia(fn (Assert $page) => $page
+        ->has('groups.data', 0)->where('unlinkedCount', 0));
+
+    $return = $url.'?month=2026-10&unassigned=1';
+    $this->from($return)->put("/hris/employees/{$employee->id}/biometric-id", ['biometric_id' => 18])
+        ->assertSessionHasNoErrors()->assertRedirect($return);
+    $this->assertDatabaseHas('audit_logs', ['action' => 'employee.biometric_link_updated', 'model_id' => $employee->id]);
+    $this->get($return)->assertInertia(fn (Assert $page) => $page
+        ->reloadOnly(['groups', 'unlinkedCount', 'linkCandidates'], fn (Assert $partial) => $partial
+            ->has('groups.data', 0)->where('unlinkedCount', 0)->has('linkCandidates', 0)));
+    $this->get($url.'?month=2026-10&assigned=1&q=Reyes')->assertInertia(fn (Assert $page) => $page
+        ->where('groups.data.0.name', 'Reyes, Iñigo')->where('groups.data.0.biometric_id', 18));
+    $this->get($url.'?month=2026-10&q=18')->assertInertia(fn (Assert $page) => $page
+        ->has('groups.data', 1)->where('groups.data.0.biometric_id', 18)->where('unlinkedCount', 0));
+});
+
 test('import acknowledgement survives tab changes and implicit month follows included punch data', function () {
     $this->withoutVite();
     $this->travelTo(now('Asia/Manila')->setDate(2026, 12, 2));
@@ -279,7 +329,7 @@ test('HR can exclude and restore an import without deleting source punches or ma
         ->has('groups.data', 3)
         ->where('groups.data.0.punch_count', 1));
     $this->get($url)->assertInertia(fn (Assert $page) => $page
-        ->has('groups.data', 1)->where('groups.data.0.biometric_id', 16));
+        ->has('groups.data', 1)->where('groups.data.0.biometric_id', 16)->where('unlinkedCount', 0));
     $this->assertDatabaseHas('audit_logs', ['action' => 'attendance.logs_excluded', 'model_id' => $batch->id]);
 
     $this->patch($exclusionUrl, ['excluded' => false])->assertSessionHasErrors('reason');

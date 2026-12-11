@@ -9,19 +9,32 @@ export type RecordPageLink = {
 
 export default function RecordPagination({
     links,
+    labels,
+    only,
 }: {
     links: RecordPageLink[];
+    labels?: { nav: string; previous: string; next: string };
+    only?: string[];
 }) {
     if (links.length === 0) return null;
 
     return (
         <nav
-            aria-label="Record pages"
+            aria-label={labels?.nav ?? 'Record pages'}
             className="flex flex-wrap gap-2 border-t p-3"
         >
             {links.map((link, index) => {
-                const label = link.label.replace(/&laquo;|&raquo;/g, '').trim();
-                const variant = link.active ? 'default' : 'outline';
+                const label =
+                    labels && index === 0
+                        ? labels.previous
+                        : labels && index === links.length - 1
+                          ? labels.next
+                          : link.label.replace(/&laquo;|&raquo;/g, '').trim();
+                const variant = link.active
+                    ? only
+                        ? 'secondary'
+                        : 'default'
+                    : 'outline';
                 const key = `${link.label}-${index}`;
 
                 return link.url ? (
@@ -29,6 +42,8 @@ export default function RecordPagination({
                         <Link
                             href={link.url}
                             preserveScroll
+                            preserveState={!!only}
+                            only={only}
                             aria-current={link.active ? 'page' : undefined}
                         >
                             {label}

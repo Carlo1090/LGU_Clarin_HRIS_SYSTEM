@@ -29,11 +29,13 @@ use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\EmployeeAccountCreator;
+use App\Support\AttendanceWorkspace;
 use App\Support\EmployeeImportTemplate;
 use App\Support\HrisPasswordConfirmation;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -272,11 +274,124 @@ class HrisResourceController extends Controller
 
         foreach (self::RESOURCES as $key => $config) {
             if (Gate::allows('view-hris-resource', $key)) {
-                $items[] = ['title' => $config['title'], 'href' => '/hris/'.$key];
+                $items[] = ['title' => $key === 'attendance' ? __('attendance_workspace.records') : $config['title'], 'href' => '/hris/'.$key];
             }
         }
 
         return $items;
+    }
+
+    private function attendanceOverview(Request $request, string $term, bool $canManageAttendance): Response
+    {
+        $filters = $request->validate([
+            'month' => ['sometimes', 'required', 'date_format:Y-m', 'regex:/^[1-9][0-9]{3}-/'],
+            'workplace' => ['nullable', 'integer', 'min:1'],
+            'status' => ['nullable', 'in:complete,review,empty'],
+        ]);
+        $month = $filters['month'] ?? now(config('attendance.timezone'))->format('Y-m');
+        $from = $month.'-01';
+        $to = Date::parse($from)->endOfMonth()->toDateString();
+        $range = [$from.' 00:00:00', $to.' 23:59:59'];
+        $status = $filters['status'] ?? '';
+        $workplace = isset($filters['workplace']) ? (int) $filters['workplace'] : null;
+        $attendance = app(AttendanceRecomputer::class);
+        $employees = Employee::query()
+            ->when($workplace, fn ($query) => $query->where('department_id', $workplace))
+            ->with([
+                'department:id,name',
+                'attendanceRecords' => fn ($query) => $query->whereBetween('attendance_date', [$from, $to])
+                    ->latest('id')->select(['id', 'employee_id', 'attendance_date', 'time_in', 'time_out', 'status']),
+            ])
+            ->orderBy('last_name')->orderBy('first_name')->orderBy('id')
+            ->select(['id', 'employee_number', 'first_name', 'last_name', 'suffix', 'department_id']);
+        foreach (preg_split('/[\s,]+/u', $term, flags: PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+            $pattern = '%'.$part.'%';
+            $employees->where(fn ($match) => $match->whereLike('first_name', $pattern)
+                ->orWhereLike('last_name', $pattern)->orWhereLike('employee_number', $pattern));
+        }
+
+        $ownedPunches = AttendancePunch::query()->included()->whereBetween('punched_at', [
+            Date::parse($from)->subDays($attendance->earlyDays())->toDateTimeString(),
+            Date::parse($to)->addDays($attendance->lateDays())->endOfDay()->toDateTimeString(),
+        ])->selectRaw(AttendancePunch::employeeIdSql().' as owner_id, punched_at');
+        $punchesByOwner = [];
+        foreach (DB::query()->fromSub($ownedPunches, 'owned_punches')
+            ->whereIn('owner_id', (clone $employees)->reorder()->select('id'))
+            ->select(['owner_id', 'punched_at'])->distinct()->orderBy('punched_at')->cursor() as $punch) {
+            $punchesByOwner[$punch->owner_id][] = $punch->punched_at;
+        }
+
+        $counts = ['all' => 0, 'complete' => 0, 'review' => 0, 'empty' => 0];
+        $rows = [];
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $perPage = 20;
+        $matched = 0;
+        foreach ($employees->lazy(100)->chunk(100) as $chunk) {
+            $daily = AttendanceDaily::query()->whereIn('employee_id', $chunk->pluck('id'))
+                ->whereBetween('work_date', [$from, $to])->get()->groupBy('employee_id');
+            foreach ($chunk as $employee) {
+                $timestamps = $punchesByOwner[$employee->id] ?? [];
+                $workDates = $timestamps === [] ? [] : array_keys($attendance->recordedPunchesByWorkDate($employee->id, $from, $to, $timestamps));
+                $summary = $attendance->reviewSummary($employee, $from, $to, $daily->get($employee->id, collect()), $workDates);
+                $flagged = count($summary['flagged']);
+                $classification = $flagged > 0 ? 'review' : ($summary['complete'] > 0 ? 'complete' : 'empty');
+                $counts['all']++;
+                $counts[$classification]++;
+                if ($status !== '' && $classification !== $status) {
+                    continue;
+                }
+                $matched++;
+                if ($matched <= ($page - 1) * $perPage || count($rows) >= $perPage) {
+                    continue;
+                }
+                $rows[$employee->id] = [
+                    'id' => $employee->id,
+                    'name' => trim("{$employee->last_name}, {$employee->first_name} {$employee->suffix}"),
+                    'employee_number' => $employee->employee_number,
+                    'department' => $employee->department?->name,
+                    'status' => $classification,
+                    'attendance_complete_days' => $summary['complete'],
+                    'present_days' => $summary['present'],
+                    'attendance_review_days' => $flagged,
+                    'missing_days' => count(array_filter($summary['flagged'], fn (string $finding) => in_array($finding, ['incomplete', 'absent'], true))),
+                    'late_minutes' => $summary['late_minutes'],
+                    'undertime_minutes' => $summary['undertime_minutes'],
+                    'requests_pending' => 0,
+                ];
+            }
+        }
+
+        if (AttendanceCorrectionController::available($request->user()) && $rows !== []) {
+            $requests = AttendanceCorrection::query()->whereIn('employee_id', array_keys($rows))
+                ->forWorkDates($from, $to)->whereIn('status', AttendanceCorrectionController::OPEN_STATUSES)
+                ->selectRaw('employee_id, COUNT(*) as pending')->groupBy('employee_id')->pluck('pending', 'employee_id');
+            foreach ($requests as $id => $pending) {
+                $rows[$id]['requests_pending'] = (int) $pending;
+            }
+        }
+
+        return Inertia::render('hris/resources/index', [
+            'resource' => 'attendance',
+            'title' => __('attendance_workspace.records'),
+            'attendanceDirectory' => true,
+            'attendanceMonth' => $month,
+            'canManageAttendance' => $canManageAttendance,
+            'filters' => ['q' => $term, 'status' => $status, 'workplace' => $workplace],
+            'statusCounts' => $counts,
+            'pendingCount' => function () use ($request, $from, $to): int {
+                if (! AttendanceCorrectionController::available($request->user())) {
+                    return 0;
+                }
+
+                return array_sum(AttendanceWorkspace::pending($from, $to));
+            },
+            'unlinkedMachineIds' => fn () => AttendancePunch::query()->included()->unassigned()->whereBetween('punched_at', $range)
+                ->distinct()->count('machine_user_id'),
+            'months' => fn () => AttendanceWorkspace::months(includeManual: true),
+            'workplaces' => fn () => Department::query()->orderBy('name')->get(['id', 'name']),
+            'records' => (new LengthAwarePaginator(array_values($rows), $matched, $perPage, $page, ['path' => $request->url()]))
+                ->appends(['month' => $month] + $request->query()),
+        ]);
     }
 
     public function index(Request $request, string $resource): Response
@@ -323,96 +438,7 @@ class HrisResourceController extends Controller
         $canManageAttendance = in_array($resource, ['attendance', 'employees'], true) && Gate::allows('manage-hris-resource', 'attendance');
         $canLinkBiometricIds = $resource === 'employees' && in_array($request->user()->role?->name, ['HR Office', 'HRMO Head'], true);
         if ($resource === 'attendance' && $request->query('view') !== 'entries') {
-            $filters = $request->validate([
-                'month' => ['sometimes', 'required', 'date_format:Y-m', 'regex:/^[1-9][0-9]{3}-/'],
-            ]);
-            $month = $filters['month'] ?? now('Asia/Manila')->format('Y-m');
-            $startDate = $month.'-01';
-            $endDate = Date::parse($startDate)->endOfMonth()->toDateString();
-            $records = Employee::query()
-                ->when($term !== '', fn ($query) => $query->where(function ($match) use ($column, $term) {
-                    if ($column === '' || $column === 'employee') {
-                        $match->orWhereLike('first_name', '%'.$term.'%')->orWhereLike('last_name', '%'.$term.'%')->orWhereLike('employee_number', '%'.$term.'%');
-                    }
-                    if ($column === '' || $column === 'department') {
-                        $match->orWhereHas('department', fn ($office) => $office->whereLike('name', '%'.$term.'%'));
-                    }
-                }))
-                ->with([
-                    'department:id,name',
-                    'attendanceRecords' => fn ($query) => $query->whereBetween('attendance_date', [$startDate, $endDate])
-                        ->latest('id')->select(['id', 'employee_id', 'attendance_date', 'time_in', 'time_out', 'status']),
-                ])
-                ->orderBy('last_name')->orderBy('first_name')->orderBy('id')
-                ->select(['id', 'employee_number', 'first_name', 'last_name', 'suffix', 'department_id', 'biometric_id'])
-                ->addSelect(['avatar' => Employee::accountAvatarQuery()])->paginate(20)
-                ->withQueryString();
-            $attendance = app(AttendanceRecomputer::class);
-            $daily = AttendanceDaily::query()->whereIn('employee_id', $records->getCollection()->modelKeys())
-                ->whereBetween('work_date', [$startDate, $endDate])->get(['employee_id', 'work_date', 'status', 'flags'])
-                ->groupBy('employee_id');
-            $corrections = AttendanceCorrection::query()
-                ->whereIn('employee_id', $records->getCollection()->modelKeys())
-                ->forWorkDates($startDate, $endDate)->with('attendanceRecord:id,attendance_date')
-                ->latest('id')->get(['id', 'employee_id', 'attendance_record_id', 'work_date', 'proposed_time_in', 'status'])->groupBy('employee_id');
-            $unlinkedMachineIds = AttendancePunch::query()->included()->unassigned()
-                ->whereBetween('punched_at', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
-                ->distinct()->count('machine_user_id');
-            $records->through(function (Employee $employee) use ($daily, $corrections, $attendance, $startDate, $endDate): array {
-                $summary = $attendance->reviewSummary($employee, $startDate, $endDate, $daily->get($employee->id, collect()));
-                $requests = $corrections->get($employee->id, collect());
-                $pending = $requests->whereIn('status', AttendanceCorrectionController::OPEN_STATUSES);
-                $byDay = $requests->groupBy(fn (AttendanceCorrection $row): string => $row->work_date ?? $row->attendanceRecord->attendance_date ?? substr($row->proposed_time_in ?? '', 0, 10));
-                $dates = array_unique([...array_keys($summary['flagged']), ...$byDay->keys()->all()]);
-                sort($dates);
-
-                return [
-                    'id' => $employee->id,
-                    'name' => trim("{$employee->last_name}, {$employee->first_name} {$employee->suffix}"),
-                    'employee_number' => $employee->employee_number,
-                    'department' => $employee->department?->name,
-                    'avatar' => $employee->avatar,
-                    'attendance_complete_days' => $summary['complete'],
-                    'attendance_review_days' => count($summary['flagged']),
-                    'requests_pending' => $pending->count(),
-                    'review_days' => array_map(function (string $date) use ($summary, $byDay): array {
-                        $requests = $byDay->get($date, collect());
-                        $requestState = $requests->first(fn ($row) => in_array($row->status, AttendanceCorrectionController::OPEN_STATUSES, true))
-                            ?? $requests->first();
-                        $state = $requestState?->status;
-
-                        return [
-                            'date' => $date,
-                            'finding' => $summary['flagged'][$date] ?? null,
-                            'state' => match ($state) {
-                                'pending', 'department_reviewed' => 'Requested',
-                                'approved' => 'Approved',
-                                'returned' => 'Returned',
-                                'rejected' => 'Rejected',
-                                'withdrawn' => 'Withdrawn',
-                                default => 'No request',
-                            },
-                        ];
-                    }, $dates),
-                ];
-            });
-
-            return Inertia::render('hris/resources/index', [
-                'resource' => $resource,
-                'title' => $config['title'],
-                'attendanceDirectory' => true,
-                'unlinkedMachineIds' => $unlinkedMachineIds,
-                'attendanceMonth' => $month,
-                'canManageAttendance' => $canManageAttendance,
-                'canManage' => false,
-                'fields' => [
-                    ['name' => 'name', 'label' => 'Employee', 'type' => 'text'],
-                    ['name' => 'employee_number', 'label' => 'Employee number', 'type' => 'text'],
-                    ['name' => 'department', 'label' => 'Department', 'type' => 'text'],
-                    ['name' => 'attendance_summary', 'label' => 'Attendance', 'type' => 'text'],
-                ],
-                'records' => $records,
-            ]);
+            return $this->attendanceOverview($request, $term, $canManageAttendance);
         }
 
         $fields = $this->fieldsWithOptions($config['fields'], null);

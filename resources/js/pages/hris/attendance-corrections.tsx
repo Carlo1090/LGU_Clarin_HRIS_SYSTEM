@@ -1,4 +1,5 @@
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
+import { useAttendanceCopy } from '@/components/attendance-workspace-controls';
 import WorkspaceHeader from '@/components/workspace-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,6 +49,7 @@ type Props = {
     canFile: boolean;
     rawSlots: Record<string, string[]>;
     canManageAttendance: boolean;
+    workspacePending: { corrections: number; officialBusiness: number } | null;
 };
 
 function statusLabel(status: string) {
@@ -71,7 +73,9 @@ export default function AttendanceCorrections({
     canFile,
     rawSlots,
     canManageAttendance,
+    workspacePending,
 }: Props) {
+    const { t } = useAttendanceCopy();
     const filter = {
         ...(queueMonth ? { month: queueMonth } : {}),
         ...(employeeId && !employeeView ? { employee: employeeId } : {}),
@@ -115,7 +119,20 @@ export default function AttendanceCorrections({
                     active="corrections"
                     month={month}
                     canManage={canManageAttendance}
+                    pendingCount={
+                        workspacePending
+                            ? workspacePending.corrections +
+                              workspacePending.officialBusiness
+                            : undefined
+                    }
                 />
+            )}
+            {!employeeView && workspacePending && (
+                <p className="text-sm">
+                    {t('pending_ob', {
+                        count: workspacePending.officialBusiness,
+                    })}
+                </p>
             )}
 
             <form

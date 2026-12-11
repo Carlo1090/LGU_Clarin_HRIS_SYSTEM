@@ -1,107 +1,76 @@
-import WorkspaceHeader from '@/components/workspace-header';
+import { useAttendanceCopy } from '@/components/attendance-workspace-controls';
 import { Link, usePage } from '@inertiajs/react';
-import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
-import { Button } from '@/components/ui/button';
 
-const views = [
-    { id: 'records', label: 'DTR Overview', href: '/hris/attendance' },
-    {
-        id: 'daily',
-        label: 'Daily Punches',
-        href: '/hris/attendance/daily-punches',
-    },
-    {
-        id: 'import',
-        label: 'Import Attendance Logs',
-        href: '/hris/attendance/logs',
-    },
-    {
-        id: 'report',
-        label: 'Monthly Attendance Report',
-        href: '/hris/attendance/monthly-report',
-    },
-    {
-        id: 'corrections',
-        label: 'Corrections',
-        href: '/hris/attendance/corrections',
-    },
-] as const;
+type Props = {
+    active: 'records' | 'daily' | 'report' | 'corrections';
+    month?: string | null;
+    canManage: boolean;
+    pendingCount?: number;
+};
 
-export default function AttendanceWorkspaceHeader({
+export function AttendanceWorkspaceTabs({
     active,
     month,
     canManage,
-}: {
-    active: (typeof views)[number]['id'];
-    month?: string | null;
-    canManage: boolean;
-}) {
-    const {
-        props: { canViewAttendanceCorrections },
-        url,
-    } = usePage();
-    const currentFilters = new URLSearchParams(url.split('?')[1] ?? '');
-    const explicitMonth = currentFilters.has('month_default')
-        ? null
-        : currentFilters.get('month');
-    const importFilters = Object.fromEntries(
-        [...currentFilters].filter(([key]) =>
-            ['assigned', 'unassigned', 'biometric_id'].includes(key),
-        ),
-    );
-    function viewLink(view: (typeof views)[number]) {
-        const current = active === view.id;
-        return (
-            <Button
-                key={view.id}
-                asChild
-                variant={current ? 'default' : 'outline'}
-                className={current ? 'border border-transparent' : undefined}
-            >
-                {view.id === 'daily' ? (
-                    <a
-                        href={current ? url : view.href}
-                        aria-current={current ? 'page' : undefined}
-                    >
-                        {view.label}
-                    </a>
-                ) : (
-                    <Link
-                        href={view.href}
-                        data={{
-                            ...importFilters,
-                            ...(view.id === 'import'
-                                ? explicitMonth
-                                    ? { month: explicitMonth }
-                                    : {}
-                                : explicitMonth || month
-                                  ? { month: explicitMonth || month }
-                                  : {}),
-                            ...(!explicitMonth && view.id !== 'import' && month
-                                ? { month_default: 1 }
-                                : {}),
-                        }}
-                        aria-current={current ? 'page' : undefined}
-                    >
-                        {view.label}
-                    </Link>
-                )}
-            </Button>
-        );
-    }
+    pendingCount,
+}: Props) {
+    const { t } = useAttendanceCopy();
+    const { canViewAttendanceCorrections } = usePage().props;
+    const views = [
+        { id: 'records', label: 'overview', href: '/hris/attendance' },
+        ...(canViewAttendanceCorrections
+            ? [
+                  {
+                      id: 'corrections',
+                      label: 'corrections_ob',
+                      href: '/hris/attendance/corrections',
+                  },
+              ]
+            : []),
+        ...(canManage
+            ? [
+                  {
+                      id: 'report',
+                      label: 'reports',
+                      href: '/hris/attendance/monthly-report',
+                  },
+              ]
+            : []),
+    ];
 
     return (
-        <>
-            <WorkspaceHeader
-                title="Attendance records"
-                description="Review and maintain employee time and attendance records."
-            />
-            <nav aria-label="Attendance views" className="flex flex-wrap gap-2">
-                {viewLink(views[0])}
-                <DailyTimeRecordDialog url="/hris/attendance/dtr/demo" demo />
-                {canManage && views.slice(2, 4).map(viewLink)}
-                {canViewAttendanceCorrections && viewLink(views[4])}
-            </nav>
-        </>
+        <nav
+            aria-label={t('attendance_views')}
+            className="flex flex-wrap gap-x-4 gap-y-1 border-b"
+        >
+            {views.map(({ id, label, href }) => (
+                <Link
+                    key={id}
+                    href={href}
+                    data={month ? { month } : {}}
+                    aria-current={active === id ? 'page' : undefined}
+                    className="inline-flex items-center gap-2 border-b-2 border-transparent px-2 py-2 text-sm font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:border-primary aria-[current=page]:font-semibold"
+                >
+                    {t(label)}
+                    {id === 'corrections' && pendingCount !== undefined && (
+                        <span className="rounded-full bg-secondary px-2 py-0.5 text-xs tabular-nums">
+                            {t('pending_count', { count: pendingCount })}
+                        </span>
+                    )}
+                </Link>
+            ))}
+        </nav>
+    );
+}
+
+export default function AttendanceWorkspaceHeader(props: Props) {
+    const { t } = useAttendanceCopy();
+    return (
+        <header className="space-y-3">
+            <h1 className="text-2xl font-semibold tracking-tight">
+                {t('records')}
+            </h1>
+            <AttendanceWorkspaceTabs {...props} />
+        </header>
     );
 }

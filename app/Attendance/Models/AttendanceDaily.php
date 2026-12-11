@@ -11,6 +11,9 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $am_out_at
  * @property Carbon|null $pm_in_at
  * @property Carbon|null $pm_out_at
+ * @property int|null $late_minutes_am
+ * @property int|null $late_minutes_pm
+ * @property int|null $undertime_minutes
  * @property array<string, mixed>|null $flags
  */
 class AttendanceDaily extends Model

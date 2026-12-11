@@ -10,12 +10,10 @@ export type ImportBatchSummary = {
     file_name: string;
     status: 'pending' | 'processing' | 'completed' | 'failed';
     excluded_at: string | null;
-    acknowledged_at: string | null;
-    error_message?: string | null;
+    message: string;
     total_lines: number;
     inserted_count: number;
     duplicate_count: number;
-    daily_url: string | null;
     recompute_summary: {
         employees_affected: number;
         unlinked_machine_ids: number[];
@@ -25,23 +23,10 @@ export type ImportBatchSummary = {
     invalid_lines: { line: number; reason: string }[];
 };
 
-export type AttendanceImportPreview = {
-    total_rows: number;
-    date_range: { from: string | null; to: string | null };
-    distinct_machine_ids: number;
-    machine_ids: number[];
-    unlinked_ids: number[];
-    would_skip: number;
-    invalid_count: number;
-    errors: { line: number; reason: string }[];
-};
-
 export type BiometricPunchGroup = {
-    avatar?: string | null;
     biometric_id: number;
     employee_number: string | null;
-    first_name: string | null;
-    last_name: string | null;
+    name: string | null;
     multiple_owners: boolean;
     unlinked_count: number;
     punch_count: number;

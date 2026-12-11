@@ -239,29 +239,11 @@ test('DTR preview returns the selected cutoff and respects attendance access', f
             ->has('records', 1));
 });
 
-test('DTR demo shows a sample workday, undertime and leave without creating attendance', function () {
-    $this->withoutVite();
+test('the DTR demo route is absent', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
 
-    $this->actingAs($hr)->get('/hris/attendance/dtr/demo')
-        ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('hris/daily-time-record')
-            ->where('demo', true)
-            ->where('officialHours', '08:00–12:00 / 13:00–17:00')
-            ->where('records.19', ['amIn' => '07:55', 'amOut' => '12:02', 'pmIn' => '12:58', 'pmOut' => '17:05'])
-            ->where('records.20.undertimeHours', 0)
-            ->where('records.20.undertimeMinutes', 20)
-            ->where('records.21.remarks', 'PM vacation leave')
-            ->missing('records.21.pmIn'));
-    $this->assertDatabaseCount('attendance_records', 0);
-    $this->getJson('/hris/attendance/dtr/demo')
-        ->assertOk()
-        ->assertJsonPath('demo', true)
-        ->assertJsonPath('records.20.undertimeMinutes', 20);
-
-    $other = User::factory()->for(Employee::factory()->state(['profile_review_status' => 'approved']))->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
-    $this->actingAs($other)->getJson('/hris/attendance/dtr/demo')->assertOk();
+    $this->actingAs($hr)->get('/hris/attendance/dtr/demo')->assertNotFound();
+    $this->getJson('/hris/attendance/dtr/demo')->assertNotFound();
 });
 
 test('mayor staffing shows summary counts and employee pages are forbidden', function () {
@@ -553,7 +535,7 @@ test('approved employees and HR officers file slot corrections for HRMO decision
     $this->actingAs($hrmo)->get($attendanceUrl)
         ->assertInertia(fn (Assert $page) => $page
             ->where('records.data.0.requests_pending', 1)
-            ->where('records.data.0.review_days.0.state', 'Requested'));
+            ->where('records.data.0.status', 'review'));
     $entry->update(['filed_by' => $hrmo->id]);
     $this->post("{$path}/{$entry->id}/review", ['decision' => 'approve'])->assertForbidden();
     $entry->update(['filed_by' => $officer->id, 'proposed_at' => '2026-11-18 18:00:00']);
@@ -575,7 +557,8 @@ test('approved employees and HR officers file slot corrections for HRMO decision
     $this->get($attendanceUrl)->assertInertia(fn (Assert $page) => $page
         ->where('records.data.0.attendance_review_days', 0)
         ->where('records.data.0.requests_pending', 0)
-        ->where('records.data.0.review_days.0.state', 'Approved'));
+        ->where('records.data.0.late_minutes', 5)
+        ->where('records.data.0.status', 'complete'));
     $this->get('/hris/attendance/daily-punches?start_date=2026-11-18&end_date=2026-11-18&employee='.$employee->id)
         ->assertInertia(fn (Assert $page) => $page
             ->where('rows.data.0.correction_times.PM_IN', '13:05:00')->has('rows.data.0.punches', 3));
