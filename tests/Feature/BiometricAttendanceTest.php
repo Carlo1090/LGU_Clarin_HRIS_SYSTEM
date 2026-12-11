@@ -501,6 +501,20 @@ test('verification reports missing punches and dates before hire', function () {
         ->and($valid->refresh()->biometric_status)->toBe('verified');
 });
 
+test('checking an ID distinguishes imported punches outside the employee link dates', function () {
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $this->actingAs($hr)->post('/hris/attendance/logs', [
+        'file' => UploadedFile::fake()->createWithContent('older.dat', "20\t2026-11-16 12:52:36\t1\t0\t1\t0\n"),
+    ])->assertSessionHasNoErrors();
+    $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
+    $url = "/hris/employees/{$employee->id}/biometric-id";
+    $this->from('/hris/employees')->put($url, ['biometric_id' => 20, 'effective_from' => '2026-12-02T14:21'])->assertSessionHasNoErrors();
+    $this->put($url, ['biometric_id' => 20, 'verify_only' => true])->assertSessionHasNoErrors();
+    expect($employee->refresh()->biometric_status)->toBe('pending')
+        ->and($employee->biometric_note)->toBe('biometric_outside_link')
+        ->and(AttendancePunch::query()->where('biometric_id', 20)->unassigned()->count())->toBe(1);
+});
+
 test('pending biometric links can be verified without changing a locked or stale ID', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $this->actingAs($hr)->post('/hris/attendance/logs', [

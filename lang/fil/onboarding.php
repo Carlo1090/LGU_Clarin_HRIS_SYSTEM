@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'biometric_outside_link' => 'May mga na-import na oras para sa ID na ito, pero wala sa saklaw ng mga petsa ng pagkakaugnay nito sa empleyado.',
     'biometric_input' => 'Biometric ID para sa :number',
     'biometric_save' => 'I-save ang biometric ID',
     'biometric_check' => 'Suriin ang biometric ID',

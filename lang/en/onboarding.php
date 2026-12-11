@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'biometric_outside_link' => 'Imported punches exist for this ID, but none fall within this employee’s link dates.',
     'biometric_input' => 'Biometric ID for :number',
     'biometric_save' => 'Save biometric ID',
     'biometric_check' => 'Check biometric ID',

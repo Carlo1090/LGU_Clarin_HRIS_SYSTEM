@@ -55,7 +55,9 @@ export default function BiometricIdField({
           : link.note === 'biometric_before_hire' ||
               link.note?.startsWith('Some punches')
             ? copy.biometric_before_hire
-            : copy.biometric_no_match;
+            : link.note === 'biometric_outside_link'
+              ? copy.biometric_outside_link
+              : copy.biometric_no_match;
     const lockLabel = link.locked ? copy.biometric_unlock : copy.biometric_lock;
     const chip = 'inline-block rounded-full px-2 py-0.5 text-xs font-medium';
     const visit = { preserveScroll: true, only: employeeProps };

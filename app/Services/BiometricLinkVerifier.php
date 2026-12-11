@@ -14,7 +14,9 @@ class BiometricLinkVerifier
             ->withMin(['attendancePunches as first_punch' => fn ($punches) => $punches->matchesCurrentOwner()], 'punched_at')
             ->findOrFail($employee->id)->getAttribute('first_punch');
         $note = match (true) {
-            ! is_string($firstPunch) => 'biometric_no_match',
+            ! is_string($firstPunch) => $employee->attendancePunches()->exists()
+                ? 'biometric_outside_link'
+                : 'biometric_no_match',
             $employee->date_hired && substr($firstPunch, 0, 10) < $employee->date_hired->toDateString() => 'biometric_before_hire',
             default => 'employee_matching_logs',
         };
