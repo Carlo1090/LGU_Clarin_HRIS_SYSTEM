@@ -36,10 +36,14 @@ class EmployeeImportController
             : null;
 
         $previewRows = [];
+        $counts = ['all' => 0, 'ready' => 0, 'skipped' => 0, 'held' => 0];
         if (is_array($rows)) {
             foreach ($rows as $row) {
                 if (is_array($row)) {
                     unset($row['data']);
+                    $row['result'] = $row['account_action'] === 'Skip' ? 'skipped' : ($row['valid'] ? 'ready' : 'held');
+                    $counts['all']++;
+                    $counts[$row['result']]++;
                     $previewRows[] = $row;
                 }
             }
@@ -49,6 +53,7 @@ class EmployeeImportController
             'statusOptions' => $template->statuses(),
             'columns' => $template->columns(),
             'rows' => $this->withAvatars($previewRows),
+            'counts' => $counts,
             'token' => is_array($rows) ? $token : null,
         ]);
     }
@@ -116,6 +121,6 @@ class EmployeeImportController
         abort_unless(is_array($rows) && count($rows), 410, 'Import preview expired. Upload the workbook again.');
         $result = $import->commit(array_values($rows), $request->user());
 
-        return EmployeePasswordSlips::respond($request, $result['credentials'], $result['rejected'], imported: true);
+        return EmployeePasswordSlips::respond($request, $result['credentials'], $result['rejected'], imported: true, skipped: $result['skipped']);
     }
 }

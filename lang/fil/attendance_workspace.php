@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'records_description' => 'Suriin ang buwanang attendance at buksan ang daily time record ng empleyado.',
+    'import_description' => 'Mag-upload ng biometric logs at itugma ang mga oras sa rekord ng empleyado.',
     'records' => 'Mga tala ng pagpasok',
     'overview' => 'Pangkalahatang-tingin',
     'corrections_ob' => 'Mga pagwawasto at OB',

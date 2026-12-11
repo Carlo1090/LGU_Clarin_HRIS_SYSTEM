@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'records_description' => 'Review monthly attendance and open employee daily time records.',
+    'import_description' => 'Upload biometric logs and match punches to employee records.',
     'records' => 'Attendance records',
     'overview' => 'Overview',
     'corrections_ob' => 'Corrections and OB',

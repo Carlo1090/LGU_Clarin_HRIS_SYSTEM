@@ -147,7 +147,7 @@ class EmployeeSpreadsheetImport
             $data['position_id'] = $position?->id;
             $rows[] = [
                 'row' => $excelRow, 'employee_number' => $data['employee_number'] ?? '—',
-                'name' => trim(($data['first_name'] ?? '').' '.($data['last_name'] ?? '')),
+                'name' => implode(', ', array_filter([$data['last_name'], $data['first_name']], filled(...))),
                 'department' => $department->name ?? '—', 'position' => $position->title ?? '—',
                 'status' => $data['employment_status'] ?? '—',
                 'profile_action' => $alreadyExists ? 'Already exists' : 'Create profile',
@@ -166,11 +166,11 @@ class EmployeeSpreadsheetImport
 
     /**
      * @param  list<array<string, mixed>>  $rows
-     * @return array{rejected: list<array{row: int, errors: list<string>}>, credentials: list<PasswordSlip>}
+     * @return array{rejected: list<array{row: int, errors: list<string>}>, credentials: list<PasswordSlip>, skipped: list<int>}
      */
     public function commit(array $rows, User $actor): array
     {
-        $credentials = $rejected = [];
+        $credentials = $rejected = $skipped = [];
 
         foreach ($rows as $row) {
             if ($row['valid']) {
@@ -195,6 +195,9 @@ class EmployeeSpreadsheetImport
                 }
             }
 
+            if ($row['account_action'] === 'Skip') {
+                $skipped[] = $row['row'];
+            }
             $rejected[] = ['row' => $row['row'], 'errors' => $row['errors']];
         }
 
@@ -204,7 +207,7 @@ class EmployeeSpreadsheetImport
             'metadata' => json_encode(['created_accounts' => $created, 'rejected_rows' => count($rejected)], JSON_THROW_ON_ERROR),
         ]);
 
-        return ['rejected' => $rejected, 'credentials' => $credentials];
+        return ['rejected' => $rejected, 'credentials' => $credentials, 'skipped' => $skipped];
     }
 
     /** @return array<int, array<int, string>> */

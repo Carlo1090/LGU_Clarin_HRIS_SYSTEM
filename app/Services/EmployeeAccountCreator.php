@@ -78,7 +78,7 @@ class EmployeeAccountCreator
 
         return [
             'employee_number' => $employee->employee_number,
-            'name' => $account->name,
+            'name' => $employee->last_name.', '.$employee->first_name,
             'department' => $employee->department->name ?? '',
             'temporary_password' => $password,
             'expires_at' => ($account->temp_password_expires_at ?? throw new \LogicException('Temporary password expiry was not saved.'))

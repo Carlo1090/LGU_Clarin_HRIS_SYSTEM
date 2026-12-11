@@ -1,7 +1,13 @@
 import { downloadEmployeeImportErrors } from '@/lib/employee-import-errors';
-import { useTableSearch } from '@/components/table-search';
-import WorkspaceHeader from '@/components/workspace-header';
-import { Head, Link, useForm } from '@inertiajs/react';
+import {
+    Dialog,
+    DialogContent,
+    DialogTitle,
+    DialogDescription,
+    DialogTrigger,
+} from '@/components/ui/dialog';
+import { attendanceStatusStyles } from '@/components/attendance-workspace-controls';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import InputError from '@/components/input-error';
@@ -9,8 +15,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { index } from '@/routes/hris/resources';
-
-import PersonAvatar from '@/components/person-avatar';
 
 type PreviewRow = {
     row: number;
@@ -23,44 +27,30 @@ type PreviewRow = {
     profile_action: string;
     account_action: string;
     username: string;
-    valid: boolean;
+    result: Exclude<Result, 'all'>;
     errors: string[];
 };
+type Result = 'all' | 'ready' | 'skipped' | 'held';
 type TemplateColumn = { key: string; label: string };
 
 export default function ImportEmployees({
     rows = [],
+    counts,
     token,
     statusOptions = ['active', 'on leave', 'inactive', 'terminated'],
     columns = [],
 }: {
     rows?: PreviewRow[];
+    counts: Record<Result, number>;
     token?: string;
     statusOptions?: string[];
     columns?: TemplateColumn[];
 }) {
-    const previewSearch = useTableSearch(
-        rows,
-        [
-            'Row',
-            'Employee number',
-            'Name',
-            'Department',
-            'Position',
-            'Employment status',
-            'Validation',
-        ],
-        (row) => [
-            row.row,
-            row.employee_number,
-            row.name,
-            row.department,
-            row.position,
-            row.status,
-            row.valid ? 'Ready' : row.errors.join(' '),
-        ],
-        'Search import preview',
-    );
+    const { onboardingCopy: copy } = usePage<{
+        onboardingCopy: Record<string, string>;
+    }>().props;
+    const [filter, setFilter] = useState<Result>('all');
+    const results = ['all', 'ready', 'skipped', 'held'] as const;
     const [previewed, setPreviewed] = useState(Boolean(token));
     const [editTemplate, setEditTemplate] = useState(false);
     const upload = useForm<{ file: File | null }>({ file: null });
@@ -83,6 +73,11 @@ export default function ImportEmployees({
 
     function preview(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (!upload.data.file) {
+            upload.setError('file', copy.bulk_choose_first);
+            return;
+        }
+        setFilter('all');
         upload.post('/hris/employees/import/preview', {
             forceFormData: true,
             onSuccess: () => setPreviewed(true),
@@ -112,269 +107,252 @@ export default function ImportEmployees({
 
     return (
         <>
-            <Head title="Bulk import employees" />
+            <Head title={copy.bulk_title} />
             <main className="workspace-page">
-                <WorkspaceHeader
-                    title="Bulk import employees"
-                    description="Import employee records and create employee sign-in accounts from the EMPLOYEES worksheet. This workflow does not add Plantilla positions."
-                >
-                    <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        className="text-foreground"
-                    >
+                <header className="space-y-2">
+                    <p className="text-sm text-muted-foreground">
+                        HRIS / {copy.bulk_title}
+                    </p>
+                    <h1 className="text-2xl font-semibold">
+                        {copy.bulk_title}
+                    </h1>
+                    <p className="text-sm text-muted-foreground">
+                        {copy.bulk_description}
+                    </p>
+                    <Button asChild variant="outline">
                         <Link href={index('employees')}>
                             <ArrowLeft aria-hidden="true" />
-                            Back to Employees
+                            {copy.employee_back}
                         </Link>
                     </Button>
-                </WorkspaceHeader>
-
-                <section className="workspace-panel flex flex-wrap items-center justify-between gap-4 p-4">
-                    <div>
-                        <h2 className="font-medium">
-                            Employee import template
+                </header>
+                <Dialog open={editTemplate} onOpenChange={setEditTemplate}>
+                    <section className="workspace-panel space-y-3 p-4">
+                        <h2 className="text-lg font-semibold">
+                            1. {copy.bulk_template}
                         </h2>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            The required columns are Employee Number, First
-                            Name, Last Name, Department, and Employment Status.
-                            Other fields and Email are optional.
-                        </p>
-                    </div>
-                    <div className="flex gap-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => {
-                                templateForm.clearErrors();
-                                templateForm.setData({
-                                    columns,
-                                    status_options: statusOptions.join('\n'),
-                                });
-                                setNewColumn('');
-                                setEditTemplate(true);
-                            }}
-                        >
-                            Edit template
-                        </Button>
-                        <a
-                            href="/hris/employees/import/template"
-                            className="inline-flex h-9 items-center rounded-md border px-4 text-sm font-medium hover:bg-accent"
-                        >
-                            Download Excel template
-                        </a>
-                    </div>
-                </section>
-                <section className="workspace-panel space-y-2 p-4 text-sm">
-                    <h2 className="font-medium">
-                        Required spreadsheet columns
-                    </h2>
-                    <p className="text-muted-foreground">
-                        Enter account setup details only. Plantilla and other
-                        profile information can be added later. Keep employee
-                        numbers as text.
-                    </p>
-                </section>
-                {editTemplate && (
-                    <div
-                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-                        role="presentation"
-                        onMouseDown={(event) => {
-                            if (event.target === event.currentTarget)
-                                setEditTemplate(false);
-                        }}
-                    >
-                        <section
-                            role="dialog"
-                            aria-modal="true"
-                            aria-labelledby="template-editor-title"
-                            className="max-h-[90dvh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-xl border bg-background p-6 shadow-xl"
-                        >
-                            <div>
-                                <h2
-                                    id="template-editor-title"
-                                    className="text-lg font-semibold"
-                                >
-                                    Edit employee spreadsheet columns
-                                </h2>
-                                <p className="mt-1 text-sm text-muted-foreground">
-                                    Rename, add, or remove columns. Required
-                                    columns cannot be removed. Changes apply to
-                                    future downloads and imports.
-                                </p>
-                            </div>
-                            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                                {templateForm.data.columns.map(
-                                    (column, index) => (
-                                        <div
-                                            key={`${column.key}-${index}`}
-                                            className="flex items-center gap-2"
-                                        >
-                                            <Input
-                                                aria-label={`Column ${index + 1} name`}
-                                                value={column.label}
-                                                onChange={(event) =>
-                                                    templateForm.setData(
-                                                        'columns',
-                                                        templateForm.data.columns.map(
-                                                            (item, itemIndex) =>
-                                                                itemIndex ===
-                                                                index
-                                                                    ? {
-                                                                          ...item,
-                                                                          label: event
-                                                                              .target
-                                                                              .value,
-                                                                      }
-                                                                    : item,
-                                                        ),
-                                                    )
-                                                }
-                                            />
-                                            {requiredColumns.includes(
-                                                column.key,
-                                            ) ? (
-                                                <span className="text-xs text-muted-foreground">
-                                                    Required
-                                                </span>
-                                            ) : (
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={() =>
-                                                        templateForm.setData(
-                                                            'columns',
-                                                            templateForm.data.columns.filter(
-                                                                (
-                                                                    _,
-                                                                    itemIndex,
-                                                                ) =>
-                                                                    itemIndex !==
-                                                                    index,
-                                                            ),
-                                                        )
-                                                    }
-                                                >
-                                                    Remove
-                                                </Button>
-                                            )}
-                                        </div>
-                                    ),
-                                )}
-                            </div>
-                            <div className="flex gap-2">
-                                <Input
-                                    aria-label="New column name"
-                                    placeholder="Add a column"
-                                    value={newColumn}
-                                    onChange={(event) =>
-                                        setNewColumn(event.target.value)
+                        {([true, false] as const).map((required) => (
+                            <div key={String(required)}>
+                                <p className="mb-1 text-sm font-medium">
+                                    {
+                                        copy[
+                                            required
+                                                ? 'bulk_required_columns'
+                                                : 'bulk_optional_columns'
+                                        ]
                                     }
-                                    onKeyDown={(event) => {
-                                        if (event.key === 'Enter') {
-                                            event.preventDefault();
-                                            if (newColumn.trim()) {
-                                                templateForm.setData(
-                                                    'columns',
-                                                    [
-                                                        ...templateForm.data
-                                                            .columns,
-                                                        {
-                                                            key: '',
-                                                            label: newColumn.trim(),
-                                                        },
-                                                    ],
-                                                );
-                                                setNewColumn('');
-                                            }
-                                        }
-                                    }}
-                                />
+                                </p>
+                                <ul className="flex flex-wrap gap-2">
+                                    {columns
+                                        .filter(
+                                            (column) =>
+                                                requiredColumns.includes(
+                                                    column.key,
+                                                ) === required,
+                                        )
+                                        .map((column) => (
+                                            <li
+                                                key={column.key}
+                                                className={`rounded-full px-2 py-1 text-xs font-medium ${required ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}
+                                            >
+                                                {column.label}
+                                            </li>
+                                        ))}
+                                </ul>
+                            </div>
+                        ))}
+                        <p className="text-sm text-muted-foreground">
+                            {copy.bulk_tip}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            <Button asChild variant="outline">
+                                <a href="/hris/employees/import/template">
+                                    {copy.bulk_download_template}
+                                </a>
+                            </Button>
+                            <DialogTrigger asChild>
                                 <Button
                                     type="button"
                                     variant="outline"
-                                    disabled={!newColumn.trim()}
                                     onClick={() => {
-                                        templateForm.setData('columns', [
-                                            ...templateForm.data.columns,
-                                            {
-                                                key: '',
-                                                label: newColumn.trim(),
-                                            },
-                                        ]);
+                                        templateForm.clearErrors();
+                                        templateForm.setData({
+                                            columns,
+                                            status_options:
+                                                statusOptions.join('\n'),
+                                        });
                                         setNewColumn('');
                                     }}
                                 >
-                                    Add column
+                                    {copy.bulk_edit_template}
                                 </Button>
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="status-options">
-                                    Employment Status choices
-                                </Label>
-                                <textarea
-                                    id="status-options"
-                                    value={templateForm.data.status_options}
-                                    onChange={(event) =>
-                                        templateForm.setData(
-                                            'status_options',
-                                            event.target.value,
-                                        )
+                            </DialogTrigger>
+                        </div>
+                    </section>
+                    <DialogContent className="sm:max-w-2xl">
+                        <div>
+                            <DialogTitle>{copy.bulk_edit_template}</DialogTitle>
+                            <DialogDescription className="mt-1">
+                                {copy.bulk_template_help}
+                            </DialogDescription>
+                        </div>
+                        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                            {templateForm.data.columns.map((column, index) => (
+                                <div
+                                    key={`${column.key}-${index}`}
+                                    className="flex items-center gap-2"
+                                >
+                                    <Input
+                                        aria-label={`Column ${index + 1} name`}
+                                        value={column.label}
+                                        onChange={(event) =>
+                                            templateForm.setData(
+                                                'columns',
+                                                templateForm.data.columns.map(
+                                                    (item, itemIndex) =>
+                                                        itemIndex === index
+                                                            ? {
+                                                                  ...item,
+                                                                  label: event
+                                                                      .target
+                                                                      .value,
+                                                              }
+                                                            : item,
+                                                ),
+                                            )
+                                        }
+                                    />
+                                    {requiredColumns.includes(column.key) ? (
+                                        <span className="text-xs text-muted-foreground">
+                                            Required
+                                        </span>
+                                    ) : (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() =>
+                                                templateForm.setData(
+                                                    'columns',
+                                                    templateForm.data.columns.filter(
+                                                        (_, itemIndex) =>
+                                                            itemIndex !== index,
+                                                    ),
+                                                )
+                                            }
+                                        >
+                                            Remove
+                                        </Button>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                        <div className="flex gap-2">
+                            <Input
+                                aria-label="New column name"
+                                placeholder="Add a column"
+                                value={newColumn}
+                                onChange={(event) =>
+                                    setNewColumn(event.target.value)
+                                }
+                                onKeyDown={(event) => {
+                                    if (event.key === 'Enter') {
+                                        event.preventDefault();
+                                        if (newColumn.trim()) {
+                                            templateForm.setData('columns', [
+                                                ...templateForm.data.columns,
+                                                {
+                                                    key: '',
+                                                    label: newColumn.trim(),
+                                                },
+                                            ]);
+                                            setNewColumn('');
+                                        }
                                     }
-                                    className="min-h-20 w-full rounded-md border bg-background p-3 text-sm"
-                                />
-                                <p className="text-xs text-muted-foreground">
-                                    One choice per line; up to 8 choices, 30
-                                    characters each.
-                                </p>
-                            </div>
-                            <div role="alert">
-                                {Object.entries(templateForm.errors).map(
-                                    ([field, message]) => (
-                                        <InputError
-                                            key={field}
-                                            message={message}
-                                        />
-                                    ),
-                                )}
-                            </div>
-                            <div className="flex justify-end gap-2">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => setEditTemplate(false)}
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    type="button"
-                                    disabled={templateForm.processing}
-                                    onClick={saveTemplate}
-                                >
-                                    Save template
-                                </Button>
-                            </div>
-                        </section>
-                    </div>
-                )}
+                                }}
+                            />
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={!newColumn.trim()}
+                                onClick={() => {
+                                    templateForm.setData('columns', [
+                                        ...templateForm.data.columns,
+                                        {
+                                            key: '',
+                                            label: newColumn.trim(),
+                                        },
+                                    ]);
+                                    setNewColumn('');
+                                }}
+                            >
+                                Add column
+                            </Button>
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="status-options">
+                                Employment Status choices
+                            </Label>
+                            <textarea
+                                id="status-options"
+                                value={templateForm.data.status_options}
+                                onChange={(event) =>
+                                    templateForm.setData(
+                                        'status_options',
+                                        event.target.value,
+                                    )
+                                }
+                                className="min-h-20 w-full rounded-md border bg-background p-3 text-sm"
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                One choice per line; up to 8 choices, 30
+                                characters each.
+                            </p>
+                        </div>
+                        <div role="alert">
+                            {Object.entries(templateForm.errors).map(
+                                ([field, message]) => (
+                                    <InputError key={field} message={message} />
+                                ),
+                            )}
+                        </div>
+                        <div className="flex justify-end gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setEditTemplate(false)}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="button"
+                                disabled={templateForm.processing}
+                                onClick={saveTemplate}
+                            >
+                                Save template
+                            </Button>
+                        </div>
+                    </DialogContent>
+                </Dialog>
                 <form
                     onSubmit={preview}
                     className="workspace-panel space-y-4 p-4"
                 >
+                    <h2 className="text-lg font-semibold">
+                        2. {copy.bulk_workbook}
+                    </h2>
                     <div className="grid gap-4 md:grid-cols-2">
                         <div className="space-y-2 md:col-span-2">
                             <Label htmlFor="employee-file">
-                                Employee workbook (.xlsx)
+                                {copy.bulk_file}
                             </Label>
                             <Input
                                 id="employee-file"
                                 type="file"
                                 accept=".xlsx"
-                                required
                                 onChange={(event) => {
                                     setPreviewed(false);
+                                    upload.clearErrors('file');
                                     upload.setData(
                                         'file',
                                         event.target.files?.[0] ?? null,
@@ -407,125 +385,132 @@ export default function ImportEmployees({
                             <InputError message={upload.errors.file} />
                         </div>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                        Add one employee per row under the headers on the
-                        EMPLOYEES sheet. Keep employee numbers, TINs, and other
-                        ID fields as text to preserve leading zeros.
+                    <p className="text-sm text-muted-foreground">
+                        {copy.bulk_preview_help}
                     </p>
-                    <Button disabled={upload.processing}>
+                    <Button
+                        variant={previewed && token ? 'outline' : 'default'}
+                        disabled={upload.processing}
+                    >
                         {upload.processing
-                            ? 'Checking workbookâ€¦'
-                            : 'Preview import'}
+                            ? copy.bulk_checking
+                            : copy.bulk_preview}
                     </Button>
                 </form>
                 {previewed && token && (
-                    <>
-                        <section className="space-y-3">
-                            <div>
-                                <h2 className="text-lg font-semibold">
-                                    Review {rows.length} rows
-                                </h2>
-                                <p className="text-sm text-muted-foreground">
-                                    {
-                                        rows.filter(
+                    <section className="workspace-panel space-y-4 p-4">
+                        <h2 className="text-lg font-semibold">
+                            3. {copy.bulk_review}
+                        </h2>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            {results.map((key) => (
+                                <div
+                                    key={key}
+                                    className="rounded-md border p-3"
+                                >
+                                    <p className="text-sm text-muted-foreground">
+                                        {copy[`bulk_count_${key}`]}
+                                    </p>
+                                    <p className="text-xl font-semibold tabular-nums">
+                                        {counts[key]}
+                                    </p>
+                                </div>
+                            ))}
+                        </div>
+                        <div
+                            role="group"
+                            aria-label={copy.bulk_result}
+                            className="flex flex-wrap gap-2"
+                        >
+                            {results.map((key) => (
+                                <Button
+                                    key={key}
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    aria-pressed={filter === key}
+                                    className="aria-pressed:border-primary"
+                                    onClick={() => setFilter(key)}
+                                >
+                                    {copy[`bulk_filter_${key}`]}
+                                </Button>
+                            ))}
+                        </div>
+                        <div className="overflow-x-auto rounded-md border">
+                            <table className="w-full text-left text-sm [&_td]:p-3 [&_th]:p-3">
+                                <thead className="workspace-table-head">
+                                    <tr>
+                                        {[
+                                            copy.employee_number,
+                                            copy.bulk_name,
+                                            copy.employee_department,
+                                            copy.bulk_result,
+                                            copy.bulk_note,
+                                        ].map((heading) => (
+                                            <th key={heading} scope="col">
+                                                {heading}
+                                            </th>
+                                        ))}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {rows
+                                        .filter(
                                             (row) =>
-                                                row.valid &&
-                                                row.account_action ===
-                                                    'Create account',
-                                        ).length
-                                    }{' '}
-                                    accounts ready to create;{' '}
-                                    {rows.filter((row) => !row.valid).length}{' '}
-                                    rows need correction. No records change
-                                    until you continue.
-                                </p>
-                            </div>
-                            {previewSearch.toolbar}
-                            <div className="overflow-x-auto rounded-xl border">
-                                <table className="w-full text-left text-sm">
-                                    <thead className="workspace-table-head">
-                                        <tr>
-                                            {[
-                                                'Excel row',
-                                                'Employee Number',
-                                                'Name',
-                                                'Department',
-                                                'Position',
-                                                'Employment Status',
-                                                'Employee profile',
-                                                'Login account',
-                                                'Username',
-                                                'Validation',
-                                            ].map((heading) => (
-                                                <th
-                                                    key={heading}
-                                                    className="p-3"
-                                                >
-                                                    {heading}
-                                                </th>
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {previewSearch.rows.map((row) => (
+                                                filter === 'all' ||
+                                                filter === row.result,
+                                        )
+                                        .map((row) => (
                                             <tr
                                                 key={row.row}
                                                 className="border-t align-top"
                                             >
-                                                <td className="p-3">
-                                                    {row.row}
+                                                <td>{row.employee_number}</td>
+                                                <td className="font-medium">
+                                                    {row.name}
                                                 </td>
-                                                <td className="p-3">
-                                                    {row.employee_number}
-                                                </td>
-                                                <td className="p-3">
-                                                    <span className="inline-flex items-center gap-2">
-                                                        <PersonAvatar
-                                                            name={row.name}
-                                                            src={row.avatar}
-                                                        />
-                                                        {row.name}
+                                                <td>{row.department}</td>
+                                                <td>
+                                                    <span
+                                                        className={`rounded-full px-2 py-1 text-xs font-medium whitespace-nowrap ${attendanceStatusStyles[row.result === 'ready' ? 'complete' : row.result === 'held' ? 'review' : 'empty']}`}
+                                                    >
+                                                        {
+                                                            copy[
+                                                                `bulk_filter_${row.result}`
+                                                            ]
+                                                        }
                                                     </span>
                                                 </td>
-                                                <td className="p-3">
-                                                    {row.department}
-                                                </td>
-                                                <td className="p-3">
-                                                    {row.position}
-                                                </td>
-                                                <td className="p-3">
-                                                    {row.status}
-                                                </td>
-                                                <td className="p-3">
-                                                    {row.profile_action}
-                                                </td>
-                                                <td className="p-3">
-                                                    {row.account_action}
-                                                </td>
-                                                <td className="p-3 font-mono">
-                                                    {row.username}
-                                                </td>
-                                                <td className="p-3">
-                                                    {row.valid
-                                                        ? 'Ready'
+                                                <td>
+                                                    {row.result === 'skipped'
+                                                        ? copy.bulk_existing_number
                                                         : row.errors.join(' ')}
                                                 </td>
                                             </tr>
                                         ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </section>
+                                    {counts[filter] === 0 && (
+                                        <tr>
+                                            <td
+                                                colSpan={5}
+                                                className="text-center text-muted-foreground"
+                                            >
+                                                {copy.bulk_no_rows}
+                                            </td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                        <p className="text-sm text-muted-foreground">
+                            {copy.bulk_review_help}
+                        </p>
                         <form
                             onSubmit={commit}
-                            className="workspace-panel flex flex-wrap items-end gap-3 p-4"
+                            className="flex flex-wrap items-end gap-3"
                         >
-                            <input type="hidden" value={token} readOnly />
                             <InputError message={apply.errors.token} />
                             <label className="space-y-1 text-sm">
-                                <span>
-                                    Current password, if not recently confirmed
-                                </span>
+                                <span>{copy.bulk_current_password}</span>
                                 <Input
                                     type="password"
                                     autoComplete="current-password"
@@ -541,38 +526,44 @@ export default function ImportEmployees({
                             </label>
                             <Button
                                 disabled={
-                                    apply.processing ||
-                                    !rows.some((row) => row.valid)
+                                    apply.processing || counts.ready === 0
                                 }
                             >
                                 {apply.processing
-                                    ? 'Creating accounts...'
-                                    : 'Create accounts'}
+                                    ? copy.bulk_creating
+                                    : copy.bulk_create_count.replace(
+                                          ':count',
+                                          String(counts.ready),
+                                      )}
                             </Button>
-                            {rows.some((row) => !row.valid) && (
-                                <>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        onClick={() =>
-                                            downloadEmployeeImportErrors(
-                                                rows.filter(
-                                                    (row) => !row.valid,
-                                                ),
-                                            )
-                                        }
-                                    >
-                                        Download errors
-                                    </Button>
-                                    <p className="w-full text-sm text-destructive">
-                                        Rows with errors will be held back.
-                                        Correct them and upload the workbook
-                                        again.
-                                    </p>
-                                </>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() =>
+                                    document
+                                        .getElementById('employee-file')
+                                        ?.click()
+                                }
+                            >
+                                {copy.bulk_different_file}
+                            </Button>
+                            {counts.held > 0 && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() =>
+                                        downloadEmployeeImportErrors(
+                                            rows.filter(
+                                                (row) => row.result === 'held',
+                                            ),
+                                        )
+                                    }
+                                >
+                                    {copy.bulk_download_errors}
+                                </Button>
                             )}
                         </form>
-                    </>
+                    </section>
                 )}
             </main>
         </>

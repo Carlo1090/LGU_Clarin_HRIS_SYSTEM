@@ -389,8 +389,20 @@ export default function ImportAttendanceLogs({
     selectedId: number | null;
     punches: Page<Punch> | null;
 }) {
-    const { t } = useAttendanceCopy();
+    const { locale, t } = useAttendanceCopy();
     const { url } = usePage();
+    const punchDate = new Intl.DateTimeFormat(locale, {
+        timeZone: 'UTC',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+    });
+    // Raw punches represent device-local time. Keep their clock values in every browser timezone.
+    const formatPunch = (value: string | null) =>
+        value ? punchDate.format(new Date(value.replace(' ', 'T') + 'Z')) : '—';
     const input = useRef<HTMLInputElement>(null);
     const groupsHeading = useRef<HTMLHeadingElement>(null);
     const form = useForm<{ file: File | null }>({ file: null });
@@ -457,9 +469,17 @@ export default function ImportAttendanceLogs({
         <div className="workspace-page">
             <Head title={t('import_title')} />
             <header className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="text-2xl font-semibold tracking-tight">
-                    {t('import_title')}
-                </h1>
+                <div className="space-y-1">
+                    <p className="text-sm text-muted-foreground">
+                        HRIS / {t('records')} / {t('import_title')}
+                    </p>
+                    <h1 className="text-2xl font-semibold tracking-tight">
+                        {t('import_title')}
+                    </h1>
+                    <p className="text-sm text-muted-foreground">
+                        {t('import_description')}
+                    </p>
+                </div>
                 <Button
                     type="button"
                     variant="outline"
@@ -910,10 +930,10 @@ export default function ImportAttendanceLogs({
                                         {group.punch_count}
                                     </td>
                                     <td className="whitespace-nowrap tabular-nums">
-                                        {group.first_punch}
+                                        {formatPunch(group.first_punch)}
                                     </td>
                                     <td className="whitespace-nowrap tabular-nums">
-                                        {group.last_punch}
+                                        {formatPunch(group.last_punch)}
                                     </td>
                                 </tr>
                             ))}
@@ -938,13 +958,13 @@ export default function ImportAttendanceLogs({
                         aria-labelledby="punch-details"
                     >
                         <h3 id="punch-details" className="font-semibold">
-                            {t('biometric_id')} {selectedId}
+                            {t('biometric_id')}, {selectedId}
                         </h3>
                         {punches.data.length > 0 ? (
                             <ol className="grid gap-2 text-sm tabular-nums sm:grid-cols-2">
                                 {punches.data.map((punch) => (
                                     <li key={punch.id}>
-                                        {punch.punched_at},{' '}
+                                        {formatPunch(punch.punched_at)},{' '}
                                         {t('punch_state', {
                                             value:
                                                 punch.raw_status ??

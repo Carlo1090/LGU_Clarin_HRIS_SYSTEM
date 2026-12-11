@@ -284,19 +284,29 @@
         height: 19px;
     }
 
-    body:has([data-password-slip-sheet]) * {
-        visibility: hidden;
+    body:has([data-password-slip-sheet])
+        :not(:has([data-password-slip-sheet])):not(
+            [data-password-slip-sheet]
+        ):not([data-password-slip-sheet] *) {
+        display: none !important;
     }
 
-    [data-password-slip-sheet],
-    [data-password-slip-sheet] * {
-        visibility: visible !important;
+    body:has([data-password-slip-sheet]) :has([data-password-slip-sheet]) {
+        display: block;
+        min-height: 0;
+        padding: 0;
+        margin: 0;
+        overflow: visible;
+        border: 0;
+        box-shadow: none;
     }
 
     [data-password-slip-sheet] {
-        position: absolute;
-        inset: 0;
-        width: 100%;
+        page: password-slips;
+    }
+
+    @page password-slips {
+        margin: 14mm;
     }
 
     body:has(> [data-print-preview][data-state='open'])

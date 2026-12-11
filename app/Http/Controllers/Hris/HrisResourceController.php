@@ -486,6 +486,29 @@ class HrisResourceController extends Controller
                 ->map(fn ($status) => ['status' => self::EMPLOYMENT_STATUS_OPTIONS[$status->employment_status] ?? $status->employment_status ?? 'None', 'total' => $status->total])->values()
             : [];
 
+        $employeeFilters = [];
+        if ($resource === 'employees') {
+            $employeeFilters = $request->validate([
+                'status' => ['nullable', Rule::in(['active', 'on leave', 'job order'])],
+                'department' => ['nullable', 'integer', 'min:1'],
+                'no_biometric_id' => ['nullable', 'boolean'],
+            ]);
+            $employeeFilters += ['status' => null, 'department' => null, 'no_biometric_id' => false];
+            $employeeFilters['noBiometricCount'] = $canLinkBiometricIds
+                ? (clone $query)->whereNull('biometric_id')->count()
+                : 0;
+            if ($employeeFilters['status']) {
+                $query->whereRaw('LOWER(employment_status) = ?', [$employeeFilters['status']]);
+            }
+            if ($employeeFilters['department']) {
+                $query->where('department_id', $employeeFilters['department']);
+            }
+            $employeeFilters['no_biometric_id'] = $canLinkBiometricIds && (bool) $employeeFilters['no_biometric_id'];
+            if ($employeeFilters['no_biometric_id']) {
+                $query->whereNull('biometric_id');
+            }
+        }
+
         $reminders = collect();
         if ($resource === 'announcements') {
             $reminders = Announcement::query()->where('is_published', true)->where('audience', 'all')
@@ -513,8 +536,16 @@ class HrisResourceController extends Controller
         }
 
         if ($term !== '') {
-            $terms = $column === '' ? (preg_split('/\s+/u', $term) ?: [$term]) : [$term];
+            $terms = $column === '' ? (preg_split($resource === 'employees' ? '/[\s,]+/u' : '/\s+/u', $term, -1, PREG_SPLIT_NO_EMPTY) ?: [$term]) : [$term];
             foreach ($terms as $word) {
+                if ($resource === 'employees' && $column === '') {
+                    $query->where(fn ($match) => $match->whereLike('first_name', '%'.$word.'%')
+                        ->orWhereLike('last_name', '%'.$word.'%')
+                        ->orWhereLike('middle_name', '%'.$word.'%')
+                        ->orWhereLike('employee_number', '%'.$word.'%'));
+
+                    continue;
+                }
                 $query->where(function ($match) use ($fields, $column, $word) {
                     foreach ($fields as $field) {
                         $name = $field['name'];
@@ -595,6 +626,7 @@ class HrisResourceController extends Controller
             'canManageSchedules' => $resource === 'employees' && Gate::allows('manage-attendance-schedules'),
             'canLinkBiometricIds' => $canLinkBiometricIds,
             'statusSummary' => $statusSummary,
+            ...($resource === 'employees' ? ['employeeFilters' => $employeeFilters] : []),
             'assignBiometricId' => $resource === 'employees' ? $assignBiometricId : null,
             'fields' => $fields,
             'records' => $records->through(fn (Model $record) => ['id' => $record->getKey(), 'avatar' => $avatars->get($resource === 'employees' ? $record->getKey() : $record->getAttribute('employee_id'))]

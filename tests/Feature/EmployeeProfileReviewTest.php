@@ -270,6 +270,21 @@ test('eligibility settings must preserve None and Other and reject duplicate opt
     ])->assertSessionHasErrors('eligibilities');
     $this->put($settings, [
         'na_fields' => [],
-        'eligibilities' => ['None', 'None', 'Other'],
+        'eligibilities' => ['None', 'Professional', 'professional', 'Other'],
     ])->assertSessionHasErrors('eligibilities');
+    $this->put($settings, ['eligibilities' => ['None', ' ', 'Other']])
+        ->assertSessionHasErrors('eligibilities.1');
+    $this->put($settings, ['na_fields' => ['active' => ['gsis_bp_number']]])
+        ->assertSessionHasNoErrors();
+    $this->put($settings, ['eligibilities' => ['Other', 'Zulu', 'None', 'alpha']])
+        ->assertSessionHasNoErrors();
+    $this->get(route('hris.profile-review.index'))->assertInertia(fn ($page) => $page
+        ->where('settings.eligibilities', ['None', 'alpha', 'Zulu', 'Other'])
+        ->where('settings.na_fields.active', ['gsis_bp_number']));
+    $this->put($settings, ['privacy_notice' => 'An updated privacy notice.'])->assertSessionHasNoErrors();
+    $this->get(route('hris.profile-review.index', ['audit_filter' => 'versions']))
+        ->assertInertia(fn ($page) => $page->where('auditFilter', 'versions')
+            ->has('audit.data', 1)
+            ->where('audit.data.0.action', 'employee.privacy_notice_version_created')
+            ->where('audit.data.0.details.notice_version', 1));
 });

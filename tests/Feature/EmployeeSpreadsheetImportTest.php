@@ -192,6 +192,8 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $this->actingAs($actor)->get(route('hris.employees.import', ['token' => $query['token']]))->assertOk()
             ->assertInertia(fn ($page) => $page->has('rows', 2)
                 ->where('rows.0.valid', true)->where('rows.0.account_action', 'Create account')
+                ->where('counts.all', 2)->where('counts.ready', 1)->where('counts.skipped', 0)->where('counts.held', 1)
+                ->where('rows.0.result', 'ready')->where('rows.1.result', 'held')
                 ->where('rows.1.valid', false)->where('rows.1.errors.0', 'Department is required.'));
 
         $this->post(route('hris.employees.import.store'), ['token' => $query['token'], 'password' => 'password'])
@@ -223,11 +225,13 @@ class EmployeeSpreadsheetImportTest extends TestCase
         parse_str((string) parse_url($response->headers->get('Location'), PHP_URL_QUERY), $query);
         $this->actingAs($actor)->get(route('hris.employees.import', ['token' => $query['token']]))->assertOk()
             ->assertInertia(fn ($page) => $page->where('rows.0.valid', false)
+                ->where('counts.all', 1)->where('counts.skipped', 1)->where('counts.ready', 0)->where('counts.held', 0)
+                ->where('rows.0.result', 'skipped')
                 ->where('rows.0.profile_action', 'Already exists')->where('rows.0.account_action', 'Skip'));
         $token = $query['token'];
 
         $this->actingAs($actor)->post(route('hris.employees.import.store'), ['token' => $token, 'password' => 'password'])->assertOk()
-            ->assertInertia(fn ($page) => $page->where('created', 0)->has('rejected', 1)->where('rejected.0.row', 2));
+            ->assertInertia(fn ($page) => $page->where('created', 0)->has('rejected', 1)->where('rejected.0.row', 2)->where('skipped', [2]));
         $this->assertSame(1, Employee::query()->where('employee_number', $employee->employee_number)->count());
         $this->assertDatabaseMissing('users', ['employee_id' => $employee->id]);
     }

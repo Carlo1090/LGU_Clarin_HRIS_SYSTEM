@@ -49,18 +49,32 @@ class EmployeeProfileReviewController
         $normalized = collect($options)
             ->filter(fn ($option): bool => is_string($option))
             ->map(fn (string $option): string => trim($option))
-            ->filter()
-            ->unique(fn (string $option): string => mb_strtolower($option))
+            ->filter(fn (string $option): bool => $option !== '')
+            ->uniqueStrict(fn (string $option): string => mb_strtolower($option))
             ->values()
             ->all();
 
-        foreach (['None', 'Other'] as $required) {
-            if (! in_array($required, $normalized, true)) {
-                $normalized[] = $required;
-            }
-        }
+        return self::orderedEligibilities(array_values($normalized));
+    }
 
-        return array_values($normalized);
+    /**
+     * @param  list<string>  $options
+     * @return list<string>
+     */
+    private static function orderedEligibilities(array $options): array
+    {
+        $middle = array_filter($options, fn (string $option): bool => ! in_array(mb_strtolower($option), ['none', 'other'], true));
+        natcasesort($middle);
+
+        return ['None', ...array_values($middle), 'Other'];
+    }
+
+    private static function employeeDisplayName(Employee $employee): string
+    {
+        $middle = trim((string) $employee->middle_name);
+        $given = implode(' ', array_filter([$employee->first_name, strtoupper($middle) === 'N/A' ? '' : $middle, $employee->suffix]));
+
+        return $employee->last_name.', '.$given;
     }
 
     public function acceptNotice(Request $request): RedirectResponse
@@ -205,17 +219,22 @@ class EmployeeProfileReviewController
         $employees->setCollection($pageEmployees->map(fn (Employee $employee): array => [
             'id' => $employee->id,
             'employeeNumber' => $employee->employee_number,
-            'name' => trim(implode(' ', array_filter([
-                $employee->first_name, $employee->middle_name, $employee->last_name, $employee->suffix,
-            ]))),
+            'name' => self::employeeDisplayName($employee),
             'pendingCount' => (int) $pendingCounts->get($employee->id, 0),
         ]));
 
+        $auditFilter = $request->string('audit_filter')->toString();
+        $auditAction = match ($auditFilter) {
+            'accepted' => 'employee.privacy_notice_accepted',
+            'versions' => 'employee.privacy_notice_version_created',
+            default => null,
+        };
         $audit = AuditLog::query()->with('user:id,name')->whereIn('action', [
             'employee.identifier_revealed', 'employee.password_reset', 'employee.sessions_revoked',
             'employee.activation_recovery_used', 'employee.account_deactivated', 'employee.account_reactivation_started',
             'employee.privacy_notice_version_created', 'employee.privacy_notice_accepted',
-        ])->latest('id')->simplePaginate(20, pageName: 'audit_page')->withQueryString();
+        ])->when($auditAction, fn ($query) => $query->where('action', $auditAction))
+            ->latest('id')->simplePaginate(20, pageName: 'audit_page')->withQueryString();
         $reactivatable = User::query()->where('is_active', false)->whereHas('role', fn ($query) => $query->where('name', 'Employee'))
             ->whereKey($audit->getCollection()->where('action', 'employee.account_deactivated')->pluck('model_id')->all())
             ->pluck('employee_id', 'id');
@@ -229,7 +248,7 @@ class EmployeeProfileReviewController
         ]);
         $latestNotice = EmployeePrivacyNoticeVersion::query()->orderByDesc('version')->first();
         $noticeHistory = EmployeePrivacyNoticeVersion::query()->with('creator:id,name')
-            ->latest('version')->limit(20)->get()
+            ->latest('version')->get()
             ->map(fn ($notice): array => [
                 'version' => $notice->version,
                 'content' => $notice->content,
@@ -249,6 +268,7 @@ class EmployeeProfileReviewController
                 ]))),
             ],
             'records' => $records, 'audit' => $audit,
+            'auditFilter' => $auditAction === null ? 'all' : $auditFilter,
             'settings' => [
                 'statuses' => $this->employmentStatuses(),
                 'eligibleFields' => Revision::ALLOW_NA,
@@ -259,6 +279,7 @@ class EmployeeProfileReviewController
                 'privacy_notice_version' => $latestNotice?->version,
                 'privacy_notice_is_placeholder' => $latestNotice->is_development_placeholder ?? false,
                 'privacy_notice_history' => $noticeHistory,
+                'allow_development_placeholder' => app()->environment(['local', 'testing']),
             ],
         ]);
     }
@@ -328,7 +349,7 @@ class EmployeeProfileReviewController
         $actor = $request->user();
         abort_unless($actor->role?->name === 'HRMO Head', 403);
         $data = $request->validate([
-            'na_fields' => ['present', 'array'],
+            'na_fields' => ['sometimes', 'array'],
             'na_fields.*' => ['array'],
             'na_fields.*.*' => [Rule::in(Revision::ALLOW_NA)],
             'eligibilities' => ['sometimes', 'array', 'min:2', 'max:200'],
@@ -336,22 +357,22 @@ class EmployeeProfileReviewController
             'privacy_notice' => ['nullable', 'string', 'max:4000'],
             'privacy_notice_is_placeholder' => ['sometimes', 'boolean'],
         ]);
-        if (array_diff(array_keys($data['na_fields']), $this->employmentStatuses()) !== []) {
+        if (array_diff(array_keys($data['na_fields'] ?? []), $this->employmentStatuses()) !== []) {
             throw ValidationException::withMessages(['na_fields' => 'Use an existing employment status.']);
         }
         if (isset($data['eligibilities'])) {
             $options = collect($request->array('eligibilities'))
                 ->map(fn (string $option): string => trim($option))
-                ->filter()
+                ->filter(fn (string $option): bool => $option !== '')
                 ->values();
             $normalized = $options->map(fn (string $option): string => mb_strtolower($option));
-            if ($normalized->unique()->count() !== $options->count()) {
+            if ($normalized->uniqueStrict()->count() !== $options->count()) {
                 throw ValidationException::withMessages(['eligibilities' => 'Eligibility options must be unique.']);
             }
             if (! $options->contains('None') || ! $options->contains('Other')) {
                 throw ValidationException::withMessages(['eligibilities' => 'Keep both None and Other in the eligibility list.']);
             }
-            $data['eligibilities'] = $options->all();
+            $data['eligibilities'] = self::orderedEligibilities(array_values($options->all()));
         }
         $content = trim((string) ($data['privacy_notice'] ?? ''));
         $isPlaceholder = (bool) ($data['privacy_notice_is_placeholder'] ?? false);
@@ -366,9 +387,10 @@ class EmployeeProfileReviewController
             ]);
         }
         DB::transaction(function () use ($actor, $data, $content, $isPlaceholder): void {
-            $settings = [
-                'employee_profile.na_fields' => json_encode($data['na_fields'], JSON_THROW_ON_ERROR),
-            ];
+            $settings = [];
+            if (isset($data['na_fields'])) {
+                $settings['employee_profile.na_fields'] = json_encode($data['na_fields'], JSON_THROW_ON_ERROR);
+            }
             if (isset($data['eligibilities'])) {
                 $settings['employee_profile.eligibilities'] = json_encode($data['eligibilities'], JSON_THROW_ON_ERROR);
             }
@@ -425,9 +447,10 @@ class EmployeeProfileReviewController
     /** @return list<string> */
     private function employmentStatuses(): array
     {
-        return array_values(collect(app(EmployeeImportTemplate::class)->statuses())
+        return array_values(collect(['active', 'inactive', 'job order', 'on leave', 'terminated'])
+            ->merge(app(EmployeeImportTemplate::class)->statuses())
             ->merge(Employee::query()->distinct()->pluck('employment_status'))
-            ->filter(fn ($status): bool => is_string($status) && $status !== '')->unique()->sort()->all());
+            ->filter(fn ($status): bool => is_string($status) && $status !== '')->unique()->all());
     }
 
     public function decide(Request $request, Revision $revision): RedirectResponse

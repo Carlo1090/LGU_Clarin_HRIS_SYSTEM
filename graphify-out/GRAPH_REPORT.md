@@ -1,59 +1,59 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-11)
 
 ## Corpus Check
-- 427 files · ~514,101 words
+- 429 files · ~519,200 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 47 file(s) not represented in the graph (top: (none) 30, .css 10, .conf 2)
 
 ## Summary
-- 3210 nodes · 7660 edges · 189 communities (118 shown, 71 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 115 edges (avg confidence: 0.86)
+- 3233 nodes · 7766 edges · 188 communities (114 shown, 74 thin omitted)
+- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 115 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `d628bfd4`
+- Built from commit: `6457495a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- Illuminate\Http\RedirectResponse
-- Illuminate\Database\Eloquent\Model
+- EmployeeSpreadsheetImport.php
+- Inertia\Testing\AssertableInertia
 - Employee
 - PasswordResetTest.php
 - Illuminate\Http\Request
-- employee-attendance-calendar.tsx
+- bootstrap/app.php
 - BiometricAttendanceTest.php
 - use-appearance.tsx
 - import-attendance-logs.tsx
-- @inertiajs/react
+- monthly-attendance-report.tsx
 - my-attendance.tsx
-- DepartmentSchedule
+- AttendanceScheduleSchemaTest.php
 - HrisResourceController.php
 - AttendanceLogImportController.php
-- Illuminate\Support\Facades\Gate
-- AttendancePunch
+- Illuminate\Http\RedirectResponse
+- Illuminate\Database\Eloquent\Builder
 - HrisResourceController
 - TestCase
 - app-sidebar-header.tsx
-- index.tsx
-- profile.tsx
+- scheduled-hr-reminders.tsx
+- auth.ts
 - index.ts
 - Illuminate\Database\Schema\Blueprint
 - two-factor-challenge.tsx
 - EmployeeImportTemplate
-- Symfony\Component\HttpFoundation\Response
+- Inertia\Response
 - cn
 - MonthlyAttendanceReportController.php
 - 3. User roles and their functions
 - User
 - react
-- app.tsx
-- Illuminate\Database\Eloquent\Relations\BelongsTo
+- EmailVerificationTest
+- Illuminate\Database\Eloquent\Model
 - Illuminate\Database\Eloquent\Relations\BelongsTo
 - Illuminate\Http\RedirectResponse
 - Department
 - DailyPunchController.php
-- DemoDashboardSeeder.php
+- DailyTimeRecordController.php
 - DashboardAnalyticsTest.php
 - MonthlyAttendanceReportTest.php
 - button.tsx
@@ -62,15 +62,15 @@
 - Illuminate\Foundation\Http\FormRequest
 - Employee.php
 - FortifyServiceProvider
-- plantilla-items.tsx
+- EmployeeIdentifier
 - DailyTimeRecordController.php
-- chart.tsx
-- Input
+- SecurityTest.php
+- work-schedule-dialog.tsx
 - ProfileUpdateTest
 - 3. User roles and their functions
 - config
 - DashboardInsights
-- dialog.tsx
+- DialogContent
 - 2025_01_01_000004_create_hris_recruitment_performance_tables.php
 - EmployeeProfileReviewTest.php
 - LeaveApplication
@@ -80,20 +80,19 @@
 - app-header.tsx
 - Part B — Functional HRIS overview (preserved project scope)
 - PunchClassifier
-- GradientASCII.jsx
+- welcome.tsx
 - AttendancePunch
 - logging.php
 - 7. Common workflows in the system
-- DashboardInsights
+- Illuminate\Support\Facades\DB
 - 2. Main system modules
 - HrisResourceController
 - Illuminate\Database\Eloquent\Factories\Factory
-- TemporaryPasswordTest.php
+- BootstrapHrmoHead.php
 - 2026_11_24_000004_create_attendance_schedule_and_daily_tables.php
 - 2026_11_25_000003_widen_employee_identifiers_for_encryption.php
-- ScrollReveal.jsx
+- DemoEmployeeImportDirectorySeederTest.php
 - HandleInertiaRequests.php
-- HrisEmployeeDirectory.php
 - Illuminate\Database\Seeder
 - react
 - app.blade.php
@@ -101,16 +100,16 @@
 - sidebar.tsx
 - web.php
 - EmployeeProfileReviewController
-- Illuminate\Support\Facades\Hash
+- PasswordResetTest
 - Applicant
 - 2026_11_18_000002_allow_missing_attendance_records_in_corrections.php
-- Role
+- EmployeeProfileReviewController.php
 - 2026_11_23_000001_expand_attendance_punches_for_zkteco.php
 - dialog.tsx
 - 2025_08_14_170933_add_two_factor_columns_to_users_table.php
 - Part A — Mandatory production engineering rules
 - MonthlyAttendanceReportTest.php
-- employee-profile-review.tsx
+- AuthenticationTest
 - EmployeeSpreadsheetImportTest
 - AttendanceLogParser
 - 2025_01_01_000004_create_hris_recruitment_performance_tables.php
@@ -124,14 +123,14 @@
 - Architecture Decision Log
 - AuthenticationTest
 - Payslip
-- Department
+- EmployeeSpreadsheetImportTest.php
 - 2026_11_24_000006_add_attendance_import_recompute_summary.php
 - 2026_11_18_000001_add_workflow_to_attendance_corrections.php
 - 2025_01_01_000001_create_hris_organization_tables.php
 - Illuminate\Support\Facades\Schema
 - 2026_12_03_000004_allow_missing_employee_employment_status.php
 - Part B — Functional HRIS overview (preserved project scope)
-- scheduled-hr-reminders.tsx
+- 7. Common workflows in the system
 - 3. User roles and their functions
 - 2. Main system modules
 - Illuminate\Support\Facades\Schema
@@ -145,53 +144,51 @@
 - 2025_01_01_000002_create_hris_employee_tables.php
 - 2026_12_03_000001_add_temporary_password_state_to_users.php
 - 2026_11_25_000001_create_employee_deactivation_permissions_table.php
-- AnnouncementTest.php
 - 2026_11_24_000007_allow_daily_attendance_without_schedule_source.php
 - 2026_11_24_000008_add_published_at_to_announcements.php
 - 2025_01_01_000006_alter_users_for_hris_relationships.php
-- TravelOrder
+- chart.tsx
 - AttendanceImport
 - ImportAttendanceLogJob.php
-- global.d.ts
+- A15. Mandatory major-change record template
 - 2026_11_25_000004_create_employee_profile_revisions_table.php
 - 2026_11_24_000011_allow_pending_employee_passwords.php
 - 2026_12_02_000003_add_acknowledgement_to_attendance_imports.php
 - 2026_12_01_000002_create_employee_privacy_notice_tables.php
-- Inertia\Testing\AssertableInertia
-- PlantillaItem
-- dashboard.ts
+- EmployeeOnboardingSchemaTest.php
+- DailyPunchDisplay
+- Announcement
 - attendance-log-import.md
 - employee-identifier-encryption.md
 - 2026_12_03_000003_add_profile_review_status_to_employees.php
 - 2026_11_18_000006_add_work_calendar.php
 - 2026_11_24_000009_create_attendance_biometric_links_table.php
-- useIsMobile
+- ScrollReveal.jsx
 - breadcrumbs.tsx
-- .users
+- employee-profile-draft.tsx
 - 2026_11_24_000010_create_attendance_department_assignments_table.php
 - 2026_12_02_000002_create_attendance_schedule_drafts.php
-- overrides
-- Symfony\Component\HttpFoundation\Response
+- dashboard.ts
+- AttendanceScheduleSchemaTest
 - app-sidebar.tsx
-- HrisSessionSecurityTest.php
-- .redirect
-- Payslip
-- EmployeeIdentifier
-- icon.tsx
-- vite.config.ts
-- dashboard-announcements.tsx
+- .validatedPlantillaData
+- useIsMobile
+- .requireEditablePayrollPeriods
+- TemporaryPasswordTest.php
+- .storageRow
+- .navigation
 
 ## God Nodes (most connected - your core abstractions)
 1. `cn()` - 154 edges
 2. `User` - 130 edges
-3. `Employee` - 122 edges
-4. `Button()` - 116 edges
-5. `react` - 98 edges
+3. `Employee` - 123 edges
+4. `Button()` - 118 edges
+5. `react` - 100 edges
 6. `@inertiajs/react` - 70 edges
-7. `Input()` - 57 edges
+7. `Input()` - 60 edges
 8. `TestCase` - 56 edges
 9. `lucide-react` - 54 edges
-10. `AttendanceRecomputer` - 42 edges
+10. `InputError()` - 46 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `D-011: Supported application roles` --references--> `Employee`  [INFERRED]
@@ -208,19 +205,15 @@
 ## Import Cycles
 - None detected.
 
-## Communities (189 total, 71 thin omitted)
+## Communities (188 total, 74 thin omitted)
 
-### Community 0 - "Illuminate\Http\RedirectResponse"
-Cohesion: 0.04
-Nodes (13): ResetUserPassword, Controller, AttendanceCorrectionController, {closure#2}(), {closure#12}(), {closure#15}(), {closure#7}(), {closure#9}() (+5 more)
-
-### Community 1 - "Illuminate\Database\Eloquent\Model"
-Cohesion: 0.06
-Nodes (16): DepartmentAssignment, {closure#27}(), {closure#30}(), ApplicantDocument, AttendanceClockInRule, DisciplinaryRecord, EmployeeDependent, EmployeeEducation (+8 more)
+### Community 1 - "Inertia\Testing\AssertableInertia"
+Cohesion: 0.07
+Nodes (30): {closure#2}(), {closure#4}(), {closure#5}(), {closure#2}(), {closure#10}(), {closure#11}(), {closure#14}(), {closure#15}() (+22 more)
 
 ### Community 2 - "Employee"
 Cohesion: 0.07
-Nodes (9): {closure#3}(), BiometricLinkController, {closure#1}(), {closure#7}(), {closure#1}(), Employee, {closure#1}(), A3. Architecture and Laravel code quality (+1 more)
+Nodes (9): {closure#1}(), {closure#1}(), {closure#2}(), Applicant, Employee, {closure#1}(), ApplicantFactory, A3. Architecture and Laravel code quality (+1 more)
 
 ### Community 3 - "PasswordResetTest.php"
 Cohesion: 0.05
@@ -228,115 +221,115 @@ Nodes (42): dependencies, aos, class-variance-authority, clsx, cmdk, concurrentl
 
 ### Community 4 - "Illuminate\Http\Request"
 Cohesion: 0.09
-Nodes (14): PortalController, NotificationController, {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#15}(), {closure#16}() (+6 more)
+Nodes (14): AttendanceLogImportController, PortalController, {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#15}(), {closure#16}() (+6 more)
 
-### Community 5 - "employee-attendance-calendar.tsx"
-Cohesion: 0.17
-Nodes (22): compactLabels, EmployeeAttendanceCalendar(), label(), movement, subscribeToPhone(), AttendanceDayAction(), AttendancePunchDetails(), AttendanceReviewReason() (+14 more)
+### Community 5 - "bootstrap/app.php"
+Cohesion: 0.08
+Nodes (9): EnsureHrisAccountReady, EnsurePasswordChanged, EnsureProfileApproved, EnsureTwoFactorPolicy, HandleAppearance, HandleInertiaRequests, {closure#1}(), {closure#2}() (+1 more)
 
 ### Community 6 - "BiometricAttendanceTest.php"
-Cohesion: 0.06
-Nodes (34): {closure#1}(), {closure#1}(), {closure#10}(), {closure#12}(), {closure#14}(), {closure#15}(), {closure#17}(), {closure#19}() (+26 more)
+Cohesion: 0.04
+Nodes (29): {closure#10}(), {closure#12}(), {closure#14}(), {closure#15}(), {closure#17}(), {closure#19}(), {closure#20}(), {closure#21}() (+21 more)
 
 ### Community 7 - "use-appearance.tsx"
-Cohesion: 0.16
-Nodes (18): AppearanceToggleTab(), Appearance, applyTheme(), getStoredAppearance(), handleSystemThemeChange(), initializeTheme(), isDarkMode(), listeners (+10 more)
+Cohesion: 0.11
+Nodes (24): sonner, AppearanceToggleTab(), Toaster(), Appearance, applyTheme(), getStoredAppearance(), handleSystemThemeChange(), initializeTheme() (+16 more)
 
 ### Community 8 - "import-attendance-logs.tsx"
-Cohesion: 0.07
-Nodes (44): class-variance-authority, @inertiajs/react, @radix-ui/react-slot, AttendanceDirectoryProps, EmployeeAttendance, Filters, partialProps, Status (+36 more)
+Cohesion: 0.05
+Nodes (62): AttendanceDirectory(), AttendanceDirectoryProps, EmployeeAttendance, Filters, partialProps, Status, statuses, AttendanceMonthInput() (+54 more)
 
-### Community 9 - "@inertiajs/react"
-Cohesion: 0.09
-Nodes (18): EmployeeProfileDraft(), fields, PrivacyNotice, ReviewFields, WorkspaceHeader(), downloadEmployeeImportErrors(), EmployeeOnboardingResult(), RejectedRow (+10 more)
+### Community 9 - "monthly-attendance-report.tsx"
+Cohesion: 0.08
+Nodes (32): Choice(), creditRows, FormLine(), LeaveApplicant, LeaveDraft, LeaveFormPreview(), leaveReasons, leaveTypes (+24 more)
 
 ### Community 10 - "my-attendance.tsx"
-Cohesion: 0.13
-Nodes (26): @radix-ui/react-toggle, reviewLabels, slotLabels, ToggleGroup(), ToggleGroupContext, ToggleGroupItem(), Toggle(), toggleVariants (+18 more)
+Cohesion: 0.06
+Nodes (72): class-variance-authority, @radix-ui/react-toggle, @radix-ui/react-toggle-group, compactLabels, EmployeeAttendanceCalendar(), label(), movement, subscribeToPhone() (+64 more)
 
-### Community 11 - "DepartmentSchedule"
-Cohesion: 0.17
-Nodes (3): DepartmentSchedule, EmployeeScheduleOverride, {closure#16}()
+### Community 11 - "AttendanceScheduleSchemaTest.php"
+Cohesion: 0.11
+Nodes (3): EmployeeScheduleOverride, {closure#4}(), HrisEmployeeDirectory
 
 ### Community 12 - "HrisResourceController.php"
-Cohesion: 0.06
-Nodes (5): {closure#28}(), {closure#36}(), {closure#39}(), {closure#40}(), {closure#44}()
+Cohesion: 0.04
+Nodes (8): DepartmentSchedule, {closure#3}(), {closure#4}(), {closure#16}(), {closure#29}(), {closure#45}(), {closure#5}(), AttendanceWorkspace
 
 ### Community 13 - "AttendanceLogImportController.php"
 Cohesion: 0.14
 Nodes (4): {closure#10}(), {closure#13}(), {closure#2}(), {closure#3}()
 
-### Community 15 - "AttendancePunch"
-Cohesion: 0.07
-Nodes (19): BiometricLink, {closure#1}(), {closure#2}(), {closure#5}(), {closure#16}(), {closure#18}(), {closure#20}(), {closure#3}() (+11 more)
+### Community 14 - "Illuminate\Http\RedirectResponse"
+Cohesion: 0.10
+Nodes (6): EmployeeDayController, GoogleLoginController, NotificationController, ProfileController, SecurityController, TemporaryPasswordController
+
+### Community 15 - "Illuminate\Database\Eloquent\Builder"
+Cohesion: 0.14
+Nodes (12): {closure#1}(), {closure#2}(), {closure#16}(), {closure#3}(), {closure#4}(), {closure#1}(), {closure#2}(), {closure#3}() (+4 more)
 
 ### Community 16 - "HrisResourceController"
-Cohesion: 0.18
-Nodes (7): {closure#35}(), {closure#37}(), {closure#38}(), {closure#8}(), HrisResourceController, {closure#1}(), {closure#5}()
+Cohesion: 0.29
+Nodes (3): {closure#14}(), {closure#39}(), HrisResourceController
 
 ### Community 17 - "TestCase"
-Cohesion: 0.03
-Nodes (14): AttendanceScheduleSchemaTest, AuthenticationTest, EmailVerificationTest, PasswordConfirmationTest, PasswordResetTest, RegistrationTest, TwoFactorChallengeTest, VerificationNotificationTest (+6 more)
+Cohesion: 0.06
+Nodes (13): AnnouncementTest, {closure#1}(), PasswordConfirmationTest, RegistrationTest, {closure#1}(), TwoFactorChallengeTest, VerificationNotificationTest, DashboardTest (+5 more)
 
 ### Community 18 - "app-sidebar-header.tsx"
-Cohesion: 0.15
-Nodes (26): AppHeader(), Props, AppSidebarHeader(), Destination, AppearanceToggle(), options, NavUser(), CommandEmpty() (+18 more)
+Cohesion: 0.12
+Nodes (37): AnnouncementFeedCard(), AppHeader(), Props, AppSidebarHeader(), Destination, AppearanceToggle(), options, NavUser() (+29 more)
 
-### Community 19 - "index.tsx"
-Cohesion: 0.10
-Nodes (30): AlertError(), AttendanceDirectory(), RecordPageLink, RecordPagination(), directoryLayouts, DirectoryOverview(), Field, HrisRow (+22 more)
+### Community 19 - "scheduled-hr-reminders.tsx"
+Cohesion: 0.36
+Nodes (6): EventCountdown(), calendarLink(), format(), ScheduledHrReminder, ScheduledHrReminders(), ScheduledReminder()
 
-### Community 20 - "profile.tsx"
-Cohesion: 0.15
-Nodes (19): AnnouncementFeedCard(), PersonAvatar(), Avatar(), AvatarFallback(), AvatarImage(), UserInfo(), getInitial(), GetInitialsFn (+11 more)
+### Community 20 - "auth.ts"
+Cohesion: 0.28
+Nodes (7): Auth, TwoFactorSecretKey, TwoFactorSetupData, InertiaConfig, @inertiajs/core, InputHTMLAttributes, react
 
 ### Community 21 - "index.ts"
-Cohesion: 0.22
-Nodes (11): AppContent(), Props, AppShell(), Props, SidebarInset(), SidebarProvider(), AppHeaderLayout(), AppSidebarLayout() (+3 more)
+Cohesion: 0.15
+Nodes (16): withApp(), AppContent(), Props, AppShell(), Props, SidebarInset(), SidebarProvider(), TooltipProvider() (+8 more)
 
 ### Community 22 - "Illuminate\Database\Schema\Blueprint"
 Cohesion: 0.07
 Nodes (34): {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#2}() (+26 more)
 
 ### Community 23 - "two-factor-challenge.tsx"
-Cohesion: 0.12
-Nodes (16): input-otp, GridScanIcon(), Props, TwoFactorSetupStep(), TwoFactorVerificationStep(), InputOTP, InputOTPGroup, InputOTPSeparator (+8 more)
+Cohesion: 0.08
+Nodes (28): input-otp, lucide-react, react, AlertError(), Props, GridScanIcon(), Props, TwoFactorSetupModal() (+20 more)
 
 ### Community 24 - "EmployeeImportTemplate"
 Cohesion: 0.26
 Nodes (3): EmployeeImportController, EmployeeSpreadsheetImport, EmployeeImportTemplate
 
-### Community 25 - "Symfony\Component\HttpFoundation\Response"
-Cohesion: 0.09
-Nodes (9): EnsureHrisAccountReady, EnsurePasswordChanged, EnsureProfileApproved, EnsureTwoFactorPolicy, ExpireIdleHrisSession, HandleAppearance, {closure#1}(), {closure#2}() (+1 more)
+### Community 25 - "Inertia\Response"
+Cohesion: 0.06
+Nodes (10): AccountInvitationController, {closure#7}(), {closure#1}(), EmployeeCredentialController, ExpireIdleHrisSession, EmployeePasswordSlips, BiometricLinkVerifier, EmployeeAccountCreator (+2 more)
 
 ### Community 26 - "cn"
-Cohesion: 0.08
-Nodes (42): @radix-ui/react-navigation-menu, @radix-ui/react-separator, DirectoryResults(), CardFooter(), CommandShortcut(), DotPattern(), DotPatternProps, DropdownMenuShortcut() (+34 more)
+Cohesion: 0.07
+Nodes (46): @radix-ui/react-navigation-menu, @radix-ui/react-tooltip, DirectoryResults(), CardFooter(), CommandShortcut(), DotPattern(), DotPatternProps, DropdownMenuShortcut() (+38 more)
 
 ### Community 27 - "MonthlyAttendanceReportController.php"
-Cohesion: 0.11
-Nodes (11): DailyPunchDisplay, {closure#1}(), {closure#3}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}(), MonthlyAttendanceReportController (+3 more)
+Cohesion: 0.15
+Nodes (7): {closure#1}(), {closure#1}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}(), DashboardInsights
 
 ### Community 28 - "3. User roles and their functions"
 Cohesion: 0.25
 Nodes (8): devDependencies, @babel/core, babel-plugin-react-compiler, @laravel/vite-plugin-wayfinder, @rolldown/plugin-babel, @types/aos, @types/node, vite-plus
 
 ### Community 29 - "User"
-Cohesion: 0.06
-Nodes (12): {closure#1}(), {closure#1}(), {closure#1}(), {closure#1}(), User, {closure#1}(), {closure#1}(), {closure#2}() (+4 more)
+Cohesion: 0.04
+Nodes (16): {closure#1}(), ResetUserPassword, {closure#1}(), {closure#1}(), User, {closure#1}(), {closure#2}(), {closure#3}() (+8 more)
 
 ### Community 30 - "react"
-Cohesion: 0.08
-Nodes (37): lucide-react, useFeedback(), Heading(), InputError(), EmptyState(), ManagePasskeys(), Props, ManageTwoFactor() (+29 more)
-
-### Community 31 - "app.tsx"
-Cohesion: 0.20
-Nodes (10): sonner, withApp(), Toaster(), TooltipProvider(), useFlashToast(), AppLayout(), AuthLayout(), feedback (+2 more)
-
-### Community 32 - "Illuminate\Database\Eloquent\Relations\BelongsTo"
 Cohesion: 0.06
-Nodes (9): ApplicantEvaluation, EmployeeAppointmentChange, EmployeeDocument, EmployeePrivacyNoticeAcceptance, LeaveCredit, OvertimeCtoRecord, PerformanceCommitment, PerformanceReview (+1 more)
+Nodes (53): @inertiajs/react, @laravel/passkeys, EmployeeAccountFields(), Field, useFeedback(), Heading(), InputError(), EmptyState() (+45 more)
+
+### Community 32 - "Illuminate\Database\Eloquent\Model"
+Cohesion: 0.04
+Nodes (31): DepartmentAssignment, {closure#13}(), {closure#28}(), {closure#31}(), ApplicantDocument, ApplicantEvaluation, AttendanceClockInRule, DisciplinaryRecord (+23 more)
 
 ### Community 34 - "Illuminate\Http\RedirectResponse"
 Cohesion: 0.10
@@ -347,12 +340,12 @@ Cohesion: 0.10
 Nodes (20): runs-on, steps, jobs, ci, name, on, pull_request, push (+12 more)
 
 ### Community 36 - "DailyPunchController.php"
-Cohesion: 0.09
-Nodes (5): {closure#11}(), {closure#17}(), {closure#19}(), {closure#7}(), DailyPunchController
+Cohesion: 0.07
+Nodes (10): {closure#11}(), {closure#17}(), {closure#18}(), {closure#19}(), {closure#20}(), {closure#5}(), {closure#6}(), {closure#7}() (+2 more)
 
-### Community 37 - "DemoDashboardSeeder.php"
-Cohesion: 0.29
-Nodes (3): PrivacyIncident, PrivacyRequest, {closure#1}()
+### Community 37 - "DailyTimeRecordController.php"
+Cohesion: 0.14
+Nodes (3): {closure#1}(), {closure#2}(), AttendanceRecord
 
 ### Community 38 - "DashboardAnalyticsTest.php"
 Cohesion: 0.13
@@ -364,7 +357,7 @@ Nodes (8): {closure#10}(), {closure#11}(), {closure#13}(), {closure#4}(), {closu
 
 ### Community 41 - "button.tsx"
 Cohesion: 0.05
-Nodes (36): private, $schema, type, aos, @babel/core, babel-plugin-react-compiler, clsx, cmdk (+28 more)
+Nodes (42): overrides, vite, private, $schema, type, @babel/core, babel-plugin-react-compiler, clsx (+34 more)
 
 ### Community 42 - "Part A — Mandatory production engineering rules"
 Cohesion: 0.12
@@ -375,8 +368,8 @@ Cohesion: 0.12
 Nodes (15): compilerOptions, allowJs, esModuleInterop, forceConsistentCasingInFileNames, isolatedModules, jsx, module, moduleResolution (+7 more)
 
 ### Community 44 - "Illuminate\Foundation\Http\FormRequest"
-Cohesion: 0.08
-Nodes (9): PasswordValidationRules, ProfileValidationRules, SecurityController, ImportAttendanceLogRequest, UpdateBiometricLinkRequest, PasswordUpdateRequest, ProfileDeleteRequest, ProfileUpdateRequest (+1 more)
+Cohesion: 0.09
+Nodes (8): PasswordValidationRules, ProfileValidationRules, ImportAttendanceLogRequest, UpdateBiometricLinkRequest, PasswordUpdateRequest, ProfileDeleteRequest, ProfileUpdateRequest, TwoFactorAuthenticationRequest
 
 ### Community 45 - "Employee.php"
 Cohesion: 0.25
@@ -386,21 +379,21 @@ Nodes (8): optionalDependencies, @laravel/multiplex, lightningcss-linux-x64-gnu,
 Cohesion: 0.15
 Nodes (4): AppServiceProvider, {closure#5}(), {closure#7}(), FortifyServiceProvider
 
-### Community 47 - "plantilla-items.tsx"
-Cohesion: 0.17
-Nodes (24): DirectoryLayout, ResourceDirectory(), SheetTrigger(), Table(), TableBody(), TableCaption(), TableCell(), TableFooter() (+16 more)
+### Community 47 - "EmployeeIdentifier"
+Cohesion: 0.20
+Nodes (5): EmployeeIdentifier, AttendanceRecomputeCommand, {closure#1}(), {closure#2}(), EncryptEmployeeIdentifiers
 
 ### Community 48 - "DailyTimeRecordController.php"
 Cohesion: 0.14
 Nodes (5): {closure#1}(), {closure#2}(), ScheduleController, AttendanceScheduleDraft, EmployeeIdentifierRevealController
 
-### Community 49 - "chart.tsx"
-Cohesion: 0.20
-Nodes (13): recharts, ChartConfig, ChartContainer(), ChartContext, ChartContextProps, ChartLegendContent(), ChartStyle(), ChartTooltipContent() (+5 more)
+### Community 49 - "SecurityTest.php"
+Cohesion: 0.22
+Nodes (3): {closure#1}(), {closure#2}(), SecurityTest
 
-### Community 50 - "Input"
-Cohesion: 0.06
-Nodes (47): AttendancePunchReview(), BiometricIdField(), columns, DailyTimeRecordData, DailyTimeRecordPreview(), PrintableDailyTimeRecord(), timeSlots, Choice() (+39 more)
+### Community 50 - "work-schedule-dialog.tsx"
+Cohesion: 0.08
+Nodes (29): AttendancePunchReview(), AttendanceScheduleBanner(), columns, DailyTimeRecordData, DailyTimeRecordPreview(), PrintableDailyTimeRecord(), timeSlots, dateFields (+21 more)
 
 ### Community 52 - "3. User roles and their functions"
 Cohesion: 0.17
@@ -414,25 +407,25 @@ Nodes (13): scripts, ci:check, dev, lint, lint:check, post-autoload-dump, post-c
 Cohesion: 0.13
 Nodes (14): Architecture Decision Log, D-001: Application stack (Laravel + React + Inertia), D-002: PHP 8.4 is the minimum version, D-003: MySQL 8.4 instead of PostgreSQL 16, D-004: RustFS replaces MinIO for local file storage, D-005: The app container does not use `env_file`, D-006: Tests run on in-memory SQLite with forced settings, D-007: Compose uses the production image (+6 more)
 
-### Community 55 - "dialog.tsx"
-Cohesion: 0.12
-Nodes (41): AttendanceScheduleBanner(), DailyTimeRecordDialog(), PreviewContent(), DeleteUser(), EmployeeAccountStatusAction(), EmployeeIdentifierReveal(), EmployeePasswordReset(), Confirm (+33 more)
+### Community 55 - "DialogContent"
+Cohesion: 0.11
+Nodes (50): attendanceStatusStyles, DailyTimeRecordDialog(), PreviewContent(), DeleteUser(), EmployeeAccountStatusAction(), EmployeeIdentifierReveal(), EmployeePasswordReset(), Confirm (+42 more)
 
 ### Community 56 - "2025_01_01_000004_create_hris_recruitment_performance_tables.php"
 Cohesion: 0.18
 Nodes (8): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}()
 
 ### Community 57 - "EmployeeProfileReviewTest.php"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (7): {closure#10}(), {closure#13}(), {closure#16}(), {closure#3}(), {closure#4}(), {closure#6}(), {closure#8}()
 
 ### Community 58 - "LeaveApplication"
 Cohesion: 0.09
-Nodes (10): {closure#29}(), {closure#1}(), LeaveReviewController, LeaveApplication, Payroll, {closure#2}(), {closure#3}(), {closure#6}() (+2 more)
+Nodes (12): Controller, {closure#30}(), {closure#8}(), {closure#1}(), LeaveReviewController, LeaveApplication, Payroll, {closure#1}() (+4 more)
 
 ### Community 59 - "AttendanceRecomputer"
 Cohesion: 0.12
-Nodes (6): EmployeeDirectory, AttendanceRecomputer, ScheduleResolver, {closure#5}(), {closure#6}(), {closure#7}()
+Nodes (6): EmployeeDirectory, AttendanceRecomputer, {closure#11}(), {closure#6}(), ScheduleResolver, DailyTimeRecordController
 
 ### Community 60 - "Illuminate\Database\Migrations\Migration"
 Cohesion: 0.07
@@ -451,16 +444,16 @@ Cohesion: 0.12
 Nodes (17): 10. Important rules before development, 11. The complete system in one simple view, 1. Main purpose of the system, 4. Suggested dashboard and sidebar structure, 5. What should appear on each dashboard?, 6. How the modules work together, 7. Common workflows in the system, 8. Important system features (+9 more)
 
 ### Community 64 - "PunchClassifier"
-Cohesion: 0.18
-Nodes (10): {closure#6}(), EmployeeAttendanceMonth, PunchClassifier, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+2 more)
+Cohesion: 0.12
+Nodes (11): {closure#1}(), {closure#6}(), EmployeeAttendanceMonth, PunchClassifier, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}() (+3 more)
 
-### Community 65 - "GradientASCII.jsx"
-Cohesion: 0.22
-Nodes (13): buildAtlas(), clamp(), CLICK_EFFECTS, compile(), createTarget(), DEFAULT_COLORS, GradientASCII(), link() (+5 more)
+### Community 65 - "welcome.tsx"
+Cohesion: 0.09
+Nodes (29): aos, buildAtlas(), clamp(), CLICK_EFFECTS, compile(), createTarget(), DEFAULT_COLORS, GradientASCII() (+21 more)
 
 ### Community 66 - "AttendancePunch"
-Cohesion: 0.13
-Nodes (9): {closure#4}(), AttendanceDaily, {closure#10}(), {closure#11}(), {closure#12}(), {closure#6}(), {closure#7}(), {closure#8}() (+1 more)
+Cohesion: 0.15
+Nodes (7): {closure#4}(), AttendanceDaily, {closure#10}(), {closure#12}(), {closure#7}(), {closure#8}(), {closure#9}()
 
 ### Community 67 - "logging.php"
 Cohesion: 0.18
@@ -469,6 +462,10 @@ Nodes (11): build, networks, volumes, context, dockerfile, image, networks, port
 ### Community 68 - "7. Common workflows in the system"
 Cohesion: 0.18
 Nodes (11): require-dev, fakerphp/faker, larastan/larastan, laravel/pail, laravel/pao, laravel/pint, laravel/sail, mockery/mockery (+3 more)
+
+### Community 69 - "Illuminate\Support\Facades\DB"
+Cohesion: 0.06
+Nodes (6): {closure#15}(), {closure#3}(), {closure#6}(), {closure#7}(), Department, Payslip
 
 ### Community 70 - "2. Main system modules"
 Cohesion: 0.18
@@ -479,32 +476,28 @@ Cohesion: 0.28
 Nodes (7): @hugeicons/core-free-icons, @hugeicons/react, clamp(), FOILS, isDark(), ProfileCard(), THEMES
 
 ### Community 72 - "Illuminate\Database\Eloquent\Factories\Factory"
-Cohesion: 0.04
-Nodes (18): {closure#7}(), Applicant, EvaluationPeriod, LeaveType, PayrollPeriod, Position, Vacancy, ApplicantFactory (+10 more)
+Cohesion: 0.05
+Nodes (18): {closure#7}(), EvaluationPeriod, LeaveType, PayrollPeriod, Position, Role, Vacancy, AttendanceRecordFactory (+10 more)
 
-### Community 73 - "TemporaryPasswordTest.php"
-Cohesion: 0.12
-Nodes (10): BiometricLinkVerifier, EmployeeAccountCreator, TemporaryPasswordService, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+2 more)
+### Community 73 - "BootstrapHrmoHead.php"
+Cohesion: 0.18
+Nodes (4): BootstrapHrmoHead, {closure#1}(), {closure#1}(), HrisAccountSetup
 
 ### Community 74 - "2026_11_24_000004_create_attendance_schedule_and_daily_tables.php"
 Cohesion: 0.20
 Nodes (7): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}()
 
-### Community 76 - "ScrollReveal.jsx"
-Cohesion: 0.38
-Nodes (9): gsap, clamp01(), clampToScroll(), easeBack(), easeOut(), glowAt(), paintPiece(), ScrollReveal() (+1 more)
-
 ### Community 77 - "HandleInertiaRequests.php"
-Cohesion: 0.07
-Nodes (12): {closure#22}(), {closure#32}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#3}(), {closure#6}() (+4 more)
+Cohesion: 0.15
+Nodes (4): {closure#10}(), {closure#13}(), {closure#6}(), Notification
 
 ### Community 79 - "Illuminate\Database\Seeder"
-Cohesion: 0.10
-Nodes (10): DatabaseSeeder, DemoEmployeeImportDirectorySeeder, DemoPortalAccountSeeder, PlantillaDepartmentSeeder, A14. Change Register — MUST be maintained in THIS file, CHG-0002 - Fixed offices and account setup, CHG-0003 - Employee spreadsheet import and department directory, CHG-0004 - Employee import workbook columns (+2 more)
+Cohesion: 0.14
+Nodes (9): DatabaseSeeder, DemoDashboardSeeder, DemoPortalAccountSeeder, PlantillaDepartmentSeeder, A14. Change Register — MUST be maintained in THIS file, CHG-0002 - Fixed offices and account setup, CHG-0003 - Employee spreadsheet import and department directory, CHG-0004 - Employee import workbook columns (+1 more)
 
 ### Community 80 - "react"
-Cohesion: 0.07
-Nodes (50): react, AppLogoIcon(), navigation, PublicHeader(), clamp(), falloff(), SHAPES, SpotlightCard() (+42 more)
+Cohesion: 0.10
+Nodes (36): AppLogoIcon(), AnnouncementSlides(), DashboardAnnouncement, DashboardAnnouncements(), format(), ManilaClock(), Props, TwoFactorRecoveryCodes() (+28 more)
 
 ### Community 81 - "app.blade.php"
 Cohesion: 0.22
@@ -519,16 +512,20 @@ Cohesion: 0.22
 Nodes (9): RUSTFS_ACCESS_KEY, RUSTFS_CONSOLE_ENABLE, RUSTFS_SECRET_KEY, environment, image, networks, ports, volumes (+1 more)
 
 ### Community 84 - "web.php"
-Cohesion: 0.14
-Nodes (4): DashboardController, AccountInvitationController, DailyTimeRecordController, EmployeeProfileDraftController
+Cohesion: 0.11
+Nodes (5): DashboardController, BiometricLinkController, EmployeeProfileDraftController, LeaveApplicationController, MonthlyAttendanceReportController
 
 ### Community 85 - "EmployeeProfileReviewController"
-Cohesion: 0.14
-Nodes (7): {closure#17}(), {closure#18}(), {closure#5}(), {closure#6}(), EmployeeProfileReviewController, EmployeeProfileRevision, {closure#5}()
+Cohesion: 0.12
+Nodes (7): {closure#21}(), {closure#22}(), {closure#7}(), {closure#8}(), EmployeeProfileReviewController, EmployeeProfileRevision, {closure#5}()
 
 ### Community 87 - "Applicant"
 Cohesion: 0.25
 Nodes (8): require, inertiajs/inertia-laravel, laravel/chisel, laravel/fortify, laravel/framework, laravel/tinker, laravel/wayfinder, php
+
+### Community 89 - "EmployeeProfileReviewController.php"
+Cohesion: 0.07
+Nodes (5): {closure#12}(), {closure#15}(), {closure#19}(), {closure#9}(), AuditLog
 
 ### Community 90 - "2026_11_23_000001_expand_attendance_punches_for_zkteco.php"
 Cohesion: 0.33
@@ -540,15 +537,15 @@ Nodes (7): pestphp/pest-plugin, php-http/discovery, config, allow-plugins, optim
 
 ### Community 93 - "Part A — Mandatory production engineering rules"
 Cohesion: 0.12
-Nodes (17): A10. Minimum test and verification matrix, A11. Deployment checklist (copy and complete per release), A12. CI and reviewer guardrail for documentation changes, A13. Open decisions / production blockers — do not guess, A14. Change Register — MUST be maintained in THIS file, A15. Mandatory major-change record template, A16. External references (for validation, not a substitute for municipal sign-off), A1. Document authority, roles, and status (+9 more)
+Nodes (17): A10. Minimum test and verification matrix, A11. Deployment checklist (copy and complete per release), A12. CI and reviewer guardrail for documentation changes, A13. Open decisions / production blockers — do not guess, A14. Change Register — MUST be maintained in THIS file, A16. External references (for validation, not a substitute for municipal sign-off), A1. Document authority, roles, and status, A2. Major-change definition and mandatory Markdown update (+9 more)
 
 ### Community 94 - "MonthlyAttendanceReportTest.php"
 Cohesion: 0.29
 Nodes (7): scripts, build, build:ssr, check, check:fix, dev, types:check
 
-### Community 95 - "employee-profile-review.tsx"
-Cohesion: 0.27
-Nodes (9): AuditEntry, EmployeeProfileReview(), Page, Pagination(), PendingEmployee, ProfileSettings(), ReviewField(), ReviewRecord (+1 more)
+### Community 97 - "AttendanceLogParser"
+Cohesion: 0.30
+Nodes (3): AttendanceLogParser, {closure#3}(), {closure#1}()
 
 ### Community 98 - "2025_01_01_000004_create_hris_recruitment_performance_tables.php"
 Cohesion: 0.53
@@ -559,8 +556,8 @@ Cohesion: 0.33
 Nodes (6): depends_on, image, networks, ports, volumes, nginx
 
 ### Community 101 - "DailyTimeRecordController.php"
-Cohesion: 0.08
-Nodes (6): {closure#1}(), {closure#1}(), {closure#2}(), {closure#7}(), AttendanceCorrection, AttendanceRecord
+Cohesion: 0.15
+Nodes (8): AttendanceCorrectionController, {closure#2}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#7}(), {closure#3}(), AttendanceCorrection
 
 ### Community 105 - "daily-time-record-preview.tsx"
 Cohesion: 0.40
@@ -578,10 +575,6 @@ Nodes (5): autoload, psr-4, App\\, Database\\Factories\\, Database\\Seeders\\
 Cohesion: 0.40
 Nodes (5): extra, laravel, post-create-project, dont-discover, installer
 
-### Community 111 - "Department"
-Cohesion: 0.04
-Nodes (5): {closure#15}(), {closure#3}(), {closure#6}(), {closure#6}(), Department
-
 ### Community 114 - "2025_01_01_000001_create_hris_organization_tables.php"
 Cohesion: 0.29
 Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
@@ -591,12 +584,12 @@ Cohesion: 0.07
 Nodes (8): {closure#1}(), {closure#1}(), {closure#2}(), {closure#1}(), {closure#1}(), {closure#2}(), {closure#1}(), {closure#1}()
 
 ### Community 117 - "Part B — Functional HRIS overview (preserved project scope)"
-Cohesion: 0.11
-Nodes (18): 10. Important rules before development, 11. The complete system in one simple view, 1. Main purpose of the system, 4. Suggested dashboard and sidebar structure, 5. What should appear on each dashboard?, 6. How the modules work together, 7. Common workflows in the system, 8. Important system features (+10 more)
+Cohesion: 0.15
+Nodes (12): 10. Important rules before development, 11. The complete system in one simple view, 1. Main purpose of the system, 4. Suggested dashboard and sidebar structure, 5. What should appear on each dashboard?, 6. How the modules work together, 8. Important system features, 9. Recommended development order (+4 more)
 
-### Community 118 - "scheduled-hr-reminders.tsx"
-Cohesion: 0.36
-Nodes (6): EventCountdown(), calendarLink(), format(), ScheduledHrReminder, ScheduledHrReminders(), ScheduledReminder()
+### Community 118 - "7. Common workflows in the system"
+Cohesion: 0.33
+Nodes (6): 7. Common workflows in the system, A. Registering a new employee, B. Filing a leave application, C. Correcting attendance, D. Preparing payroll, E. Recruitment
 
 ### Community 119 - "3. User roles and their functions"
 Cohesion: 0.17
@@ -618,89 +611,77 @@ Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
 Cohesion: 0.17
 Nodes (9): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}() (+1 more)
 
-### Community 149 - "TravelOrder"
-Cohesion: 0.25
-Nodes (4): {closure#4}(), {closure#5}(), TravelOrder, AttendanceWorkspace
+### Community 149 - "chart.tsx"
+Cohesion: 0.20
+Nodes (13): recharts, ChartConfig, ChartContainer(), ChartContext, ChartContextProps, ChartLegendContent(), ChartStyle(), ChartTooltipContent() (+5 more)
 
-### Community 150 - "AttendanceImport"
-Cohesion: 0.18
-Nodes (5): {closure#3}(), AttendanceLogImportController, {closure#1}(), {closure#1}(), AttendanceImport
+### Community 152 - "A15. Mandatory major-change record template"
+Cohesion: 0.40
+Nodes (5): A15. Mandatory major-change record template, CHG-0002 — Employee monthly attendance, CHG-0003 — Attendance, payroll and build fixes, CHG-0004 — HR attendance workspace, CHG-0005 — Employee onboarding and profile review
 
-### Community 152 - "global.d.ts"
-Cohesion: 0.22
-Nodes (9): Auth, Passkey, TwoFactorSecretKey, TwoFactorSetupData, User, InertiaConfig, @inertiajs/core, InputHTMLAttributes (+1 more)
-
-### Community 157 - "Inertia\Testing\AssertableInertia"
-Cohesion: 0.05
-Nodes (26): {closure#10}(), {closure#11}(), {closure#14}(), {closure#15}(), {closure#17}(), {closure#19}(), {closure#2}(), {closure#22}() (+18 more)
-
-### Community 158 - "PlantillaItem"
-Cohesion: 0.25
-Nodes (3): {closure#13}(), {closure#14}(), PlantillaItem
-
-### Community 159 - "dashboard.ts"
+### Community 158 - "DailyPunchDisplay"
 Cohesion: 0.29
-Nodes (6): DashboardAnalytics, DashboardMetric, DashboardPoint, DashboardRecord, DashboardSeries, NotificationFeed
+Nodes (5): DailyPunchDisplay, {closure#3}(), {closure#1}(), {closure#2}(), {closure#3}()
+
+### Community 159 - "Announcement"
+Cohesion: 0.20
+Nodes (5): {closure#22}(), {closure#33}(), {closure#11}(), {closure#12}(), Announcement
 
 ### Community 165 - "2026_11_18_000006_add_work_calendar.php"
 Cohesion: 0.29
 Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
 
-### Community 168 - "useIsMobile"
+### Community 168 - "ScrollReveal.jsx"
+Cohesion: 0.38
+Nodes (9): gsap, clamp01(), clampToScroll(), easeBack(), easeOut(), glowAt(), paintPiece(), ScrollReveal() (+1 more)
+
+### Community 169 - "breadcrumbs.tsx"
+Cohesion: 0.40
+Nodes (9): @radix-ui/react-slot, Breadcrumbs(), Breadcrumb(), BreadcrumbEllipsis(), BreadcrumbItem(), BreadcrumbLink(), BreadcrumbList(), BreadcrumbPage() (+1 more)
+
+### Community 170 - "employee-profile-draft.tsx"
+Cohesion: 0.27
+Nodes (7): EmployeeProfileDraft(), fields, PrivacyNotice, ReviewFields, EmployeeProfile, MyProfile(), sections
+
+### Community 175 - "dashboard.ts"
+Cohesion: 0.29
+Nodes (6): DashboardAnalytics, DashboardMetric, DashboardPoint, DashboardRecord, DashboardSeries, NotificationFeed
+
+### Community 177 - "app-sidebar.tsx"
+Cohesion: 0.14
+Nodes (23): AppLogo(), AppSidebar(), mainNavItems, NavFooter(), NavMain(), SidebarContent(), SidebarGroup(), SidebarGroupContent() (+15 more)
+
+### Community 181 - "useIsMobile"
 Cohesion: 0.70
 Nodes (4): getServerSnapshot(), isSmallerThanBreakpoint(), mediaQueryListener(), useIsMobile()
 
-### Community 169 - "breadcrumbs.tsx"
-Cohesion: 0.47
-Nodes (8): Breadcrumbs(), Breadcrumb(), BreadcrumbEllipsis(), BreadcrumbItem(), BreadcrumbLink(), BreadcrumbList(), BreadcrumbPage(), BreadcrumbSeparator()
+### Community 182 - ".requireEditablePayrollPeriods"
+Cohesion: 0.50
+Nodes (3): {closure#37}(), {closure#40}(), {closure#41}()
 
-### Community 170 - ".users"
-Cohesion: 0.40
-Nodes (4): A4. Proposed root/child data model and integrity rules, A6. First HRMO Head account — secure _manual_ bootstrap, A4. Proposed root/child data model and integrity rules, A6. First HRMO Head account — secure _manual_ bootstrap
-
-### Community 176 - "Symfony\Component\HttpFoundation\Response"
-Cohesion: 0.07
-Nodes (10): {closure#1}(), EmployeeCredentialController, EmployeePasswordSlips, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), EmployeeAccountDeactivation (+2 more)
-
-### Community 177 - "app-sidebar.tsx"
-Cohesion: 0.12
-Nodes (24): AppLogo(), AppSidebar(), mainNavItems, NavFooter(), NavMain(), SidebarContent(), SidebarGroup(), SidebarGroupContent() (+16 more)
-
-### Community 180 - "HrisSessionSecurityTest.php"
-Cohesion: 0.33
-Nodes (4): {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}()
-
-### Community 183 - "EmployeeIdentifier"
-Cohesion: 0.11
-Nodes (8): EmployeeIdentifier, AttendanceRecomputeCommand, BootstrapHrmoHead, {closure#1}(), {closure#2}(), EncryptEmployeeIdentifiers, {closure#2}(), AccountInvitationTest
-
-### Community 185 - "vite.config.ts"
-Cohesion: 0.25
-Nodes (7): @inertiajs/vite, laravel-vite-plugin, @laravel/vite-plugin-wayfinder, @rolldown/plugin-babel, @tailwindcss/vite, vite-plus, @vitejs/plugin-react
-
-### Community 188 - "dashboard-announcements.tsx"
-Cohesion: 0.53
-Nodes (5): AnnouncementSlides(), DashboardAnnouncement, DashboardAnnouncements(), format(), ManilaClock()
+### Community 183 - "TemporaryPasswordTest.php"
+Cohesion: 0.15
+Nodes (10): {closure#2}(), AccountInvitationTest, {closure#3}(), {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+2 more)
 
 ## Knowledge Gaps
 - **19 isolated node(s):** `@types/react`, `@types/react-dom`, `concurrently`, `motion`, `tailwindcss` (+14 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1229 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **71 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1244 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **74 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Employee` connect `Employee` to `Illuminate\Http\RedirectResponse`, `Illuminate\Database\Eloquent\Model`, `Illuminate\Http\Request`, `BiometricAttendanceTest.php`, `HrisResourceController.php`, `AttendanceLogImportController.php`, `AttendancePunch`, `HrisResourceController`, `TestCase`, `AnnouncementTest.php`, `MonthlyAttendanceReportController.php`, `User`, `Inertia\Testing\AssertableInertia`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `2026_12_03_000003_add_profile_review_status_to_employees.php`, `DailyPunchController.php`, `DashboardAnalyticsTest.php`, `MonthlyAttendanceReportTest.php`, `HrisResourceTest.php`, `Symfony\Component\HttpFoundation\Response`, `DailyTimeRecordController.php`, `HrisSessionSecurityTest.php`, `DashboardInsights`, `EmployeeProfileReviewTest.php`, `LeaveApplication`, `AttendanceRecomputer`, `AttendancePunch`, `Illuminate\Database\Eloquent\Factories\Factory`, `TemporaryPasswordTest.php`, `HrisEmployeeDirectory.php`, `EmployeeProfileReviewController`, `Role`, `DailyTimeRecordController.php`, `Department`, `AttendanceDailyPunchTest.php`?**
-  _High betweenness centrality (0.124) - this node is a cross-community bridge._
+- **Why does `Employee` connect `Employee` to `EmployeeSpreadsheetImport.php`, `Inertia\Testing\AssertableInertia`, `Illuminate\Http\Request`, `BiometricAttendanceTest.php`, `AttendanceScheduleSchemaTest.php`, `HrisResourceController.php`, `AttendanceLogImportController.php`, `HrisResourceController`, `TestCase`, `AnnouncementTest.php`, `Inertia\Response`, `MonthlyAttendanceReportController.php`, `User`, `EmployeeOnboardingSchemaTest.php`, `Illuminate\Database\Eloquent\Model`, `2026_12_03_000003_add_profile_review_status_to_employees.php`, `DailyPunchController.php`, `DailyTimeRecordController.php`, `DashboardAnalyticsTest.php`, `MonthlyAttendanceReportTest.php`, `HrisResourceTest.php`, `DailyTimeRecordController.php`, `.validatedPlantillaData`, `DashboardInsights`, `TemporaryPasswordTest.php`, `EmployeeProfileReviewTest.php`, `LeaveApplication`, `AttendanceRecomputer`, `PunchClassifier`, `AttendancePunch`, `Illuminate\Support\Facades\DB`, `Illuminate\Database\Eloquent\Factories\Factory`, `web.php`, `EmployeeProfileReviewController`, `EmployeeProfileReviewController.php`, `DailyTimeRecordController.php`, `EmployeeSpreadsheetImportTest.php`, `AttendanceDailyPunchTest.php`?**
+  _High betweenness centrality (0.116) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `Employee` (e.g. with `A3. Architecture and Laravel code quality` and `D-011: Supported application roles`) actually correct?**
   _`Employee` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `@types/react`, `@types/react-dom`, `concurrently` to the rest of the system?**
   _19 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `Illuminate\Http\RedirectResponse` be split into smaller, more focused modules?**
-  _Cohesion score 0.044409613375130615 - nodes in this community are weakly interconnected._
-- **Why does `User` connect `User` to `Illuminate\Http\RedirectResponse`, `Employee`, `Illuminate\Http\Request`, `BiometricAttendanceTest.php`, `HrisResourceController.php`, `TestCase`, `AnnouncementTest.php`, `AttendanceImport`, `ImportAttendanceLogJob.php`, `Inertia\Testing\AssertableInertia`, `Illuminate\Database\Eloquent\Relations\BelongsTo`, `DashboardAnalyticsTest.php`, `MonthlyAttendanceReportTest.php`, `HrisResourceTest.php`, `FortifyServiceProvider`, `Symfony\Component\HttpFoundation\Response`, `ProfileUpdateTest`, `HrisSessionSecurityTest.php`, `EmployeeProfileReviewTest.php`, `LeaveApplication`, `AttendanceRecomputer`, `DashboardInsights`, `Illuminate\Database\Eloquent\Factories\Factory`, `TemporaryPasswordTest.php`, `HandleInertiaRequests.php`, `Illuminate\Database\Seeder`, `EmployeeProfileReviewController`, `Illuminate\Support\Facades\Hash`, `Role`, `AttendanceLogParser`, `Department`, `AttendanceDailyPunchTest.php`?**
-  _High betweenness centrality (0.065) - this node is a cross-community bridge._
-- **Should `Illuminate\Database\Eloquent\Model` be split into smaller, more focused modules?**
-  _Cohesion score 0.06025369978858351 - nodes in this community are weakly interconnected._
-- **Why does `A3. Architecture and Laravel code quality` connect `Employee` to `Part A — Mandatory production engineering rules`?**
-  _High betweenness centrality (0.029) - this node is a cross-community bridge._
+- **Should `EmployeeSpreadsheetImport.php` be split into smaller, more focused modules?**
+  _Cohesion score 0.08695652173913043 - nodes in this community are weakly interconnected._
+- **Why does `User` connect `User` to `EmployeeSpreadsheetImport.php`, `Inertia\Testing\AssertableInertia`, `Employee`, `Illuminate\Http\Request`, `BiometricAttendanceTest.php`, `HrisResourceController.php`, `TestCase`, `AnnouncementTest.php`, `ImportAttendanceLogJob.php`, `Inertia\Response`, `MonthlyAttendanceReportController.php`, `EmployeeOnboardingSchemaTest.php`, `EmailVerificationTest`, `Illuminate\Database\Eloquent\Model`, `DashboardAnalyticsTest.php`, `MonthlyAttendanceReportTest.php`, `HrisResourceTest.php`, `FortifyServiceProvider`, `SecurityTest.php`, `ProfileUpdateTest`, `TemporaryPasswordTest.php`, `.navigation`, `LeaveApplication`, `EmployeeProfileReviewTest.php`, `Illuminate\Support\Facades\DB`, `Illuminate\Database\Eloquent\Factories\Factory`, `BootstrapHrmoHead.php`, `DemoEmployeeImportDirectorySeederTest.php`, `HandleInertiaRequests.php`, `GoogleLoginTest.php`, `web.php`, `EmployeeProfileReviewController`, `EmployeeProfileReviewController.php`, `AttendanceLogParser`, `DailyTimeRecordController.php`, `EmployeeSpreadsheetImportTest.php`, `AttendanceDailyPunchTest.php`?**
+  _High betweenness centrality (0.064) - this node is a cross-community bridge._
+- **Should `Inertia\Testing\AssertableInertia` be split into smaller, more focused modules?**
+  _Cohesion score 0.06938020351526364 - nodes in this community are weakly interconnected._
+- **Why does `Part A — Mandatory production engineering rules` connect `Part A — Mandatory production engineering rules` to `Employee`, `Part A — Mandatory production engineering rules`, `Illuminate\Database\Seeder`?**
+  _High betweenness centrality (0.037) - this node is a cross-community bridge._

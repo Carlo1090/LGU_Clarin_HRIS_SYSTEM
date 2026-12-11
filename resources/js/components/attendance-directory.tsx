@@ -127,9 +127,17 @@ export default function AttendanceDirectory({
         <div className="workspace-page">
             <Head title={title} />
             <header className="flex flex-wrap items-end justify-between gap-3">
-                <h1 className="self-center text-2xl font-semibold tracking-tight">
-                    {title}
-                </h1>
+                <div className="space-y-1">
+                    <p className="text-sm text-muted-foreground">
+                        HRIS / {title}
+                    </p>
+                    <h1 className="text-2xl font-semibold tracking-tight">
+                        {title}
+                    </h1>
+                    <p className="text-sm text-muted-foreground">
+                        {t('records_description')}
+                    </p>
+                </div>
                 <div className="flex flex-wrap items-end gap-3">
                     <AttendanceMonthInput
                         month={pendingFilters?.month ?? attendanceMonth}
