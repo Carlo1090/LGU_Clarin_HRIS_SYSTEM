@@ -1,6 +1,6 @@
 import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
 import {
-    AttendanceMonthSelect,
+    AttendanceMonthInput,
     AttendanceSearch,
     attendanceSelectClass,
     attendanceStatusStyles,
@@ -35,7 +35,6 @@ export type AttendanceDirectoryProps = {
     attendanceDirectory: true;
     title: string;
     attendanceMonth: string;
-    months: string[];
     canManageAttendance: boolean;
     unlinkedMachineIds: number;
     statusCounts: Record<Status | 'all', number>;
@@ -59,7 +58,6 @@ const partialProps = [
 export default function AttendanceDirectory({
     title,
     attendanceMonth,
-    months,
     canManageAttendance,
     unlinkedMachineIds,
     statusCounts,
@@ -133,9 +131,8 @@ export default function AttendanceDirectory({
                     {title}
                 </h1>
                 <div className="flex flex-wrap items-end gap-3">
-                    <AttendanceMonthSelect
+                    <AttendanceMonthInput
                         month={pendingFilters?.month ?? attendanceMonth}
-                        months={months}
                         onChange={(month) => filter({ month })}
                     />
                     {canManageAttendance && (

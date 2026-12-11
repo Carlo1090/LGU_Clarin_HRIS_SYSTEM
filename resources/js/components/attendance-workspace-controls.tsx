@@ -26,42 +26,54 @@ export function useAttendanceCopy() {
     };
 }
 
-export function AttendanceMonthSelect({
+const monthFormat = /^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/;
+
+export function AttendanceMonthInput({
     month,
-    months,
     onChange,
 }: {
     month: string | null;
-    months: string[];
     onChange: (month: string) => void;
 }) {
     const { locale, t } = useAttendanceCopy();
-    const formatter = new Intl.DateTimeFormat(locale, {
-        month: 'long',
-        year: 'numeric',
-        timeZone: 'UTC',
-    });
+    const [draft, setDraft] = useState({ month, value: month ?? '' });
+    if (draft.month !== month) {
+        setDraft({ month, value: month ?? '' });
+    }
+
     return (
         <label className="grid gap-1 text-sm font-medium whitespace-nowrap">
-            {t('month')}
-            <select
+            <span>
+                {t('month')}
+                {month === null && (
+                    <span className="ml-2 text-xs text-muted-foreground">
+                        {t('all_months')}
+                    </span>
+                )}
+            </span>
+            <Input
+                type="month"
                 name="month"
-                className={attendanceSelectClass}
-                value={month ?? ''}
-                onChange={(event) => onChange(event.target.value)}
-            >
-                {month === null && <option value="">{t('all_months')}</option>}
-                {[...new Set(month ? [month, ...months] : months)]
-                    .sort()
-                    .reverse()
-                    .map((value) => (
-                        <option key={value} value={value}>
-                            {formatter.format(
-                                new Date(value + '-01T00:00:00Z'),
-                            )}
-                        </option>
-                    ))}
-            </select>
+                lang={locale}
+                min="1000-01"
+                max="9999-12"
+                pattern={monthFormat.source}
+                placeholder="YYYY-MM"
+                className="w-auto bg-background"
+                value={draft.value}
+                onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    setDraft({ month, value });
+                    if (value !== month && monthFormat.test(value)) {
+                        onChange(value);
+                    }
+                }}
+                onBlur={(event) => {
+                    if (!monthFormat.test(event.currentTarget.value)) {
+                        setDraft({ month, value: month ?? '' });
+                    }
+                }}
+            />
         </label>
     );
 }

@@ -1,5 +1,5 @@
 import {
-    AttendanceMonthSelect,
+    AttendanceMonthInput,
     AttendanceSearch,
     attendanceSelectClass,
     attendanceStatusStyles,
@@ -371,7 +371,6 @@ export default function ImportAttendanceLogs({
     unassigned,
     assigned,
     month,
-    months,
     q,
     selectedId,
     punches,
@@ -386,7 +385,6 @@ export default function ImportAttendanceLogs({
     unassigned: boolean;
     assigned: boolean;
     month: string | null;
-    months: string[];
     q: string;
     selectedId: number | null;
     punches: Page<Punch> | null;
@@ -738,9 +736,8 @@ export default function ImportAttendanceLogs({
                         {batchHeading}
                         {month ? ', ' + month : ''}
                     </h2>
-                    <AttendanceMonthSelect
+                    <AttendanceMonthInput
                         month={month}
-                        months={months}
                         onChange={(nextMonth) => filter({ month: nextMonth })}
                     />
                 </div>

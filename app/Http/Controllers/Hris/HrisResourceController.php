@@ -387,7 +387,6 @@ class HrisResourceController extends Controller
             },
             'unlinkedMachineIds' => fn () => AttendancePunch::query()->included()->unassigned()->whereBetween('punched_at', $range)
                 ->distinct()->count('machine_user_id'),
-            'months' => fn () => AttendanceWorkspace::months(includeManual: true),
             'workplaces' => fn () => Department::query()->orderBy('name')->get(['id', 'name']),
             'records' => (new LengthAwarePaginator(array_values($rows), $matched, $perPage, $page, ['path' => $request->url()]))
                 ->appends(['month' => $month] + $request->query()),

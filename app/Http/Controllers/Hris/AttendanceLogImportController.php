@@ -9,7 +9,6 @@ use App\Models\AttendanceImport;
 use App\Models\AttendancePunch;
 use App\Models\AuditLog;
 use App\Models\Employee;
-use App\Support\AttendanceWorkspace;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
@@ -218,7 +217,6 @@ class AttendanceLogImportController
             'unassigned' => $unassigned,
             'assigned' => $assigned,
             'month' => $month,
-            'months' => fn () => AttendanceWorkspace::months(includeExcluded: true),
             'q' => $term,
             'selectedId' => $id,
             'punches' => $id === null ? null : (clone $punchQuery)->where('machine_user_id', $id)
