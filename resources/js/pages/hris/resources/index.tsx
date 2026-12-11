@@ -758,33 +758,39 @@ function ResourceRecords({
                         })}
                     </div>
                 )}
-                {!!employeeFilters?.noBiometricCount && (
-                    <Alert className="border-warning bg-warning/10">
-                        <CircleAlert aria-hidden="true" />
-                        <AlertDescription className="flex flex-wrap items-center gap-3 text-foreground">
-                            {copy.employee_missing_biometric.replace(
-                                ':count',
-                                String(employeeFilters.noBiometricCount),
-                            )}
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() =>
-                                    updateEmployeeFilters({
-                                        no_biometric_id:
-                                            employeeFilters.no_biometric_id
-                                                ? ''
-                                                : '1',
-                                    })
-                                }
-                            >
-                                {employeeFilters.no_biometric_id
-                                    ? copy.employee_show_all
-                                    : copy.employee_show_missing}
-                            </Button>
-                        </AlertDescription>
-                    </Alert>
-                )}
+                {employeeFilters &&
+                    (employeeFilters.noBiometricCount > 0 ||
+                        employeeFilters.no_biometric_id) && (
+                        <Alert className="border-warning bg-warning/10">
+                            <CircleAlert aria-hidden="true" />
+                            <AlertDescription className="flex flex-wrap items-center gap-3 text-foreground">
+                                <p>
+                                    {copy.employee_missing_biometric.replace(
+                                        ':count',
+                                        String(
+                                            employeeFilters.noBiometricCount,
+                                        ),
+                                    )}
+                                </p>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() =>
+                                        updateEmployeeFilters({
+                                            no_biometric_id:
+                                                employeeFilters.no_biometric_id
+                                                    ? ''
+                                                    : '1',
+                                        })
+                                    }
+                                >
+                                    {employeeFilters.no_biometric_id
+                                        ? copy.employee_show_all
+                                        : copy.employee_show_missing}
+                                </Button>
+                            </AlertDescription>
+                        </Alert>
+                    )}
                 {directory && !employeeFilters && (
                     <DirectoryOverview
                         resource={resource}
@@ -1376,7 +1382,22 @@ function ResourceRecords({
                                 aria-labelledby="records-heading"
                                 tabIndex={0}
                             >
-                                <table className="w-full text-left text-sm [&_td]:px-3 [&_td]:py-3 [&_th]:px-3 [&_th]:py-3">
+                                {canLinkBiometricIds && (
+                                    <p
+                                        id="employee-biometric-caption"
+                                        className="border-t px-5 py-3 text-sm text-muted-foreground"
+                                    >
+                                        {copy.employee_biometric_help}
+                                    </p>
+                                )}
+                                <table
+                                    aria-describedby={
+                                        canLinkBiometricIds
+                                            ? 'employee-biometric-caption'
+                                            : undefined
+                                    }
+                                    className="w-full text-left text-sm [&_td]:px-3 [&_td]:py-3 [&_th]:px-3 [&_th]:py-3"
+                                >
                                     <thead className="workspace-table-head whitespace-nowrap">
                                         <tr>
                                             {[
@@ -1476,36 +1497,29 @@ function ResourceRecords({
                                                         </span>
                                                     </td>
                                                     <td>
-                                                        {biometricId !==
-                                                            null && (
-                                                            <p className="font-bold tabular-nums">
-                                                                {biometricId}
-                                                            </p>
-                                                        )}
-                                                        <span
-                                                            className={`${chip} ${attendanceStatusStyles[biometricId === null ? 'empty' : verified ? 'complete' : 'review']}`}
-                                                        >
-                                                            {
-                                                                copy[
-                                                                    biometricId ===
-                                                                    null
-                                                                        ? 'employee_not_set'
-                                                                        : verified
-                                                                          ? 'employee_verified'
-                                                                          : 'employee_pending_verification'
-                                                                ]
-                                                            }
-                                                        </span>
-                                                        {biometricId !==
-                                                            null && (
-                                                            <p className="mt-1 text-xs text-muted-foreground">
-                                                                {note ||
-                                                                    copy[
-                                                                        verified
-                                                                            ? 'employee_matching_logs'
-                                                                            : 'employee_no_matches'
-                                                                    ]}
-                                                            </p>
+                                                        {canLinkBiometricIds && (
+                                                            <BiometricIdField
+                                                                key={
+                                                                    biometricId ??
+                                                                    'empty'
+                                                                }
+                                                                employeeId={Number(
+                                                                    row.id,
+                                                                )}
+                                                                employeeNumber={String(
+                                                                    row.employee_number,
+                                                                )}
+                                                                link={{
+                                                                    id: biometricId,
+                                                                    locked:
+                                                                        row.biometric_locked ===
+                                                                        true,
+                                                                    status: verified
+                                                                        ? 'verified'
+                                                                        : 'pending',
+                                                                    note,
+                                                                }}
+                                                            />
                                                         )}
                                                     </td>
                                                     <td>
@@ -1577,58 +1591,6 @@ function ResourceRecords({
                                                                                     copy.employee_edit_details
                                                                                 }
                                                                             </Button>
-                                                                        )}
-                                                                        {canLinkBiometricIds && (
-                                                                            <Dialog>
-                                                                                <DialogTrigger
-                                                                                    asChild
-                                                                                >
-                                                                                    <Button
-                                                                                        type="button"
-                                                                                        size="sm"
-                                                                                        variant="ghost"
-                                                                                    >
-                                                                                        {
-                                                                                            copy.employee_edit_biometric
-                                                                                        }
-                                                                                    </Button>
-                                                                                </DialogTrigger>
-                                                                                <DialogContent>
-                                                                                    <DialogTitle>
-                                                                                        {
-                                                                                            copy.employee_edit_biometric
-                                                                                        }
-                                                                                        ,{' '}
-                                                                                        {employeeDisplayName(
-                                                                                            row,
-                                                                                        )}
-                                                                                    </DialogTitle>
-                                                                                    <DialogDescription>
-                                                                                        {
-                                                                                            copy.employee_biometric_help
-                                                                                        }
-                                                                                    </DialogDescription>
-                                                                                    <BiometricIdField
-                                                                                        key={`${biometricId}-${row.biometric_locked}`}
-                                                                                        employeeId={Number(
-                                                                                            row.id,
-                                                                                        )}
-                                                                                        employeeNumber={String(
-                                                                                            row.employee_number,
-                                                                                        )}
-                                                                                        link={{
-                                                                                            id: biometricId,
-                                                                                            locked:
-                                                                                                row.biometric_locked ===
-                                                                                                true,
-                                                                                            status: verified
-                                                                                                ? 'verified'
-                                                                                                : 'pending',
-                                                                                            note,
-                                                                                        }}
-                                                                                    />
-                                                                                </DialogContent>
-                                                                            </Dialog>
                                                                         )}
                                                                         {canManageSchedules && (
                                                                             <WorkScheduleDialog

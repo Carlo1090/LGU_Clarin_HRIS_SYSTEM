@@ -25,17 +25,24 @@ class BiometricLinkController
         $input = $request->validated('biometric_id');
         $id = $input === null ? null : (int) $input;
 
+        $checking = $request->boolean('verify_only');
         try {
             $changed = DB::transaction(function () use ($request, $employee, $id, $verifier, $attendance): bool {
                 $employee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
                 $old = $employee->biometric_id;
 
-                if ($old !== $id) {
-                    if ($request->validated('verify_only')) {
-                        throw ValidationException::withMessages(['biometric_id' => 'The saved biometric ID changed. Refresh the employee list and try again.']);
+                if ($request->boolean('verify_only')) {
+                    if ($id === null || $old !== $id) {
+                        throw ValidationException::withMessages(['biometric_id' => __('onboarding.biometric_stale')]);
                     }
+                    $verifier->check($request->user(), $employee);
+
+                    return false;
+                }
+
+                if ($old !== $id) {
                     if ($employee->biometric_locked) {
-                        throw ValidationException::withMessages(['biometric_id' => 'This ID is locked. Select Unlock before changing or removing it.']);
+                        throw ValidationException::withMessages(['biometric_id' => __('onboarding.biometric_unlock_first')]);
                     }
 
                     $correction = $old !== null && $id !== null && $request->boolean('correct_existing_link');
@@ -97,14 +104,12 @@ class BiometricLinkController
                         'model_type' => Employee::class,
                         'model_id' => $employee->id,
                         'metadata' => json_encode([
+                            'operation' => $old === null ? 'assign' : ($id === null ? 'remove' : 'change'),
                             'old' => $old, 'new' => $id, 'correct_existing_link' => $correction, 'effective_from' => $from?->toDateTimeString(), 'effective_to' => $to?->toDateTimeString(),
                         ], JSON_THROW_ON_ERROR),
                     ]);
                 }
 
-                if ($id !== null) {
-                    $verifier->verifyPending($request->user(), $employee->id);
-                }
                 if ($old !== $id) {
                     $attendance->recompute($employee->id);
                 }
@@ -120,12 +125,10 @@ class BiometricLinkController
             throw ValidationException::withMessages(['biometric_id' => "Biometric ID {$id} is already linked to {$owner}."]);
         }
 
-        $message = match (true) {
-            $id === null => 'Biometric ID removed.',
-            $changed => 'Biometric ID saved.',
-            default => 'Biometric ID checked.',
-        };
-        Inertia::flash('toast', ['type' => 'success', 'message' => $message]);
+        if ($checking || $changed) {
+            $message = $checking ? 'biometric_checked' : ($id === null ? 'biometric_removed' : 'biometric_saved');
+            Inertia::flash('toast', ['type' => 'success', 'message' => __('onboarding.'.$message)]);
+        }
 
         return back();
     }

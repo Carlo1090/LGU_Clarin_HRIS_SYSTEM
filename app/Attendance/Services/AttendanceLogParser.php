@@ -7,7 +7,6 @@ use App\Models\AttendanceImport;
 use App\Models\AttendancePunch;
 use App\Models\AuditLog;
 use App\Models\User;
-use App\Services\BiometricLinkVerifier;
 use DateTimeImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +16,6 @@ use Illuminate\Validation\ValidationException;
 class AttendanceLogParser
 {
     public function __construct(
-        private BiometricLinkVerifier $verifier,
         private AttendanceRecomputer $attendance,
         private EmployeeDirectory $employees,
     ) {}
@@ -107,7 +105,6 @@ class AttendanceLogParser
             'duplicate_count' => $duplicate,
             'invalid_count' => count($parsed['errors']),
         ];
-        $this->verifier->verifyPending($actor);
         $summary = $this->attendance->recomputeImport($parsed['rows']);
         $dates = $summary['work_dates'];
         foreach ($parsed['rows'] as $row) {

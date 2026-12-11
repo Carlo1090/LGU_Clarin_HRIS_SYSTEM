@@ -23,12 +23,18 @@ class UpdateBiometricLinkRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'biometric_id' => ['present', 'nullable', 'integer', 'between:1,4294967295'],
+            'biometric_id' => ['present', 'nullable', 'regex:/\A[0-9]+\z/', 'integer', 'between:1,4294967295'],
             'correct_existing_link' => ['sometimes', 'boolean'],
             'verify_only' => ['sometimes', 'boolean'],
             'effective_from' => ['nullable', 'date_format:Y-m-d\TH:i'],
             'effective_to' => ['nullable', 'date_format:Y-m-d\TH:i', ...($this->filled('effective_from') ? ['after:effective_from'] : [])],
             'previous_effective_to' => ['nullable', 'date_format:Y-m-d\TH:i'],
         ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return ['biometric_id.regex' => __('onboarding.biometric_digits')];
     }
 }

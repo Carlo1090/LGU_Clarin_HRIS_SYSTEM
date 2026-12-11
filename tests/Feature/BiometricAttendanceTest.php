@@ -3,6 +3,7 @@
 use App\Attendance\Models\AttendanceDaily;
 use App\Attendance\Models\DepartmentSchedule;
 use App\Attendance\Services\AttendanceLogParser;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\AttendanceImport;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
@@ -300,7 +301,9 @@ test('HR can exclude and restore an import without deleting source punches or ma
         ->has('groups.data', 3)
         ->where('groups.data.1.punch_count', 1));
     $this->get($url)->assertInertia(fn (Assert $page) => $page->where('groups.data.1.punch_count', 2));
-    expect($employee->refresh()->biometric_status)->toBe('verified');
+    expect($employee->refresh()->biometric_status)->toBe('pending');
+    $this->put("/hris/employees/{$employee->id}/biometric-id", ['biometric_id' => 15, 'verify_only' => true])->assertSessionHasNoErrors();
+    $this->put("/hris/employees/{$otherEmployee->id}/biometric-id", ['biometric_id' => 16, 'verify_only' => true])->assertSessionHasNoErrors();
 
     $day = fn () => AttendanceDaily::query()
         ->where('employee_id', $employee->id)->whereDate('work_date', '2026-10-19')->sole();
@@ -363,9 +366,16 @@ test('correcting a wrong Bio ID uses already imported punches under the correcte
         'file' => UploadedFile::fake()->createWithContent('correction.dat', "15\t2026-10-19 08:00:00\t1\t0\t1\t0\n16\t2026-10-19 08:05:00\t1\t0\t1\t0\n"),
     ])->assertSessionHasNoErrors();
 
+    $this->put($url, ['biometric_id' => 15, 'verify_only' => true])->assertSessionHasNoErrors();
+    expect($employee->refresh()->biometric_status)->toBe('verified');
+    $this->put($url, ['biometric_id' => '00015'])->assertSessionHasNoErrors();
+    expect($employee->refresh()->biometric_status)->toBe('verified');
     $this->put($url, ['biometric_id' => 16, 'correct_existing_link' => true])->assertSessionHasErrors('password');
     $this->put($url, ['biometric_id' => 16, 'correct_existing_link' => true, 'password' => 'password'])->assertSessionHasNoErrors();
     expect($employee->refresh()->biometric_id)->toBe(16)
+        ->and($employee->biometric_status)->toBe('pending')
+        ->and($employee->biometric_note)->toBeNull()
+        ->and($employee->biometric_verified_at)->toBeNull()
         ->and(AttendancePunch::query()->ownedBy($employee->id)->pluck('biometric_id')->all())->toBe([16])
         ->and(AttendancePunch::query()->orderBy('biometric_id')->pluck('biometric_id')->all())->toBe([15, 16]);
     $this->getJson("/hris/attendance/dtr/{$employee->id}?month=2026-10")->assertOk()
@@ -392,10 +402,13 @@ test('saving or correcting an employee biometric ID links historical and future 
 
     $this->from('/hris/employees')->patch($lockUrl, ['locked' => true])->assertSessionHasErrors('locked');
     $this->from('/hris/employees')->put($linkUrl, ['biometric_id' => '00015'])->assertRedirect('/hris/employees');
+    expect($employee->refresh()->biometric_status)->toBe('pending')
+        ->and($employee->biometric_note)->toBeNull();
+    $this->put($linkUrl, ['biometric_id' => 15, 'verify_only' => true])->assertSessionHasNoErrors();
     expect($employee->refresh()->biometric_id)->toBe(15)
         ->and($employee->biometric_status)->toBe('verified')
         ->and($employee->biometric_verified_by)->toBe($hr->id)
-        ->and($employee->biometric_note)->toContain('Only 4')
+        ->and($employee->biometric_note)->toBe('employee_matching_logs')
         ->and($employee->attendancePunches()->count())->toBe(4)
         ->and(AttendancePunch::query()->unassigned()->count())->toBe(0);
     $this->assertDatabaseHas('audit_logs', ['user_id' => $hr->id, 'action' => 'employee.biometric_link_updated', 'model_id' => $employee->id]);
@@ -424,7 +437,7 @@ test('saving or correcting an employee biometric ID links historical and future 
     expect($employee->refresh()->biometric_status)->toBe('verified')
         ->and($employee->biometric_locked)->toBeTrue()
         ->and($employee->biometric_verified_by)->toBe($hr->id)
-        ->and($employee->biometric_note)->toContain('Only 4')
+        ->and($employee->biometric_note)->toBe('employee_matching_logs')
         ->and($employee->attendancePunches()->count())->toBe(5);
     $this->getJson($dtr)->assertJsonMissingPath('records.20.remarks')
         ->assertJsonPath('punchProblems.20', true)
@@ -475,10 +488,16 @@ test('verification reports missing punches and dates before hire', function () {
     $this->post('/hris/attendance/logs', ['file' => UploadedFile::fake()->createWithContent('check.dat', "15\t2026-10-18 08:00:00\t1\t0\t1\t0\n31\t2026-10-19 08:00:00\t1\t0\t1\t0\n"), 'confirm' => true])
         ->assertSessionHasNoErrors()->assertRedirect();
 
+    foreach ([[$early, 15], [$missing, 30], [$valid, 31]] as [$employee, $id]) {
+        expect($employee->refresh()->biometric_status)->toBe('pending')
+            ->and($employee->biometric_note)->toBeNull();
+        $this->put("/hris/employees/{$employee->id}/biometric-id", ['biometric_id' => $id, 'verify_only' => true])->assertSessionHasNoErrors();
+    }
+
     expect($early->refresh()->biometric_status)->toBe('pending')
-        ->and($early->biometric_note)->toContain('before')
+        ->and($early->biometric_note)->toBe('biometric_before_hire')
         ->and($missing->refresh()->biometric_status)->toBe('pending')
-        ->and($missing->biometric_note)->toContain('No imported punches')
+        ->and($missing->biometric_note)->toBe('biometric_no_match')
         ->and($valid->refresh()->biometric_status)->toBe('verified');
 });
 
@@ -499,6 +518,49 @@ test('pending biometric links can be verified without changing a locked or stale
     expect($employee->refresh()->biometric_status)->toBe('verified')
         ->and($employee->biometric_locked)->toBeTrue()
         ->and($employee->biometric_id)->toBe(15);
+});
+
+test('employee biometric updates preserve the directory filter and audit actual operations', function () {
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+    $employee = Employee::factory()->create();
+    $directory = '/hris/employees?no_biometric_id=1';
+    $url = "/hris/employees/{$employee->id}/biometric-id";
+    $count = function (int $expected) use ($directory): void {
+        $this->get($directory, [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => app(HandleInertiaRequests::class)->version(request()),
+            'X-Inertia-Partial-Component' => 'hris/resources/index',
+            'X-Inertia-Partial-Data' => 'records,employeeFilters',
+        ])->assertOk()->assertJsonPath('props.employeeFilters.noBiometricCount', $expected)
+            ->assertJsonPath('props.employeeFilters.no_biometric_id', true)
+            ->assertJsonCount($expected, 'props.records.data');
+    };
+    $this->actingAs($head);
+    $count(1);
+    foreach (['letters', '+15', '1.5'] as $id) {
+        $this->from($directory)->put($url, ['biometric_id' => $id])
+            ->assertSessionHasErrors(['biometric_id' => __('onboarding.biometric_digits')]);
+    }
+    $this->from($directory)->put($url, ['biometric_id' => 15])->assertRedirect($directory);
+    $count(0);
+    $this->from($directory)->put($url, ['biometric_id' => 15])->assertSessionHasNoErrors();
+    $this->from($directory)->put($url, ['biometric_id' => 16, 'correct_existing_link' => true, 'password' => 'password'])->assertSessionHasNoErrors();
+    $this->from($directory)->put($url, ['biometric_id' => 16, 'verify_only' => true])->assertSessionHasNoErrors();
+    $this->from($directory)->patch($url.'/lock', ['locked' => true])->assertSessionHasNoErrors();
+    $this->from($directory)->put($url, ['biometric_id' => null])
+        ->assertSessionHasErrors(['biometric_id' => __('onboarding.biometric_unlock_first')]);
+    $this->from($directory)->patch($url.'/lock', ['locked' => false])->assertSessionHasNoErrors();
+    $this->from($directory)->put($url, ['biometric_id' => null, 'previous_effective_to' => '2026-12-11T12:00'])
+        ->assertSessionHasNoErrors();
+    $count(1);
+
+    $audits = AuditLog::query()->where('model_type', Employee::class)->where('model_id', $employee->id)->orderBy('id')->get();
+    expect($audits->pluck('action')->all())->toBe([
+        'employee.biometric_link_updated', 'employee.biometric_link_updated', 'employee.biometric_link_checked',
+        'employee.biometric_link_locked', 'employee.biometric_link_unlocked', 'employee.biometric_link_updated',
+    ])->and($audits->where('action', 'employee.biometric_link_updated')
+        ->map(fn (AuditLog $entry) => json_decode($entry->metadata, true)['operation'])->values()->all())
+        ->toBe(['assign', 'change', 'remove']);
 });
 
 test('employees cannot import logs or view or edit biometric IDs', function () {

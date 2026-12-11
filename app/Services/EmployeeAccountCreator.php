@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
  */
 class EmployeeAccountCreator
 {
-    public function __construct(private AttendanceRecomputer $attendance, private BiometricLinkVerifier $verifier, private TemporaryPasswordService $passwords) {}
+    public function __construct(private AttendanceRecomputer $attendance, private TemporaryPasswordService $passwords) {}
 
     /**
      * @param  array<string, mixed>  $attributes
@@ -58,7 +58,6 @@ class EmployeeAccountCreator
                     'user_id' => $actor->id, 'action' => 'employee.biometric_link_updated',
                     'model_type' => BiometricLink::class, 'model_id' => $link->id,
                 ]);
-                $this->verifier->verifyPending($actor, $employee->id);
                 $this->attendance->recompute($employee->id);
             }
 
