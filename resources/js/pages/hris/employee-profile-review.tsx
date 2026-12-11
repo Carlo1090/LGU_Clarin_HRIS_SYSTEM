@@ -719,6 +719,9 @@ export default function EmployeeProfileReview({
                           )}
                 </p>
                 <div className="flex flex-wrap gap-2">
+                    <Button asChild variant="outline">
+                        <Link href="/hris/employees">{copy.employee_back}</Link>
+                    </Button>
                     <NoticeDialogs
                         settings={settings}
                         copy={copy}
