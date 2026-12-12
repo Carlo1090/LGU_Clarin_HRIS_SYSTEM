@@ -915,6 +915,8 @@ function ResourceRecords({
                                                       : ''}
                                             </span>
                                             {creatingEmployee &&
+                                            field.name !==
+                                                'employment_status' &&
                                             (field.type === 'select' ||
                                                 isSexField(field.name)) ? (
                                                 <select
@@ -1039,7 +1041,9 @@ function ResourceRecords({
                                                         <SelectItem
                                                             value={noSelection}
                                                         >
-                                                            None
+                                                            {creatingEmployee
+                                                                ? copy.employee_select
+                                                                : 'None'}
                                                         </SelectItem>
                                                         {field.options?.map(
                                                             (option) => (
