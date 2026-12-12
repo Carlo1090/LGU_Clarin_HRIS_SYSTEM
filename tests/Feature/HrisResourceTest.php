@@ -649,15 +649,36 @@ class HrisResourceTest extends TestCase
         $url = route('hris.resources.update', ['resource' => 'employees', 'record' => $employee->id]);
         $record = $employee->only(['employee_number', 'first_name', 'last_name', 'department_id']);
 
-        foreach (['job order', 'contract of service', null] as $status) {
+        foreach (['job order', null] as $status) {
             $this->actingAs($head)->put($url, $record + ['employment_status' => $status, 'appointment_status' => 'P'])
                 ->assertSessionHasNoErrors()->assertRedirect();
             $this->assertSame($status, $employee->refresh()->employment_status);
             $this->assertNull($employee->appointment_status);
         }
 
-        $this->put($url, $record + ['employment_status' => 'regular', 'appointment_status' => 'P'])
-            ->assertSessionHasNoErrors()->assertRedirect();
-        $this->assertSame('P', $employee->refresh()->appointment_status);
+        foreach (['regular', 'contract of service'] as $status) {
+            $this->put($url, $record + ['employment_status' => $status, 'appointment_status' => 'P'])
+                ->assertSessionHasNoErrors()->assertRedirect();
+            $this->assertSame($status, $employee->refresh()->employment_status);
+            $this->assertSame('P', $employee->appointment_status);
+        }
+    }
+
+    public function test_contract_of_service_employee_creation_keeps_appointment_status(): void
+    {
+        config(['session.driver' => 'database']);
+        $this->seed();
+        $head = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+        $record = [
+            'employee_number' => '0042', 'first_name' => 'Jo', 'last_name' => 'Sample',
+            'department_id' => Department::factory()->create()->id,
+            'employment_status' => 'contract of service', 'appointment_status' => 'CT', 'password' => 'password',
+        ];
+
+        $this->actingAs($head)->post(route('hris.resources.store', ['resource' => 'employees']), $record)
+            ->assertOk();
+        $this->assertDatabaseHas('employees', [
+            'employee_number' => '0042', 'employment_status' => 'contract of service', 'appointment_status' => 'CT',
+        ]);
     }
 }

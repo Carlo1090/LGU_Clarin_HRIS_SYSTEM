@@ -124,7 +124,7 @@ const employeeDisplayName = (row: HrisRow) =>
         .join(', ');
 
 const hidesAppointment = (status: FormData[string]) =>
-    !status || status === 'job order' || status === 'contract of service';
+    !status || status === 'job order';
 
 /* ---------- Employee form field overrides ---------- */
 
@@ -891,10 +891,9 @@ function ResourceRecords({
                                             resource !== 'employees' ||
                                             field.name !==
                                                 'appointment_status' ||
-                                            (!creatingEmployee &&
-                                                !hidesAppointment(
-                                                    form.data.employment_status,
-                                                )),
+                                            !hidesAppointment(
+                                                form.data.employment_status,
+                                            ),
                                     )
                                     .map((field) => (
                                         <label
@@ -917,6 +916,8 @@ function ResourceRecords({
                                             {creatingEmployee &&
                                             field.name !==
                                                 'employment_status' &&
+                                            field.name !==
+                                                'appointment_status' &&
                                             (field.type === 'select' ||
                                                 isSexField(field.name)) ? (
                                                 <select

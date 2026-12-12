@@ -56,7 +56,7 @@ class HrisResourceController extends Controller
         'contract of service' => 'Contract of Service',
     ];
 
-    private const WITHOUT_APPOINTMENT = ['job order', 'contract of service', null];
+    private const WITHOUT_APPOINTMENT = ['job order', null];
 
     private const APPOINTMENT_STATUS_OPTIONS = [
         'P' => 'Permanent', 'E' => 'Elected', 'T' => 'Temporary', 'S' => 'Substitute',
