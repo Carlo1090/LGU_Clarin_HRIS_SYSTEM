@@ -5,6 +5,7 @@ namespace App\Attendance\Services;
 use App\Attendance\Contracts\EmployeeDirectory;
 use App\Attendance\Models\AttendanceDaily;
 use App\Attendance\Models\BiometricLink;
+use App\Leave\LeaveCalendar;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
@@ -213,7 +214,11 @@ class AttendanceRecomputer
         $present = 0;
         $flagged = [];
         $late = $undertime = null;
+        $leave = LeaveCalendar::approved($employee->id, $from, $to);
         foreach ($dates as $date) {
+            if (isset($leave[$date])) {
+                continue;
+            }
             $record = $manual->get($date);
             $calculated = $stored->get($date);
             if ($record && empty($calculated?->flags['correction_slots'])) {

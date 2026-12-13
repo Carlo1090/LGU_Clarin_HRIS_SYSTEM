@@ -50,7 +50,7 @@ export const leaveReasons = [
     {
         title: 'In case of Vacation/Special Privilege Leave',
         options: [
-            { label: 'Within the Philippines', detail: '' },
+            { label: 'Within the Philippines', detail: 'Location' },
             { label: 'Abroad', detail: 'Destination' },
         ],
     },
@@ -96,12 +96,25 @@ export type LeaveDraft = {
     applicant: LeaveApplicant;
     filingDate: string;
     leaveType: string;
-    startDate: string;
-    endDate: string;
+    inclusiveDates: string;
     daysRequested: string;
     reason: string;
     reasonDetails: string;
     commutation: boolean;
+    creditOnly?: boolean;
+    credits?: Record<
+        'vacation' | 'sick',
+        { total: number; less: number; balance: number }
+    > | null;
+    recommendation?: 'approval' | 'disapproval' | null;
+    recommendationRemarks?: string | null;
+    decision?: {
+        paid: number;
+        unpaid: number;
+        other: string | null;
+        reasons: string[];
+    } | null;
+    demo?: boolean;
 };
 
 function Choice({
@@ -174,10 +187,17 @@ function LeaveFormPreview({
             ? draft.leaveType
             : '';
 
+    const certification = draft
+        ? (['total', 'less', 'balance'] as const).map((key, index) => [
+              creditRows[index][0],
+              draft.credits?.vacation[key].toFixed(2) ?? '',
+              draft.credits?.sick[key].toFixed(2) ?? '',
+          ])
+        : creditRows;
     const search = useTableSearch(
-        creditRows,
+        certification,
         ['Credit', 'Vacation leave', 'Sick leave'],
-        (row) => (draft ? [row[0], '', ''] : row),
+        (row) => row,
         'Search leave credits',
     );
     return (
@@ -189,11 +209,11 @@ function LeaveFormPreview({
                         <p>Civil Service Form No. 6</p>
                         <p>Revised 2020</p>
                         <p className="mt-1 font-bold not-italic">
-                            {submitted
-                                ? 'Submitted application'
-                                : draft
-                                  ? 'Draft preview'
-                                  : 'Demo · Fictional data'}
+                            {!draft || draft.demo
+                                ? 'Demo · Fictional data'
+                                : submitted
+                                  ? 'Submitted application'
+                                  : 'Draft preview'}
                         </p>
                     </div>
                     <div className="flex items-center justify-center gap-2 text-center">
@@ -366,16 +386,21 @@ function LeaveFormPreview({
                     <div className="grid grid-cols-2 divide-x divide-black border-t border-black">
                         <section className="space-y-2 p-2">
                             <h5 className="font-bold">
-                                6.C NUMBER OF WORKING DAYS APPLIED FOR
+                                6.C{' '}
+                                {draft?.creditOnly
+                                    ? 'NUMBER OF CREDITS APPLIED FOR'
+                                    : 'NUMBER OF WORKING DAYS APPLIED FOR'}
                             </h5>
                             <p className="border-b border-black px-1 font-semibold">
                                 {draft ? draft.daysRequested : '3 days'}
                             </p>
-                            <FormLine label="INCLUSIVE DATES">
-                                {draft
-                                    ? `${draft.startDate || '—'} – ${draft.endDate || '—'}`
-                                    : 'November 23–25, 2026'}
-                            </FormLine>
+                            {!draft?.creditOnly && (
+                                <FormLine label="INCLUSIVE DATES">
+                                    {draft
+                                        ? draft.inclusiveDates || '—'
+                                        : 'November 23–25, 2026'}
+                                </FormLine>
+                            )}
                         </section>
                         <section className="p-2">
                             <h5 className="mb-1 font-bold">6.D COMMUTATION</h5>
@@ -402,10 +427,10 @@ function LeaveFormPreview({
                                 7.A CERTIFICATION OF LEAVE CREDITS
                             </h5>
                             <FormLine label="As of">
-                                {!draft && 'November 16, 2026'}
+                                {draft?.filingDate ?? 'November 16, 2026'}
                             </FormLine>
                             <table
-                                aria-label="Sample leave credits"
+                                aria-label="Certification of leave credits"
                                 className="w-full border-collapse [&_td]:border [&_td]:border-black [&_td]:p-1 [&_th]:border [&_th]:border-black [&_th]:p-1"
                             >
                                 <thead>
@@ -416,7 +441,7 @@ function LeaveFormPreview({
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {creditRows.map(
+                                    {certification.map(
                                         ([label, vacation, sick]) => (
                                             <tr
                                                 key={label}
@@ -436,10 +461,10 @@ function LeaveFormPreview({
                                                     {label}
                                                 </th>
                                                 <td className="text-center">
-                                                    {!draft && vacation}
+                                                    {vacation}
                                                 </td>
                                                 <td className="text-center">
-                                                    {!draft && sick}
+                                                    {sick}
                                                 </td>
                                             </tr>
                                         ),
@@ -453,10 +478,30 @@ function LeaveFormPreview({
                                 7.B RECOMMENDATION
                             </h5>
                             <ul className="mb-auto space-y-1">
-                                <Choice checked={!draft}>For approval</Choice>
-                                <Choice>
-                                    For disapproval due to __________________
+                                <Choice
+                                    checked={
+                                        !draft ||
+                                        draft.recommendation === 'approval'
+                                    }
+                                >
+                                    For approval
                                 </Choice>
+                                <Choice
+                                    checked={
+                                        draft?.recommendation === 'disapproval'
+                                    }
+                                >
+                                    For disapproval due to{' '}
+                                    {draft?.recommendation === 'disapproval'
+                                        ? draft.recommendationRemarks
+                                        : '__________________'}
+                                </Choice>
+                                {draft?.recommendation === 'approval' &&
+                                    draft.recommendationRemarks && (
+                                        <li className="whitespace-pre-wrap">
+                                            {draft.recommendationRemarks}
+                                        </li>
+                                    )}
                             </ul>
                             <Signature>(Authorized Officer)</Signature>
                         </section>
@@ -466,19 +511,44 @@ function LeaveFormPreview({
                             <h5 className="font-bold">7.C APPROVED FOR</h5>
                             <p>
                                 <strong className="border-b border-black px-3">
-                                    {draft ? '___' : '3'}
+                                    {draft
+                                        ? (draft.decision?.paid ?? '___')
+                                        : '3'}
                                 </strong>{' '}
                                 days with pay
                             </p>
-                            <p>_______ days without pay</p>
-                            <p>_______ others (Specify)</p>
+                            <p>
+                                {draft?.decision?.unpaid ?? '_______'} days
+                                without pay
+                            </p>
+                            <p>
+                                {draft?.decision?.other ??
+                                    '_______ others (Specify)'}
+                            </p>
                         </section>
                         <section className="space-y-2 p-2">
                             <h5 className="font-bold">
                                 7.D DISAPPROVED DUE TO
                             </h5>
-                            <p className="h-3 border-b border-black" />
-                            <p className="h-3 border-b border-black" />
+                            {draft?.decision?.reasons.length ? (
+                                <ul className="space-y-1">
+                                    {draft.decision.reasons.map(
+                                        (reason, index) => (
+                                            <li
+                                                key={index}
+                                                className="wrap-anywhere whitespace-pre-wrap"
+                                            >
+                                                {reason}
+                                            </li>
+                                        ),
+                                    )}
+                                </ul>
+                            ) : (
+                                <>
+                                    <p className="h-3 border-b border-black" />
+                                    <p className="h-3 border-b border-black" />
+                                </>
+                            )}
                         </section>
                     </div>
                     <div className="px-2 pb-2">
@@ -510,7 +580,7 @@ export default function LeaveFormPreviewDialog({
                 >
                     <Eye aria-hidden="true" />
                     {submitted
-                        ? 'View submitted form'
+                        ? 'Record details'
                         : draft
                           ? 'Preview request'
                           : 'Preview Leave Form'}
@@ -523,7 +593,7 @@ export default function LeaveFormPreviewDialog({
             >
                 <DialogTitle className="pr-8 print:hidden">
                     {submitted
-                        ? 'Submitted leave application'
+                        ? 'Leave application record'
                         : draft
                           ? 'Review your leave request'
                           : 'Leave application demo'}

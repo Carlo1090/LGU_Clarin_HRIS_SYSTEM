@@ -48,15 +48,13 @@ test('HRMO Head can create an on-behalf leave request for an unlinked employee',
     $linkedEmployee = Employee::factory()->create([
         'user_id' => User::factory()->create()->id,
     ]);
-    $type = LeaveType::factory()->create(['is_active' => true]);
+    $type = LeaveType::query()->where('name', 'Special Privilege Leave')->sole();
     $payload = [
         'employee_id' => $employee->id,
         'leave_type_id' => $type->id,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-24',
-        'days_requested' => 2,
+        'dates' => [['date' => '2026-11-23', 'portion' => 'whole'], ['date' => '2026-11-24', 'portion' => 'pm']],
         'reason' => 'Abroad',
-        'reason_details' => 'Japan',
+        'reason_details' => 'Fictional destination',
         'commutation' => true,
     ];
 
@@ -66,9 +64,9 @@ test('HRMO Head can create an on-behalf leave request for an unlinked employee',
     $leave = LeaveApplication::query()->sole();
     expect($leave->employee_id)->toBe($employee->id)
         ->and($leave->status)->toBe('pending')
-        ->and($leave->reason)->toBe('Abroad - Japan')
+        ->and($leave->reason)->toBe('Abroad - Fictional destination')
         ->and($leave->commutation)->toBeTrue();
-    expect(AuditLog::query()->sole()->user_id)->toBe($hrmo->id);
+    expect(AuditLog::query()->pluck('user_id')->unique()->all())->toBe([$hrmo->id]);
     $this->assertDatabaseHas('audit_logs', [
         'action' => 'leave.created_on_behalf',
         'model_type' => LeaveApplication::class,
@@ -76,7 +74,7 @@ test('HRMO Head can create an on-behalf leave request for an unlinked employee',
     ]);
 
     $this->post('/hris/leave-applications/on-behalf', $payload)
-        ->assertSessionHasErrors('start_date');
+        ->assertSessionHasErrors('dates');
     $this->post('/hris/leave-applications/on-behalf', array_replace($payload, [
         'employee_id' => $linkedEmployee->id,
     ]))->assertSessionHasErrors('employee_id');

@@ -24,10 +24,10 @@ import BiometricIdField from '@/components/biometric-id-field';
 import EmployeePasswordReset from '@/components/employee-password-reset';
 import EmployeeAccountStatusAction from '@/components/employee-account-status-action';
 import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
-import LeaveFormPreviewDialog, {
-    leaveReasons,
-    type LeaveDraft,
-} from '@/components/leave-form-preview-dialog';
+import LeaveRecordDetails, {
+    LeaveRecordTags,
+    type LeaveRecord,
+} from '@/components/leave-record-details';
 import AttendanceDirectory, {
     type AttendanceDirectoryProps,
 } from '@/components/attendance-directory';
@@ -42,7 +42,7 @@ import {
     DialogTitle,
     DialogTrigger,
 } from '@/components/ui/dialog';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -62,8 +62,9 @@ type Props = {
     fields: Field[];
     canManage: boolean;
     leaveStatus?: 'pending' | 'approved' | 'rejected';
-    leaveForms?: Record<number, Omit<LeaveDraft, 'reasonDetails'>>;
-    leaveReviewStages?: Record<string, [string, string]>;
+    leaveForms?: Record<number, LeaveRecord>;
+    leaveDate?: string | null;
+    leaveSummary?: Record<'pending' | 'approved' | 'rejected', number>;
     canCreateLeaveOnBehalf?: boolean;
     canImport?: boolean;
     canReviewEmployeeProfiles?: boolean;
@@ -217,7 +218,8 @@ function ResourceRecords({
     canManage,
     leaveStatus,
     leaveForms = {},
-    leaveReviewStages = {},
+    leaveDate,
+    leaveSummary,
     canCreateLeaveOnBehalf = false,
     canImport = false,
     canReviewEmployeeProfiles = false,
@@ -257,48 +259,12 @@ function ResourceRecords({
                 : serverFields,
         [resource, serverFields],
     );
-    const [reviewing, setReviewing] = useState(false);
-    const [reviewError, setReviewError] = useState<{
-        id: number;
-        decision: 'advance' | 'reject';
-        message: string;
-    } | null>(null);
     const isAttendance = resource === 'attendance';
     const hasActions =
         canManage ||
         canManageSchedules ||
         resource === 'leave-applications' ||
         isAttendance;
-
-    async function reviewLeave(id: number, decision: 'advance' | 'reject') {
-        if (
-            !(await feedback.confirm(
-                decision === 'reject'
-                    ? 'Reject this leave request?'
-                    : 'Confirm this leave decision?',
-            ))
-        )
-            return;
-
-        setReviewError(null);
-        setReviewing(true);
-        router.post(
-            `/hris/leave-applications/${id}/review`,
-            { decision },
-            {
-                preserveScroll: true,
-                onError: (errors) =>
-                    setReviewError({
-                        id,
-                        decision,
-                        message:
-                            errors.decision ??
-                            'The leave decision could not be saved.',
-                    }),
-                onFinish: () => setReviewing(false),
-            },
-        );
-    }
 
     const [editingId, setEditingId] = useState<number | string | null>(null);
     const initialData = useMemo(
@@ -479,81 +445,18 @@ function ResourceRecords({
     function rowActions(row: HrisRow) {
         const submitted = leaveForms[Number(row.id)];
         if (submitted) {
-            const reviewStage = leaveReviewStages[String(row.status)];
-            const reason = leaveReasons
-                .flatMap(({ options }) => options)
-                .find(
-                    ({ label }) =>
-                        submitted.reason === label ||
-                        submitted.reason.startsWith(label + ' - '),
-                )?.label;
-            const reasonDetails = reason
-                ? submitted.reason.slice(reason.length + 3)
-                : submitted.reason;
             const status = displayValue(
                 { name: 'status', label: 'Status', type: 'text' },
                 row.status,
             );
 
             return (
-                <div className="mt-2">
-                    <LeaveFormPreviewDialog
-                        draft={{
-                            ...submitted,
-                            reason: reason ?? 'Other reason',
-                            reasonDetails,
-                        }}
-                        submitted={{
-                            status: String(status),
-                            actions: reviewStage ? (
-                                <div className="mt-2 space-y-2">
-                                    {reviewError?.id === row.id && (
-                                        <Alert className="border-red-500/60 bg-red-50 dark:bg-red-950/40">
-                                            <CircleAlert aria-hidden="true" />
-                                            <AlertTitle>
-                                                {reviewError.decision ===
-                                                'advance'
-                                                    ? 'Approval blocked'
-                                                    : 'Rejection blocked'}
-                                            </AlertTitle>
-                                            <AlertDescription className="text-foreground">
-                                                {reviewError.message}
-                                            </AlertDescription>
-                                        </Alert>
-                                    )}
-                                    <div className="flex flex-wrap gap-1">
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            disabled={reviewing}
-                                            onClick={() =>
-                                                reviewLeave(
-                                                    Number(row.id),
-                                                    'advance',
-                                                )
-                                            }
-                                        >
-                                            {reviewStage[1]}
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            className="text-destructive"
-                                            disabled={reviewing}
-                                            onClick={() =>
-                                                reviewLeave(
-                                                    Number(row.id),
-                                                    'reject',
-                                                )
-                                            }
-                                        >
-                                            Reject
-                                        </Button>
-                                    </div>
-                                </div>
-                            ) : undefined,
-                        }}
+                <div className="mt-2 space-y-2">
+                    <LeaveRecordTags record={submitted} />
+                    <LeaveRecordDetails
+                        id={Number(row.id)}
+                        record={submitted}
+                        status={String(status)}
                     />
                 </div>
             );
@@ -699,15 +602,22 @@ function ResourceRecords({
                         {resource === 'leave-applications' && (
                             <div className="flex flex-wrap items-center gap-3">
                                 {canCreateLeaveOnBehalf && (
-                                    <Button
-                                        asChild
-                                        className="dashboard-action"
-                                    >
-                                        <Link href="/hris/leave-applications/create">
-                                            <Plus aria-hidden="true" />
-                                            Create leave form
-                                        </Link>
-                                    </Button>
+                                    <>
+                                        <Button asChild variant="secondary">
+                                            <Link href="/hris/leave-administration">
+                                                Credits and holidays
+                                            </Link>
+                                        </Button>
+                                        <Button
+                                            asChild
+                                            className="dashboard-action"
+                                        >
+                                            <Link href="/hris/leave-applications/create">
+                                                <Plus aria-hidden="true" />
+                                                Create leave form
+                                            </Link>
+                                        </Button>
+                                    </>
                                 )}
                             </div>
                         )}
@@ -797,6 +707,7 @@ function ResourceRecords({
                         title={title}
                         rows={records.data}
                         statusSummary={statusSummary}
+                        leaveSummary={leaveSummary}
                     />
                 )}
                 {canManage &&
@@ -1304,7 +1215,7 @@ function ResourceRecords({
                                         }
                                     >
                                         <Link
-                                            href={`/hris/leave-applications?status=${status}`}
+                                            href={`/hris/leave-applications?${new URLSearchParams({ ...Object.fromEntries(search), status, page: '1' })}`}
                                             aria-current={
                                                 leaveStatus === status
                                                     ? 'page'
@@ -1318,6 +1229,57 @@ function ResourceRecords({
                                 ),
                             )}
                         </nav>
+                    )}
+                    {leaveStatus && (
+                        <form
+                            key={leaveDate ?? ''}
+                            className="flex flex-wrap items-end gap-2 border-t px-5 py-3"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                const date = new FormData(
+                                    event.currentTarget,
+                                ).get('date');
+                                if (typeof date === 'string' && date)
+                                    search.set('date', date);
+                                else search.delete('date');
+                                search.delete('page');
+                                router.get(
+                                    '/hris/leave-applications',
+                                    Object.fromEntries(search),
+                                    { preserveScroll: true },
+                                );
+                            }}
+                        >
+                            <label className="grid gap-1 text-sm">
+                                Any date
+                                <Input
+                                    name="date"
+                                    type="date"
+                                    defaultValue={leaveDate ?? ''}
+                                />
+                            </label>
+                            <Button type="submit" size="sm" variant="outline">
+                                Filter dates
+                            </Button>
+                            {leaveDate && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => {
+                                        search.delete('date');
+                                        search.delete('page');
+                                        router.get(
+                                            '/hris/leave-applications',
+                                            Object.fromEntries(search),
+                                            { preserveScroll: true },
+                                        );
+                                    }}
+                                >
+                                    Clear date
+                                </Button>
+                            )}
+                        </form>
                     )}
                     {employeeFilters ? (
                         <form

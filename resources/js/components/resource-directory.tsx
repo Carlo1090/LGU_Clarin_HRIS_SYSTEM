@@ -73,10 +73,9 @@ export const directoryLayouts: Record<string, DirectoryLayout | undefined> = {
         summaryFields: [
             'status',
             'leave_type_id',
-            'start_date',
-            'end_date',
+            'short_dates',
             'days_requested',
-            'reason',
+            'recommendation_remarks',
         ],
     },
     departments: {
@@ -103,10 +102,12 @@ export function DirectoryOverview({
     title,
     rows,
     statusSummary,
+    leaveSummary,
 }: {
     resource: string;
     title: string;
     rows: HrisRow[];
+    leaveSummary?: Record<'pending' | 'approved' | 'rejected', number>;
     statusSummary: { status: string; total: number }[];
 }) {
     let metrics: WorkspaceMetric[] = [];
@@ -166,26 +167,29 @@ export function DirectoryOverview({
                 icon: CalendarDays,
             },
         ];
-    } else if (resource === 'leave-applications') {
+    } else if (resource === 'leave-applications' && leaveSummary) {
         metrics = [
-            { label: 'Applications', count: rows.length, icon: ClipboardList },
+            {
+                label: 'Applications',
+                count:
+                    leaveSummary.pending +
+                    leaveSummary.approved +
+                    leaveSummary.rejected,
+                icon: ClipboardList,
+            },
             {
                 label: 'In review',
-                count: rows.filter((row) =>
-                    ['pending', 'department_reviewed', 'hr_validated'].includes(
-                        String(row.status),
-                    ),
-                ).length,
+                count: leaveSummary.pending,
                 icon: CalendarDays,
             },
             {
                 label: 'Approved',
-                count: rows.filter((row) => row.status === 'approved').length,
+                count: leaveSummary.approved,
                 icon: CheckCheck,
             },
             {
                 label: 'Rejected',
-                count: rows.filter((row) => row.status === 'rejected').length,
+                count: leaveSummary.rejected,
                 icon: CircleOff,
             },
         ];
@@ -203,7 +207,9 @@ export function DirectoryOverview({
                     ? 'Employment status across your workforce.'
                     : resource === 'departments'
                       ? 'Office structure across the municipal directory.'
-                      : 'Counts for the records on this page.'
+                      : leaveSummary
+                        ? 'Counts across matching leave applications.'
+                        : 'Counts for the records on this page.'
             }
             metrics={metrics}
         />

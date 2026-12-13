@@ -4,19 +4,19 @@ namespace App\Http\Controllers\Hris;
 
 use App\Attendance\Services\EmployeeAttendanceMonth;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\SubmitLeaveRequest;
+use App\Leave\LeaveForm;
+use App\Leave\LeaveLedger;
+use App\Leave\LeaveWorkflow;
 use App\Models\Department;
 use App\Models\Employee;
-use App\Models\LeaveType;
+use App\Models\LeaveApplication;
 use App\Models\Payslip;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -53,43 +53,12 @@ class PortalController extends Controller
         return $items;
     }
 
-    public function submitLeave(Request $request): RedirectResponse
+    public function submitLeave(SubmitLeaveRequest $request, LeaveWorkflow $workflow): RedirectResponse
     {
         $user = $request->user();
-        abort_unless($user->is_active && $user->role?->name === 'Employee', 403);
         $employee = $user->employee;
         abort_unless($employee && $employee->user_id === $user->id, 403);
-
-        $data = $request->validate([
-            'leave_type_id' => ['required', 'integer', Rule::exists('leave_types', 'id')->where('is_active', true)],
-            'start_date' => ['required', 'date_format:Y-m-d'],
-            'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
-            'days_requested' => ['required', 'integer', 'min:1'],
-            'reason' => ['required', 'string', 'max:2000'],
-            'commutation' => ['sometimes', 'boolean'],
-        ]);
-
-        $calendarDays = Carbon::parse($data['start_date'])->diffInDays(Carbon::parse($data['end_date'])) + 1;
-        if ($data['days_requested'] > $calendarDays) {
-            throw ValidationException::withMessages(['days_requested' => 'Requested days cannot exceed the selected date range.']);
-        }
-
-        DB::transaction(function () use ($employee, $data): void {
-            $lockedEmployee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
-            abort_unless($lockedEmployee->user_id === $employee->user_id, 403);
-
-            $overlaps = $lockedEmployee->leaveApplications()
-                ->whereIn('status', ['pending', 'department_reviewed', 'hr_validated', 'approved'])
-                ->where('start_date', '<=', $data['end_date'])
-                ->where('end_date', '>=', $data['start_date'])
-                ->exists();
-
-            if ($overlaps) {
-                throw ValidationException::withMessages(['start_date' => 'These dates overlap an existing leave request under review or already approved.']);
-            }
-
-            $lockedEmployee->leaveApplications()->create($data + ['commutation' => false, 'status' => 'pending']);
-        });
+        $workflow->submit($employee, $user, $request->validated(), false);
 
         Inertia::flash('toast', ['type' => 'success', 'kind' => 'create', 'message' => 'Leave request submitted.']);
 
@@ -150,6 +119,11 @@ class PortalController extends Controller
             return $this->attendance($request, $employee);
         }
 
+        $leaveRequests = $page === 'my-leave-requests'
+            ? $employee?->leaveApplications()->with('leaveType', 'dates', 'employee.department', 'employee.position', 'employee.plantillaItem')->latest('id')->simplePaginate(20)
+            : null;
+        $leaveForms = $leaveRequests?->getCollection()->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => LeaveForm::submitted($leave, $user)]);
+
         [$description, $columns, $records] = match ($page) {
             'my-payslips' => ['Gross and net pay from your released payslips.', ['Payroll period', 'Gross pay (PHP)', 'Net pay (PHP)'],
                 $employee ? Payslip::query()->releasedForEmployee($employee->id)
@@ -160,12 +134,14 @@ class PortalController extends Controller
                         $row->payroll ? number_format((float) $row->payroll->net_pay, 2) : null,
                     ]) : null],
             'my-profile' => ['Your employment information on file with HRMO.', ['Employee number', 'Name', 'Department', 'Position', 'Status'], null],
-            'my-leave-credits' => ['Your recorded leave balances by year.', ['Year', 'Leave type', 'Earned', 'Used', 'Remaining'],
-                $employee?->leaveCredits()->with('leaveType')->orderByDesc('year')->orderByDesc('id')->simplePaginate(20)
-                    ->through(fn ($row) => [$row->year, $row->leaveType?->name, $row->earned_days, $row->used_days, $row->remaining_days])],
-            'my-leave-requests' => ['Track the status of your recorded leave applications.', ['Leave type', 'From', 'To', 'Days', 'Status'],
-                $employee?->leaveApplications()->with('leaveType')->latest('id')->simplePaginate(20)
-                    ->through(fn ($row) => [$row->leaveType?->name, $row->start_date, $row->end_date, $row->days_requested, $row->status])],
+            'my-leave-credits' => ['Your available balances and credit transactions.', ['Date', 'Credit', 'Entry', 'Application', 'Days', 'Running balance'],
+                $employee ? LeaveLedger::history($employee->id) : null],
+            'my-leave-requests' => ['Track the status of your leave applications.', ['Leave type', 'Dates', 'Days requested', 'Status', 'Application'],
+                $leaveRequests?->through(fn (LeaveApplication $row) => [
+                    $row->leaveType?->name,
+                    $row->credit_only ?? $row->short_dates ?? implode(' – ', array_filter([$row->start_date, $row->end_date])),
+                    $row->days_requested, $row->status, $row->id,
+                ])],
             default => abort(403),
         };
 
@@ -182,21 +158,13 @@ class PortalController extends Controller
                 $employee->employment_status,
             ] : null,
             'missingEmployee' => $employee === null,
-            'leaveApplicant' => $page === 'my-leave-requests' && $employee ? [
-                'firstName' => $employee->first_name,
-                'middleName' => $employee->middle_name,
-                'lastName' => $employee->last_name,
-                'suffix' => $employee->suffix,
-                'department' => $employee->plantillaItem->department_name ?? $employee->department?->name,
-                'position' => $employee->plantillaItem->position_title ?? $employee->position?->title,
-                'salary' => $employee->plantillaItem?->actual_annual_salary === null
-                    ? null
-                    : number_format((float) $employee->plantillaItem->actual_annual_salary / 12, 2),
-            ] : null,
-            'filingDate' => $page === 'my-leave-requests' ? now('Asia/Manila')->format('F j, Y') : null,
-            'leaveTypes' => $page === 'my-leave-requests' && $employee
-                ? LeaveType::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'description'])
-                : null,
+            'balances' => $employee && in_array($page, ['my-leave-requests', 'my-leave-credits'], true)
+                ? LeaveLedger::balances($employee->id) : null,
+            'leaveApplicant' => $page === 'my-leave-requests' && $employee ? LeaveForm::applicant($employee) : null,
+            'filingDate' => $page === 'my-leave-requests' ? now('Asia/Manila')->toDateString() : null,
+            'leaveTypes' => $page === 'my-leave-requests' && $employee ? LeaveForm::types() : null,
+            'demo' => config('leave.demo'),
+            'leaveForms' => $leaveForms,
         ]);
     }
 

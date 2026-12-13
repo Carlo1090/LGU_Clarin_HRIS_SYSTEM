@@ -9,6 +9,7 @@ use App\Attendance\Services\ScheduleResolver;
 use App\Casts\EmployeeIdentifier;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\EmployeePasswordSlips;
+use App\Leave\LeaveForm;
 use App\Models\Announcement;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
@@ -190,12 +191,15 @@ class HrisResourceController extends Controller
             'fields' => [
                 ['name' => 'name', 'label' => 'Leave name', 'type' => 'text', 'required' => true],
                 ['name' => 'code', 'label' => 'Code', 'type' => 'text', 'required' => true],
+                ['name' => 'credit_source', 'label' => 'Credit source', 'type' => 'select', 'options' => [
+                    ['value' => 'none', 'label' => 'None'], ['value' => 'vacation', 'label' => 'Vacation'], ['value' => 'sick', 'label' => 'Sick'],
+                ]],
                 ['name' => 'default_days', 'label' => 'Default days', 'type' => 'number', 'required' => true],
                 ['name' => 'is_paid', 'label' => 'Paid leave', 'type' => 'checkbox'],
                 ['name' => 'description', 'label' => 'Description', 'type' => 'textarea'],
                 ['name' => 'is_active', 'label' => 'Active', 'type' => 'checkbox'],
             ],
-            'rules' => ['name' => 'required|string|max:255', 'code' => 'required|string|max:255', 'default_days' => 'required|integer|min:0', 'is_paid' => 'boolean', 'description' => 'nullable|string', 'is_active' => 'boolean'],
+            'rules' => ['name' => 'required|string|max:255', 'code' => 'required|string|max:255', 'default_days' => 'required|integer|min:0', 'credit_source' => 'sometimes|required|in:none,vacation,sick', 'is_paid' => 'boolean', 'description' => 'nullable|string', 'is_active' => 'boolean'],
             'unique' => ['code'],
         ],
         'leave-applications' => [
@@ -204,14 +208,13 @@ class HrisResourceController extends Controller
             'fields' => [
                 ['name' => 'employee_id', 'label' => 'Employee', 'type' => 'select', 'required' => true, 'options' => 'employees'],
                 ['name' => 'leave_type_id', 'label' => 'Leave type', 'type' => 'select', 'required' => true, 'options' => 'leave-types'],
-                ['name' => 'start_date', 'label' => 'Start date', 'type' => 'date', 'required' => true],
-                ['name' => 'end_date', 'label' => 'End date', 'type' => 'date', 'required' => true],
+                ['name' => 'short_dates', 'label' => 'Dates', 'type' => 'text'],
                 ['name' => 'days_requested', 'label' => 'Days requested', 'type' => 'number', 'required' => true],
-                ['name' => 'reason', 'label' => 'Reason', 'type' => 'textarea', 'required' => true],
+                ['name' => 'recommendation_remarks', 'label' => 'Remarks', 'type' => 'textarea'],
                 ['name' => 'commutation', 'label' => 'Commutation requested', 'type' => 'checkbox'],
                 ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
             ],
-            'rules' => ['employee_id' => 'required|exists:employees,id', 'leave_type_id' => 'required|exists:leave_types,id', 'start_date' => 'required|date', 'end_date' => 'required|date|after_or_equal:start_date', 'days_requested' => 'required|integer|min:1', 'reason' => 'required|string', 'status' => 'required|string|max:255'],
+            'rules' => [],
             'unique' => [],
         ],
         'payroll-periods' => [
@@ -546,13 +549,17 @@ class HrisResourceController extends Controller
 
                     continue;
                 }
-                $query->where(function ($match) use ($fields, $column, $word) {
+                $query->where(function ($match) use ($fields, $column, $word, $resource) {
                     foreach ($fields as $field) {
                         $name = $field['name'];
                         if ($column !== '' && $column !== $name) {
                             continue;
                         }
                         $match->orWhereLike($name, '%'.$word.'%');
+                        if ($name === 'recommendation_remarks' && $resource === 'leave-applications') {
+                            $match->orWhereLike('recommendation', '%'.$word.'%')
+                                ->orWhereHas('dates', fn ($days) => $days->whereLike('reason', '%'.$word.'%'));
+                        }
                         if (isset($field['options']) && is_iterable($field['options'])) {
                             $values = collect($field['options'])->filter(fn ($option) => Str::contains((string) $option['label'], $word, ignoreCase: true))->pluck('value');
                             $match->orWhereIn($name, $values);
@@ -584,9 +591,26 @@ class HrisResourceController extends Controller
         if (! in_array($leaveStatus, ['approved', 'rejected'], true)) {
             $leaveStatus = 'pending';
         }
+        $leaveDate = null;
+        $leaveSummary = [];
         if ($resource === 'leave-applications') {
-            $query->whereIn('status', $leaveStatus === 'pending' ? LeaveApplication::PENDING_STATUSES : [$leaveStatus])
-                ->with(['employee.department', 'employee.position', 'employee.plantillaItem', 'leaveType:id,name']);
+            $leaveDate = $request->validate(['date' => ['nullable', 'date_format:Y-m-d']])['date'] ?? null;
+            if ($leaveDate) {
+                $query->where(fn ($match) => $match->whereHas('dates', fn ($dates) => $dates->where('date', $leaveDate))
+                    ->orWhere(fn ($legacy) => $legacy->whereNull('filing_date')->where('start_date', '<=', $leaveDate)->where('end_date', '>=', $leaveDate)
+                        ->where(fn ($days) => $days->whereNull('working_dates')->orWhereJsonContains('working_dates', $leaveDate))));
+            }
+            $totals = (clone $query)->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+            $leaveSummary = [
+                'pending' => $totals->only(LeaveApplication::PENDING_STATUSES)->sum(),
+                'approved' => (int) $totals->get('approved'),
+                'rejected' => (int) $totals->get('rejected') + (int) $totals->get('cancelled'),
+            ];
+            $query->whereIn('status', match ($leaveStatus) {
+                'pending' => LeaveApplication::PENDING_STATUSES,
+                'rejected' => ['rejected', 'cancelled'],
+                default => ['approved'],
+            })->with(['employee.department', 'employee.position', 'employee.plantillaItem', 'leaveType:id,name', 'dates']);
         }
 
         $records = ($resource === 'employees' ? $query : $query->latest('id'))->paginate(20)->withQueryString();
@@ -617,8 +641,10 @@ class HrisResourceController extends Controller
             'leaveReviewStages' => $resource === 'leave-applications' ? LeaveReviewController::stages($request->user()) : [],
             ...($resource === 'leave-applications' ? [
                 'leaveStatus' => $leaveStatus,
+                'leaveDate' => $leaveDate,
+                'leaveSummary' => $leaveSummary,
                 'leaveForms' => $records->getCollection()->whereInstanceOf(LeaveApplication::class)
-                    ->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => $this->leaveForm($leave)]),
+                    ->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => LeaveForm::submitted($leave, $request->user())]),
             ] : []),
             'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',
             'canImport' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
@@ -638,38 +664,17 @@ class HrisResourceController extends Controller
                     'can_deactivate_account' => $request->user()->role->name === 'HRMO Head',
                 ] : [])
                 + ($resource === 'employees' ? ['work_schedule' => $scheduleLabels->get($record->getKey())] : [])
+                + ($record instanceof LeaveApplication ? [
+                    'short_dates' => $record->credit_only ?? $record->short_dates ?? implode(' – ', array_filter([$record->start_date, $record->end_date])),
+                    'recommendation_remarks' => ! empty($record->final_decision['reasons'])
+                        ? implode(' / ', $record->final_decision['reasons'])
+                        : ($record->recommendation_remarks ?? ($record->recommendation ? 'For '.$record->recommendation : null)),
+                ] : [])
                 + collect($config['fields'])->mapWithKeys(fn (array $field) => [$field['name'] => $record instanceof Announcement && $field['type'] === 'datetime-local'
                     ? $record->getAttribute($field['name'])?->setTimezone(Announcement::TIMEZONE)->format('Y-m-d\TH:i')
                     : $record->getAttribute($field['name'])])->all()),
             'editing' => $request->integer('edit') ?: null,
         ]);
-    }
-
-    /** @return array<string, mixed> */
-    private function leaveForm(LeaveApplication $leave): array
-    {
-        $employee = $leave->employee;
-
-        return [
-            'applicant' => [
-                'firstName' => $employee->first_name,
-                'middleName' => $employee->middle_name,
-                'lastName' => $employee->last_name,
-                'suffix' => $employee->suffix,
-                'department' => $employee->plantillaItem->department_name ?? $employee->department?->name,
-                'position' => $employee->plantillaItem->position_title ?? $employee->position?->title,
-                'salary' => $employee->plantillaItem?->actual_annual_salary === null
-                    ? null
-                    : number_format((float) $employee->plantillaItem->actual_annual_salary / 12, 2),
-            ],
-            'filingDate' => $leave->created_at?->copy()->setTimezone('Asia/Manila')->format('F j, Y') ?? '',
-            'leaveType' => $leave->leaveType->name,
-            'startDate' => $leave->start_date,
-            'endDate' => $leave->end_date,
-            'daysRequested' => (string) $leave->days_requested,
-            'reason' => $leave->reason,
-            'commutation' => (bool) $leave->commutation,
-        ];
     }
 
     private function scheduleHours(DepartmentSchedule $schedule): string

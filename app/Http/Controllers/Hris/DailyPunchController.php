@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Hris;
 
 use App\Attendance\Models\AttendanceDaily;
 use App\Attendance\Services\AttendanceRecomputer;
+use App\Leave\LeaveCalendar;
 use App\Models\AttendancePunch;
 use App\Models\Department;
 use App\Models\Employee;
@@ -169,14 +170,16 @@ class DailyPunchController
                 : 'employee-'.$this->linkedEmployee($punch)->id).'|'.$workDateFor($punch))
             ->filter(fn ($group, string $key): bool => $this->dateFromGroupKey($key) >= $startDate && $this->dateFromGroupKey($key) <= $endDate);
         $calendar = $this->calendarContext($groups);
+        $employeeScope = Employee::query()->select('id')
+            ->when(isset($input['employee']), fn ($query) => $query->whereKey($input['employee']))
+            ->when(isset($input['department']), fn ($query) => $query->where('department_id', $input['department']));
         $absent = AttendanceDaily::query()
             ->where(fn ($query) => $query->where('status', 'absent')->orWhereNotNull('flags->correction_slots'))
             ->whereBetween('work_date', [$startDate, $endDate])
-            ->whereIn('employee_id', Employee::query()->select('id')
-                ->when(isset($input['employee']), fn ($query) => $query->whereKey($input['employee']))
-                ->when(isset($input['department']), fn ($query) => $query->where('department_id', $input['department'])))
-            ->get(['employee_id', 'work_date']);
-        $employeesById = Employee::query()->with('department:id,name')->whereKey($absent->pluck('employee_id')->all())->get()->keyBy('id');
+            ->whereIn('employee_id', clone $employeeScope)->get(['employee_id', 'work_date']);
+        $leaveDates = LeaveCalendar::approvedForEmployees($employeeScope->pluck('id'), $startDate, $endDate);
+        $employeesById = Employee::query()->with('department:id,name')
+            ->whereKey([...$absent->pluck('employee_id')->all(), ...array_keys($leaveDates)])->get()->keyBy('id');
         $absentEmployees = [];
         foreach ($absent as $entry) {
             $employee = $employeesById->get($entry->employee_id);
@@ -190,11 +193,26 @@ class DailyPunchController
             }
         }
 
-        $rows = $groups->map(function (Collection $dayPunches, string $key) use ($calendar, $attendance, $absentEmployees): array {
+        foreach ($leaveDates as $employeeId => $dates) {
+            $employee = $employeesById->get($employeeId);
+            if ($employee === null) {
+                continue;
+            }
+            foreach (array_keys($dates) as $date) {
+                $key = 'employee-'.$employeeId.'|'.$date;
+                if (! $groups->has($key)) {
+                    $groups->put($key, collect());
+                    $absentEmployees[$key] = $employee;
+                }
+            }
+        }
+
+        $rows = $groups->map(function (Collection $dayPunches, string $key) use ($calendar, $attendance, $absentEmployees, $leaveDates): array {
             $date = $this->dateFromGroupKey($key);
             $employee = $absentEmployees[$key] ?? $this->linkedEmployee($dayPunches->first());
             $machineUserId = $dayPunches->first()->machine_user_id ?? $employee?->biometric_id;
             $day = $employee === null ? null : $attendance->employeeDay($employee->id, $date);
+            $leave = $leaveDates[$employee?->id][$date] ?? null;
             $slots = array_fill_keys(self::SLOT_NAMES, []);
             $correctionTimes = [];
             $missing = [];
@@ -203,7 +221,7 @@ class DailyPunchController
                     $timestamp = $day['slots'][$field];
                     $correctionTimes[$slot] = substr($timestamp, 0, 10) === $date ? substr($timestamp, 11) : $timestamp;
                 }
-                if ($day['flags']['missing_'.$field] ?? false) {
+                if ($leave === null && ($day['flags']['missing_'.$field] ?? false)) {
                     $missing[] = $slot;
                 }
             }
@@ -242,7 +260,7 @@ class DailyPunchController
             $flags = [
                 'missing' => $missing !== [],
                 'missing_slots' => $missing,
-                'no_schedule' => ($day['status'] ?? null) === 'no_schedule',
+                'no_schedule' => $leave === null && ($day['status'] ?? null) === 'no_schedule',
                 'duplicate' => (bool) ($day['flags']['duplicate_merged'] ?? false),
                 'pin_verify' => in_array(0, array_column($allPunches, 'verify_mode'), true),
                 'unlinked' => $employee === null,
@@ -252,6 +270,10 @@ class DailyPunchController
                 if ($flags[$flag]) {
                     $labels[] = $label;
                 }
+            }
+
+            if ($leave !== null && $leave !== 'whole') {
+                $labels[] = 'Leave portion: '.strtoupper($leave);
             }
 
             return [
@@ -267,7 +289,7 @@ class DailyPunchController
                 'punches' => $allPunches,
                 'flags' => $flags,
                 'flag_labels' => [...$labels, ...($calendar[0][$date] ?? []), ...($calendar[$employee?->id][$date] ?? [])],
-                'status' => $day['status'] ?? null,
+                'status' => $leave === null ? ($day['status'] ?? null) : 'on_leave',
                 'late_minutes_am' => $day['late_minutes_am'] ?? null,
                 'late_minutes_pm' => $day['late_minutes_pm'] ?? null,
                 'undertime_minutes' => $day['undertime_minutes'] ?? null,
@@ -368,15 +390,6 @@ class DailyPunchController
 
         foreach (DB::table('attendance_holidays')->whereBetween('date', [$start, $end])->get(['date', 'name']) as $holiday) {
             $result[0][$holiday->date][] = 'Holiday: '.$holiday->name;
-        }
-
-        foreach (DB::table('leave_applications')->whereIn('employee_id', $employeeIds)->where('status', 'approved')
-            ->where('start_date', '<=', $end)->where('end_date', '>=', $start)->get(['employee_id', 'start_date', 'end_date']) as $leave) {
-            foreach ($dates as $date) {
-                if ($leave->start_date <= $date && $leave->end_date >= $date) {
-                    $result[$leave->employee_id][$date][] = 'Approved leave';
-                }
-            }
         }
 
         foreach (DB::table('travel_orders')->whereIn('employee_id', $employeeIds)->where('status', 'approved')

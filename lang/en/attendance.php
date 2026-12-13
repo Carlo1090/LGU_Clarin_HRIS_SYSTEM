@@ -42,6 +42,7 @@ return [
     'noAfternoon' => 'No afternoon punches found.',
     'missingPunches' => 'One or more expected punches are missing.',
     'inconsistentPunches' => 'The recorded times need to be checked.',
+    'onLeave' => 'On Leave',
     'noRecord' => 'No record',
     'awaitingImport' => 'Awaiting import',
     'filteredOut' => 'Outside filter',

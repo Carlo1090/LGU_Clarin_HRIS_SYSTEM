@@ -38,6 +38,7 @@ const compactLabels = {
     correction_rejected: 'shortRejected',
     correction_returned: 'shortReturned',
     no_record: 'shortNoRecord',
+    on_leave: 'onLeave',
     awaiting_import: 'shortAwaiting',
     holiday: 'shortHoliday',
 } as const;

@@ -42,6 +42,7 @@ return [
     'noAfternoon' => 'Walang tala ng oras sa hapon.',
     'missingPunches' => 'May isa o higit pang kulang na tala ng oras.',
     'inconsistentPunches' => 'Kailangang suriin ang mga naitalang oras.',
+    'onLeave' => 'Naka-leave',
     'noRecord' => 'Walang tala',
     'awaitingImport' => 'Hinihintay ang pag-import',
     'filteredOut' => 'Labas sa salaan',

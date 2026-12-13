@@ -136,7 +136,7 @@ test('the monthly report groups linked punches by date and preserves unknown lat
         ->where('unlinkedIds', 0)->has('detail.days', 2));
 });
 
-test('August Form 48 flags only the four irregular punch days without a schedule', function () {
+test('August Form 48 flags irregular punch days outside approved leave', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
     $employee->forceFill(['biometric_id' => 15])->save();
@@ -165,7 +165,6 @@ test('August Form 48 flags only the four irregular punch days without a schedule
         ->where('hasSchedule', false)
         ->has('punchTimes', 9)
         ->where('workspace.reviewDays', [
-            '2026-08-17' => 'incomplete',
             '2026-08-19' => 'incomplete',
             '2026-08-24' => 'incomplete',
             '2026-08-26' => 'incomplete',
@@ -176,7 +175,8 @@ test('August Form 48 flags only the four irregular punch days without a schedule
         ->where('reviewSlots.17', ['am_in' => '07:32', 'am_out' => '12:00', 'pm_in' => '12:58', 'pm_out' => null])
         ->where('reviewSlots.19.pm_out', '18:00')
         ->missing('reviewSlots.18')
-        ->missing('records.17.amIn')
+        ->where('records.17.amIn', '07:32')
+        ->missing('punchProblems.17')
         ->where('records.17.approvedRemark', 'VL')
         ->missing('records.19.remarks')
         ->missing('records.26.approvedRemark')

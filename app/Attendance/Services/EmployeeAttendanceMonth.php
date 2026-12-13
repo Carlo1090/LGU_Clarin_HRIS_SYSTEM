@@ -2,6 +2,7 @@
 
 namespace App\Attendance\Services;
 
+use App\Leave\LeaveCalendar;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
@@ -41,6 +42,7 @@ class EmployeeAttendanceMonth
         $punches = $this->attendance->recordedPunchesByWorkDate($employee->id, $from, $to);
 
         $punctuality = config('attendance.self_service_punctuality');
+        $leave = LeaveCalendar::approved($employee->id, $from, $to);
         $days = [];
         $summary = ['days_with_punches' => 0, 'minutes_worked' => 0, 'needs_review' => 0, 'corrections_pending' => 0];
         for ($date = $end->copy()->startOfDay(); $date->gte($start); $date->subDay()) {
@@ -48,11 +50,11 @@ class EmployeeAttendanceMonth
             $record = $manual->get($key);
             $timestamps = $punches[$key] ?? [];
             $requests = $corrections->get($key, collect());
-            if ($record === null && $timestamps === [] && $requests->isEmpty()) {
+            if ($record === null && $timestamps === [] && $requests->isEmpty() && ! isset($leave[$key])) {
                 continue;
             }
             $pending = $requests->whereIn('status', $openStatuses);
-            $day = $this->day($key, $record, $timestamps, $schedules[$key] ?? null, $requests, $pending, $punctuality);
+            $day = $this->day($key, $record, $timestamps, $schedules[$key] ?? null, $requests, $pending, $punctuality, $leave[$key] ?? null);
             $days[] = $day;
             $summary['days_with_punches'] += (int) ($day['first_punch'] !== null);
             $summary['minutes_worked'] += $day['minutes_worked'] ?? 0;
@@ -86,7 +88,7 @@ class EmployeeAttendanceMonth
      * @param  Collection<int, AttendanceCorrection>  $pending
      * @return array<string, mixed>
      */
-    private function day(string $date, ?AttendanceRecord $record, array $timestamps, ?array $schedule, Collection $requests, Collection $pending, bool $punctuality): array
+    private function day(string $date, ?AttendanceRecord $record, array $timestamps, ?array $schedule, Collection $requests, Collection $pending, bool $punctuality, ?string $leavePortion): array
     {
         $recorded = array_filter([
             'am_in' => $record?->time_in, 'am_out' => $record?->am_out,
@@ -103,7 +105,7 @@ class EmployeeAttendanceMonth
         $expected = $manual && ! isset($recorded['am_out'], $recorded['pm_in'])
             ? ['am_in', 'pm_out'] : AttendanceCorrection::SLOTS;
         $missing = array_diff($expected, array_keys(array_filter($slots)));
-        $offDuty = $manual && in_array(str_replace([' ', '-'], '_', strtolower(trim($record->status))), [
+        $offDuty = $leavePortion !== null || $manual && in_array(str_replace([' ', '-'], '_', strtolower(trim($record->status))), [
             'leave', 'on_leave', 'holiday', 'rest_day', 'day_off',
         ], true);
         $minutes = match (true) {
@@ -121,6 +123,7 @@ class EmployeeAttendanceMonth
         };
         $correction = $pending->first() ?? $requests->first();
         $status = match (true) {
+            $leavePortion !== null => 'on_leave',
             $pending->isNotEmpty() => 'correction_pending',
             in_array($correction?->status, ['approved', 'rejected', 'returned'], true) => 'correction_'.$correction->status,
             $review !== null => 'needs_review',
@@ -154,6 +157,7 @@ class EmployeeAttendanceMonth
             'last_punch' => count($times) > 1 ? $clock(end($times)) : null,
             'minutes_worked' => $minutes,
             'status' => $status,
+            'leave_portion' => $leavePortion,
             'review_reason' => $review,
             'correction' => $correction === null ? null : ['id' => $correction->id, 'status' => $correction->status],
             ...($punctuality ? [

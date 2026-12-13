@@ -8,6 +8,7 @@ use App\Attendance\Services\DailyPunchDisplay;
 use App\Attendance\Services\PunchClassifier;
 use App\Attendance\Services\ScheduleResolver;
 use App\Http\Controllers\Controller;
+use App\Leave\LeaveCalendar;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
@@ -115,14 +116,22 @@ class DailyTimeRecordController extends Controller
         }
 
         $leaves = $employee->leaveApplications()->with('leaveType:id,code,name')
-            ->where('status', 'approved')->where('start_date', '<=', $endDate)->where('end_date', '>=', $startDate)
+            ->whereNull('filing_date')->where('status', 'approved')->where('start_date', '<=', $endDate)->where('end_date', '>=', $startDate)
             ->orderBy('id')->get();
         foreach ($leaves as $leave) {
             $remark = $leave->leaveType?->code ?: $leave->leaveType?->name ?: 'On leave';
-            foreach (Date::parse(max($startDate, $leave->start_date))->daysUntil(min($endDate, $leave->end_date)) as $date) {
-                $records[$date->day]['remarks'] = $remark;
-                $records[$date->day]['approvedRemark'] = $remark;
+            foreach (LeaveCalendar::legacyDates($leave, $startDate, $endDate) as $date) {
+                $day = (int) substr($date, 8);
+                $records[$day]['remarks'] = $remark;
+                $records[$day]['approvedRemark'] = $remark;
             }
+        }
+
+        foreach (LeaveCalendar::approved($employee->id, $startDate, $endDate) as $date => $portion) {
+            $day = (int) substr($date, 8);
+            $remark = $records[$day]['approvedRemark'] ?? 'On Leave'.($portion === 'whole' ? '' : ' ('.strtoupper($portion).')');
+            $records[$day]['remarks'] = $remark;
+            $records[$day]['approvedRemark'] = $remark;
         }
 
         $corrected = AttendanceDaily::where('employee_id', $employee->id)
@@ -175,6 +184,15 @@ class DailyTimeRecordController extends Controller
             $schedule = $assigned[$date] ?? PunchClassifier::DAYTIME_REFERENCE;
             $slots = $classifier->classify($punchesForDay, $schedule, $date)['slots'];
             $reviewSlots[$day] = array_map(fn (?string $time) => $time === null ? null : substr($time, 11, 5), $slots);
+            if (isset($records[$day]['approvedRemark'])) {
+                foreach (['am_in' => 'amIn', 'am_out' => 'amOut', 'pm_in' => 'pmIn', 'pm_out' => 'pmOut'] as $slot => $field) {
+                    if ($slots[$slot] !== null) {
+                        $records[$day][$field] ??= $reviewSlots[$day][$slot];
+                        $records[$day]['slotTimes'][$field] ??= substr($slots[$slot], 11, 8);
+                    }
+                }
+                unset($punchProblems[$day]);
+            }
         }
 
         $preview = [

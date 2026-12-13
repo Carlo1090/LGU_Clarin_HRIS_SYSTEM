@@ -14,6 +14,7 @@ use App\Http\Controllers\Hris\EmployeeImportController;
 use App\Http\Controllers\Hris\EmployeeProfileDraftController;
 use App\Http\Controllers\Hris\EmployeeProfileReviewController;
 use App\Http\Controllers\Hris\HrisResourceController;
+use App\Http\Controllers\Hris\LeaveAdministrationController;
 use App\Http\Controllers\Hris\LeaveApplicationController;
 use App\Http\Controllers\Hris\LeaveReviewController;
 use App\Http\Controllers\Hris\MonthlyAttendanceReportController;
@@ -85,6 +86,14 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
             ->name('leave-applications.create');
         Route::post('leave-applications/on-behalf', [LeaveApplicationController::class, 'store'])
             ->name('leave-applications.on-behalf');
+        Route::post('leave-applications/quote', [LeaveApplicationController::class, 'quote'])->name('leave.quote');
+        Route::post('leave-applications/{leave}/recommend', [LeaveReviewController::class, 'recommend'])->name('leave.recommend');
+        Route::post('leave-applications/{leave}/cancel', [LeaveReviewController::class, 'cancel'])->name('leave.cancel');
+        Route::get('leave-applications/{leave}/attachment', [LeaveApplicationController::class, 'attachment'])->name('leave.attachment');
+        Route::get('leave-administration', [LeaveAdministrationController::class, 'index'])->name('leave.administration');
+        Route::post('leave-administration/holidays', [LeaveAdministrationController::class, 'saveHoliday'])->name('leave.holidays.save');
+        Route::delete('leave-administration/holidays/{holiday}', [LeaveAdministrationController::class, 'removeHoliday'])->whereNumber('holiday')->name('leave.holidays.remove');
+        Route::post('leave-administration/adjustments', [LeaveAdministrationController::class, 'adjust'])->name('leave.adjust');
         Route::post('leave-applications/{leave}/review', LeaveReviewController::class)->name('leave.review');
         Route::get('attendance/logs', [AttendanceLogImportController::class, 'index'])->name('attendance-logs.index');
         Route::post('attendance/logs', [AttendanceLogImportController::class, 'store'])->name('attendance-logs.store');

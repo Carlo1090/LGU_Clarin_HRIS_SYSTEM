@@ -6,6 +6,7 @@ use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\LeaveApplication;
 use App\Models\LeaveType;
 use App\Models\Payroll;
 use App\Models\PayrollPeriod;
@@ -313,10 +314,10 @@ test('employees can submit pending leave for themselves and cannot submit overla
     $url = '/hris/portal/my-leave-requests';
     $data = [
         'leave_type_id' => $type->id,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-24',
-        'days_requested' => 2,
-        'reason' => 'Personal leave',
+        'dates' => [['date' => '2026-11-23', 'portion' => 'whole'], ['date' => '2026-11-24', 'portion' => 'am']],
+        'days_requested' => 200,
+        'reason' => 'Other reason',
+        'reason_details' => 'Fictional personal leave',
         'commutation' => true,
         'employee_id' => $other->id,
         'status' => 'approved',
@@ -328,8 +329,9 @@ test('employees can submit pending leave for themselves and cannot submit overla
         'status' => 'pending',
         'approved_by' => null,
         'commutation' => true,
+        'days_requested' => 1.5,
     ]);
-    $this->post($url, $data)->assertSessionHasErrors('start_date');
+    $this->post($url, $data)->assertSessionHasErrors('dates');
     $this->assertDatabaseCount('leave_applications', 1);
     $this->get($url)->assertInertia(fn (Assert $page) => $page
         ->where('leaveApplicant.firstName', $employee->first_name)
@@ -340,101 +342,27 @@ test('employees can submit pending leave for themselves and cannot submit overla
         ->where('leaveTypes.2.name', 'Adoption Leave')
         ->where('leaveTypes.2.description', fn (string $description) => str_contains($description, 'R.A. No. 8552'))
         ->has('records.data', 1)
-        ->where('records.data.0.4', 'pending'));
+        ->where('records.data.0.3', 'pending'));
 });
 
-test('only HR Office and HRMO Head can approve leave and each approval charges the balance once', function () {
+test('historical range requests remain visible and require verified dates before a new final decision', function () {
     $employee = Employee::factory()->create();
     $type = LeaveType::factory()->create(['is_paid' => true]);
-    $leave = $employee->leaveApplications()->create([
-        'leave_type_id' => $type->id,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-24',
-        'days_requested' => 2,
-        'reason' => 'Personal leave',
-        'status' => 'pending',
+    $leave = LeaveApplication::factory()->for($employee)->for($type)->create([
+        'start_date' => '2026-11-23', 'end_date' => '2026-11-24', 'status' => 'pending', 'filing_date' => null,
     ]);
-
-    $hrOffice = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
-    $hrmo = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
-    $employeeUser = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'Employee', 'guard_name' => 'web'])->id]);
-    $employeeProfile = Employee::factory()->create(['profile_review_status' => 'approved', 'user_id' => $employeeUser->id]);
-    $employeeUser->forceFill(['employee_id' => $employeeProfile->id])->save();
-    $url = "/hris/leave-applications/{$leave->id}/review";
-
-    $this->actingAs($employeeUser)->post($url, ['decision' => 'advance'])->assertForbidden();
-    $this->actingAs($hrmo)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
-        ->where('leaveReviewStages.hr_validated.1', 'Approve leave')
-        ->where('leaveReviewStages.pending.1', 'Approve leave')
-        ->where('records.data.0.status', 'pending')
-        ->where("leaveForms.{$leave->id}.applicant.firstName", $employee->first_name)
-        ->where("leaveForms.{$leave->id}.leaveType", $type->name)
-        ->where("leaveForms.{$leave->id}.reason", $leave->reason)
-        ->where("leaveForms.{$leave->id}.startDate", $leave->start_date)
-        ->where("leaveForms.{$leave->id}.daysRequested", '2'));
-    $this->actingAs($hrOffice)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
-        ->where('leaveReviewStages.pending.1', 'Approve leave')
-        ->where('records.data.0.status', 'pending'));
-    $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors([
-        'decision' => "No 2026 leave-credit balance is recorded for this employee's {$type->name}. The request requires 2 days. Verify and record the employee's balance before retrying approval.",
-    ]);
-    $credit = $employee->leaveCredits()->create([
-        'leave_type_id' => $type->id,
-        'year' => 2026,
-        'earned_days' => 5,
-        'used_days' => 0,
-        'remaining_days' => 1,
-    ]);
-    $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors([
-        'decision' => "The 2026 {$type->name} balance covers 1 of the 2 days requested. The request exceeds the balance by 1. Verify the balance or ask the employee to submit a request within their available days.",
-    ]);
-    expect($leave->refresh()->status)->toBe('pending');
-    $credit->update(['remaining_days' => 5]);
-    $this->actingAs($hrOffice)->post($url, ['decision' => 'advance'])->assertRedirect();
-    expect($leave->refresh()->status)->toBe('approved');
-    expect($leave->approved_by)->toBe($hrOffice->id);
-    expect($credit->refresh()->remaining_days)->toBe(3);
-
-    $this->post($url, ['decision' => 'advance'])->assertSessionHasErrors('decision');
-    $this->put("/hris/leave-applications/{$leave->id}", ['status' => 'pending'])->assertForbidden();
-    expect($credit->refresh()->remaining_days)->toBe(3);
-    $this->assertDatabaseCount('audit_logs', 1);
-
-    $pending = $leave->replicate()->fill([
-        'start_date' => '2026-11-25',
-        'end_date' => '2026-11-26',
-        'status' => 'pending',
-        'approved_by' => null,
-    ]);
-    $pending->save();
-
-    $this->actingAs($hrmo)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
-        ->where('leaveReviewStages.pending.1', 'Approve leave'));
-    $this->post("/hris/leave-applications/{$pending->id}/review", ['decision' => 'advance'])->assertRedirect();
-    expect($pending->refresh()->status)->toBe('approved');
-    expect($pending->approved_by)->toBe($hrmo->id);
-    expect($credit->refresh()->remaining_days)->toBe(1);
-
-    $rejected = $pending->replicate()->fill(['status' => 'pending', 'approved_by' => null]);
-    $rejected->save();
-    $awaiting = $rejected->replicate()->fill(['status' => 'hr_validated']);
-    $awaiting->save();
-
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $list = '/hris/leave-applications';
-    $this->post("/hris/leave-applications/{$rejected->id}/review", ['decision' => 'reject'])->assertRedirect();
-    $this->get($list)->assertInertia(fn (Assert $page) => $page
-        ->where('leaveStatus', 'pending')
+    $this->actingAs($head)->get($list.'?date=2026-11-24')->assertInertia(fn (Assert $page) => $page
         ->has('records.data', 1)
-        ->where('records.data.0.id', $awaiting->id));
-    $this->get($list.'?status=approved')->assertInertia(fn (Assert $page) => $page
-        ->where('leaveStatus', 'approved')
-        ->has('records.data', 2)
-        ->where('records.data.0.id', $pending->id)
-        ->where('records.data.1.id', $leave->id));
+        ->where("leaveForms.{$leave->id}.inclusiveDates", '2026-11-23 – 2026-11-24')
+        ->where("leaveForms.{$leave->id}.canFinalize", false)
+        ->where("leaveForms.{$leave->id}.canCancel", true));
+    $this->post("{$list}/{$leave->id}/review")->assertSessionHasErrors('decision');
+    $this->put("{$list}/{$leave->id}", ['status' => 'approved'])->assertForbidden();
+    $this->post("{$list}/{$leave->id}/cancel", ['reason' => 'Refile with the confirmed dates.'])->assertRedirect();
     $this->get($list.'?status=rejected')->assertInertia(fn (Assert $page) => $page
-        ->where('leaveStatus', 'rejected')
-        ->has('records.data', 1)
-        ->where('records.data.0.id', $rejected->id));
+        ->where('records.data.0.status', 'cancelled'));
 });
 
 test('approved employees and HR officers file slot corrections for HRMO decision without editing punches', function () {

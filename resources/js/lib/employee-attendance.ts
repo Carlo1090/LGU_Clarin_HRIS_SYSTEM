@@ -40,6 +40,7 @@ export type AttendanceCopy = Record<
     | 'noAfternoon'
     | 'missingPunches'
     | 'inconsistentPunches'
+    | 'onLeave'
     | 'noRecord'
     | 'awaitingImport'
     | 'filteredOut'
@@ -78,6 +79,7 @@ export type DayStatus =
     | 'correction_approved'
     | 'correction_rejected'
     | 'correction_returned'
+    | 'on_leave'
     | 'no_record';
 
 export type AttendanceDay = {
@@ -89,6 +91,7 @@ export type AttendanceDay = {
     last_punch: string | null;
     minutes_worked: number | null;
     status: DayStatus;
+    leave_portion?: string | null;
     review_reason:
         | 'no_punches'
         | 'no_morning'
@@ -176,6 +179,7 @@ export const statusLabels = {
     correction_rejected: 'correctionRejected',
     correction_returned: 'correctionReturned',
     no_record: 'noRecord',
+    on_leave: 'onLeave',
 } as const satisfies Record<DayStatus, keyof AttendanceCopy>;
 
 export function matchesAttendanceStatus(
