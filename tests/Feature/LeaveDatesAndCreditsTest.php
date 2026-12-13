@@ -173,6 +173,7 @@ test('monetization and terminal leave request credits without creating date rows
 })->with(['Monetization of Leave Credits', 'Terminal Leave']);
 
 test('on behalf requires independent review and preserves filing date', function () {
+    config(['leave.hrmo_can_file_for_any_employee' => false]);
     $this->travelTo(Carbon::parse('2026-12-13 10:00:00', 'Asia/Manila'));
     $filer = leaveActor('HRMO Head');
     $head = leaveActor('HRMO Head');

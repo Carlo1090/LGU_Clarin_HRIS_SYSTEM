@@ -1,6 +1,6 @@
 <?php
 
 return [
-    'hrmo_can_file_for_any_employee' => env('LEAVE_HRMO_CAN_FILE_FOR_ANY_EMPLOYEE', false),
+    'hrmo_can_file_for_any_employee' => env('LEAVE_HRMO_CAN_FILE_FOR_ANY_EMPLOYEE', true),
     'demo' => env('LEAVE_DEMO_FORMS', false),
 ];
