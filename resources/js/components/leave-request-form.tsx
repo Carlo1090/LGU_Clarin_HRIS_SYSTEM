@@ -383,6 +383,91 @@ export default function LeaveRequestForm({
                 </div>
             </fieldset>
 
+            <fieldset className="rounded-lg border p-4" disabled={!type}>
+                <legend className="px-1 text-sm font-semibold">
+                    6.B Details of leave
+                </legend>
+                <div className="grid gap-4 lg:grid-cols-2">
+                    {leaveReasons.map(({ title, options }, index) => {
+                        const enabled = Boolean(
+                            type &&
+                            (applicable[index]?.includes(
+                                type.name.trim().toLowerCase(),
+                            ) ??
+                                true),
+                        );
+                        return (
+                            <fieldset
+                                key={title}
+                                disabled={!enabled}
+                                className={
+                                    enabled
+                                        ? 'space-y-2'
+                                        : 'space-y-2 opacity-50'
+                                }
+                            >
+                                <legend className="mb-2 text-sm font-medium">
+                                    {title}
+                                </legend>
+                                {options.map(({ label, detail }) => {
+                                    const selected = form.data.reason === label;
+                                    return (
+                                        <div
+                                            key={label}
+                                            className="grid gap-1 text-sm"
+                                        >
+                                            <label className="flex items-center gap-2">
+                                                <input
+                                                    type="radio"
+                                                    name="leave_reason"
+                                                    className="size-4 accent-primary"
+                                                    required={enabled}
+                                                    checked={selected}
+                                                    onChange={() =>
+                                                        form.setData({
+                                                            ...form.data,
+                                                            reason: label,
+                                                            reason_details: '',
+                                                        })
+                                                    }
+                                                />
+                                                {label}
+                                            </label>
+                                            <Input
+                                                aria-label={
+                                                    label +
+                                                    ' ' +
+                                                    (detail || 'details')
+                                                }
+                                                placeholder={
+                                                    detail ||
+                                                    'Details (optional)'
+                                                }
+                                                className="ml-6 w-[calc(100%-1.5rem)]"
+                                                disabled={!selected}
+                                                maxLength={1900}
+                                                value={
+                                                    selected
+                                                        ? form.data
+                                                              .reason_details
+                                                        : ''
+                                                }
+                                                onChange={(event) =>
+                                                    form.setData(
+                                                        'reason_details',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                            />
+                                        </div>
+                                    );
+                                })}
+                            </fieldset>
+                        );
+                    })}
+                </div>
+            </fieldset>
+
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
                 <fieldset
                     className="space-y-3 rounded-lg border p-4"
@@ -653,91 +738,6 @@ export default function LeaveRequestForm({
                     </aside>
                 )}
             </div>
-
-            <fieldset className="rounded-lg border p-4" disabled={!type}>
-                <legend className="px-1 text-sm font-semibold">
-                    6.B Details of leave
-                </legend>
-                <div className="grid gap-4 lg:grid-cols-2">
-                    {leaveReasons.map(({ title, options }, index) => {
-                        const enabled = Boolean(
-                            type &&
-                            (applicable[index]?.includes(
-                                type.name.trim().toLowerCase(),
-                            ) ??
-                                true),
-                        );
-                        return (
-                            <fieldset
-                                key={title}
-                                disabled={!enabled}
-                                className={
-                                    enabled
-                                        ? 'space-y-2'
-                                        : 'space-y-2 opacity-50'
-                                }
-                            >
-                                <legend className="mb-2 text-sm font-medium">
-                                    {title}
-                                </legend>
-                                {options.map(({ label, detail }) => {
-                                    const selected = form.data.reason === label;
-                                    return (
-                                        <div
-                                            key={label}
-                                            className="grid gap-1 text-sm"
-                                        >
-                                            <label className="flex items-center gap-2">
-                                                <input
-                                                    type="radio"
-                                                    name="leave_reason"
-                                                    className="size-4 accent-primary"
-                                                    required={enabled}
-                                                    checked={selected}
-                                                    onChange={() =>
-                                                        form.setData({
-                                                            ...form.data,
-                                                            reason: label,
-                                                            reason_details: '',
-                                                        })
-                                                    }
-                                                />
-                                                {label}
-                                            </label>
-                                            <Input
-                                                aria-label={
-                                                    label +
-                                                    ' ' +
-                                                    (detail || 'details')
-                                                }
-                                                placeholder={
-                                                    detail ||
-                                                    'Details (optional)'
-                                                }
-                                                className="ml-6 w-[calc(100%-1.5rem)]"
-                                                disabled={!selected}
-                                                maxLength={1900}
-                                                value={
-                                                    selected
-                                                        ? form.data
-                                                              .reason_details
-                                                        : ''
-                                                }
-                                                onChange={(event) =>
-                                                    form.setData(
-                                                        'reason_details',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
-                                        </div>
-                                    );
-                                })}
-                            </fieldset>
-                        );
-                    })}
-                </div>
-            </fieldset>
 
             <fieldset
                 className="flex flex-wrap gap-4 rounded-lg border p-4"
