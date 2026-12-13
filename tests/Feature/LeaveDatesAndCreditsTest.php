@@ -9,10 +9,8 @@ use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -63,7 +61,7 @@ test('range quote skips weekends, holidays, duplicates and overlaps with separat
 
     $request = leaveInput('Special Privilege Leave') + ['dates' => [['date' => '2026-12-21', 'portion' => 'pm']]];
     $this->post('/hris/portal/my-leave-requests', $request)->assertSessionHasNoErrors();
-    $this->postJson($url, $data)->assertJsonPath('skipped.2026-12-21', 'Overlaps an active application');
+    $this->postJson($url, $data)->assertJsonPath('skipped.2026-12-21', 'Overlaps employee-filed application LR-0001');
     $this->postJson($url, ['from' => '2026-12-15', 'to' => '2026-12-15'] + $data)->assertJsonPath('skipped.2026-12-15', 'Already added');
     $this->postJson($url, ['dates' => [['date' => '2026-12-23', 'portion' => 'am'], ['date' => '2027-01-05', 'portion' => 'whole']]])
         ->assertJsonPath('inclusive', 'December 23 (AM), January 5, 2027');
@@ -174,8 +172,7 @@ test('monetization and terminal leave request credits without creating date rows
     expect(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 100, 'sick' => 200]);
 })->with(['Monetization of Leave Credits', 'Terminal Leave']);
 
-test('on behalf requires independent review, preserves filing date and protects paper forms', function () {
-    Storage::fake('local');
+test('on behalf requires independent review and preserves filing date', function () {
     $this->travelTo(Carbon::parse('2026-12-13 10:00:00', 'Asia/Manila'));
     $filer = leaveActor('HRMO Head');
     $head = leaveActor('HRMO Head');
@@ -189,14 +186,12 @@ test('on behalf requires independent review, preserves filing date and protects 
     ];
     $this->actingAs($filer)->post($url, array_replace($payload, ['employee_id' => $linked->employee_id]))
         ->assertSessionHasErrors('employee_id');
-    $this->post($url, $payload + ['paper_form' => UploadedFile::fake()->create('fictional.pdf', 1, 'application/pdf')])
+    $this->post($url, $payload)
         ->assertSessionHasNoErrors();
     $leave = LeaveApplication::query()->sole();
     $record = "/hris/leave-applications/{$leave->id}";
     expect($leave->late_filed)->toBeTrue()->and($leave->filed_on_behalf_by)->toBe($filer->id);
-    $this->actingAs($linked)->get("{$record}/attachment")->assertForbidden();
-    $this->actingAs($officer)->get("{$record}/attachment")->assertDownload('signed-leave-form.pdf');
-    $this->post("{$record}/recommend", ['recommendation' => 'disapproval'])->assertSessionHasErrors('remarks');
+    $this->actingAs($officer)->post("{$record}/recommend", ['recommendation' => 'disapproval'])->assertSessionHasErrors('remarks');
     $this->post("{$record}/recommend", ['recommendation' => 'approval'])->assertSessionHasNoErrors();
 
     $decision = ['dates' => [['id' => $leave->dates()->sole()->id, 'status' => 'approved']]];
@@ -205,10 +200,20 @@ test('on behalf requires independent review, preserves filing date and protects 
         ->where("leaveForms.{$leave->id}.canFinalize", false)->where("leaveForms.{$leave->id}.lateFiled", true));
     $this->actingAs($head)->post("{$record}/review", $decision)->assertSessionHasNoErrors();
 
-    SystemSetting::query()->where('key', 'leave.on_behalf_unlinked_only')->update(['value' => 'false']);
-    $this->actingAs($linked)->post('/hris/portal/my-leave-requests', $payload)->assertSessionHasNoErrors();
+    config(['leave.hrmo_can_file_for_any_employee' => true]);
+    $self = '/hris/portal/my-leave-requests';
+    $this->actingAs($linked)->post($self, array_replace($payload, ['dates' => []]))
+        ->assertSessionHasErrors(['dates' => 'Add at least one leave date before submitting.']);
+    $this->post($self, $payload)->assertSessionHasNoErrors();
     $this->actingAs($filer)->post($url, array_replace($payload, ['employee_id' => $linked->employee_id]))
-        ->assertSessionHasErrors('dates');
+        ->assertSessionHasErrors(['dates' => '2026-12-15 overlaps employee-filed application LR-0002.']);
+    $linkedFiling = array_replace($payload, [
+        'employee_id' => $linked->employee_id, 'dates' => [['date' => '2026-12-17', 'portion' => 'whole']],
+    ]);
+    $this->post($url, $linkedFiling)->assertSessionHasNoErrors();
+    $this->actingAs($linked)->post($self, $linkedFiling)
+        ->assertSessionHasErrors(['dates' => '2026-12-17 overlaps application filed on behalf LR-0003.']);
+    $this->actingAs($filer);
     SystemSetting::query()->where('key', 'leave.on_behalf_independent_review')->update(['value' => 'false']);
     $payload['dates'][0]['date'] = '2026-12-16';
     $this->post($url, $payload)->assertSessionHasNoErrors();

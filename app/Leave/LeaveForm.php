@@ -18,7 +18,7 @@ class LeaveForm
     }
 
     /** @return array<string, mixed> */
-    public static function applicant(Employee $employee): array
+    public static function applicant(Employee $employee, bool $includeSalary = true): array
     {
         return [
             'firstName' => $employee->first_name,
@@ -27,7 +27,7 @@ class LeaveForm
             'suffix' => $employee->suffix,
             'department' => $employee->plantillaItem->department_name ?? $employee->department?->name,
             'position' => $employee->plantillaItem->position_title ?? $employee->position?->title,
-            'salary' => $employee->plantillaItem?->actual_annual_salary === null
+            'salary' => ! $includeSalary || $employee->plantillaItem?->actual_annual_salary === null
                 ? null
                 : number_format((float) $employee->plantillaItem->actual_annual_salary / 12, 2),
         ];
@@ -60,8 +60,6 @@ class LeaveForm
             'filedOnBehalf' => $leave->filed_on_behalf_by !== null,
             'lateFiled' => $leave->late_filed,
             'demo' => config('leave.demo'),
-            'attachment' => $leave->attachment_path && in_array($actor->role?->name, ['HR Office', 'HRMO Head'], true)
-                ? route('hris.leave.attachment', $leave, false) : null,
             'canRecommend' => $pending && ! $own && ! $isFiler && $actor->role?->name === 'HR Office' && $leave->recommended_by === null && $leave->filing_date !== null,
             'canFinalize' => $head && ! $isFiler && $pending && $leave->recommended_by !== null && $leave->recommended_by !== $actor->id && $leave->filing_date !== null,
             'canCancel' => $head && ($pending || ($leave->status === 'approved' && $leave->filing_date !== null)),

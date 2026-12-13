@@ -18,12 +18,12 @@ class LeaveWorkflow
     public const CREDIT_ONLY = ['Monetization of Leave Credits', 'Terminal Leave'];
 
     /** @param array<string, mixed> $data */
-    public function submit(Employee $employee, User $actor, array $data, bool $onBehalf, ?string $attachment = null): LeaveApplication
+    public function submit(Employee $employee, User $actor, array $data, bool $onBehalf): LeaveApplication
     {
-        return DB::transaction(function () use ($employee, $actor, $data, $onBehalf, $attachment): LeaveApplication {
+        return DB::transaction(function () use ($employee, $actor, $data, $onBehalf): LeaveApplication {
             $employee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
-            if ($onBehalf && LeaveSettings::enabled('on_behalf_unlinked_only') && $employee->user_id !== null) {
-                throw ValidationException::withMessages(['employee_id' => 'Choose an employee without a linked system account.']);
+            if ($onBehalf && ! LeaveSettings::onBehalfEmployees()->whereKey($employee->id)->exists()) {
+                throw ValidationException::withMessages(['employee_id' => LeaveSettings::onBehalfEmployeeMessage()]);
             }
             abort_unless($onBehalf || $employee->user_id === $actor->id, 403);
 
@@ -59,7 +59,7 @@ class LeaveWorkflow
                         throw ValidationException::withMessages(['dates' => $date.' is '.($holidays->get($date) ?? 'a weekend').'. Remove it and retry.']);
                     }
                     if (isset($blocked[$date])) {
-                        throw ValidationException::withMessages(['dates' => $date.' overlaps an active leave application.']);
+                        throw ValidationException::withMessages(['dates' => $date.' overlaps '.$blocked[$date].'.']);
                     }
                     $length = $row['portion'] === 'whole' ? 100 : 50;
                     $paid = $type->is_paid ? $length : 0;
@@ -85,7 +85,7 @@ class LeaveWorkflow
                 'days_requested' => $units / 100, 'reason' => $reason, 'commutation' => $data['commutation'] ?? false,
                 'status' => 'pending', 'filing_date' => $filed, 'late_filed' => $filed < $today,
                 'filed_on_behalf_by' => $onBehalf ? $actor->id : null, 'credit_only' => $creditOnly,
-                'attachment_path' => $attachment, 'inclusive_dates' => $dates['inclusive'], 'short_dates' => $dates['short'],
+                'inclusive_dates' => $dates['inclusive'], 'short_dates' => $dates['short'],
                 'credit_snapshot' => self::snapshot($balances, $used), 'credit_only_allocation' => $creditOnly ? $used : null,
             ]);
 
@@ -109,21 +109,28 @@ class LeaveWorkflow
         }, 3);
     }
 
-    /** @return array<string, bool> */
+    /** @return array<string, string> */
     public static function blockedDates(Employee $employee, string $from, string $to): array
     {
         $dates = LeaveApplicationDate::query()->whereIn('status', ['pending', 'approved'])->whereBetween('date', [$from, $to])
             ->whereHas('application', fn ($query) => $query->where('employee_id', $employee->id))
-            ->pluck('date')->mapWithKeys(fn (string $date) => [$date => true])->all();
+            ->with('application:id,filed_on_behalf_by')->get()
+            ->mapWithKeys(fn (LeaveApplicationDate $day) => [$day->date => self::conflictLabel($day->application)])->all();
 
         foreach ($employee->leaveApplications()->whereNull('filing_date')->whereIn('status', [...LeaveApplication::PENDING_STATUSES, 'approved'])
             ->where('start_date', '<=', $to)->where('end_date', '>=', $from)->get() as $legacy) {
             foreach (LeaveCalendar::legacyDates($legacy, $from, $to) as $date) {
-                $dates[$date] = true;
+                $dates[$date] ??= 'historical application LR-'.str_pad((string) $legacy->id, 4, '0', STR_PAD_LEFT);
             }
         }
 
         return $dates;
+    }
+
+    private static function conflictLabel(LeaveApplication $leave): string
+    {
+        return ($leave->filed_on_behalf_by === null ? 'employee-filed application ' : 'application filed on behalf ')
+            .'LR-'.str_pad((string) $leave->id, 4, '0', STR_PAD_LEFT);
     }
 
     public function recommend(LeaveApplication $leave, User $actor, string $recommendation, ?string $remarks): void

@@ -27,7 +27,6 @@ class SubmitLeaveRequest extends FormRequest
         return [
             'employee_id' => $onBehalf ? ['required', 'integer', 'exists:employees,id'] : ['exclude'],
             'filing_date' => $onBehalf ? ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now('Asia/Manila')->toDateString()] : ['exclude'],
-            'paper_form' => $onBehalf ? ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'] : ['exclude'],
             'leave_type_id' => ['required', 'integer', Rule::exists('leave_types', 'id')->where('is_active', true)],
             'dates' => [$creditOnly ? 'exclude' : 'required', 'array', 'list', 'min:1', 'max:366'],
             'dates.*' => ['array:date,portion'],
@@ -39,6 +38,12 @@ class SubmitLeaveRequest extends FormRequest
             'commutation' => ['sometimes', 'boolean'],
             'allow_unpaid' => ['sometimes', 'boolean'],
         ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return ['dates.required' => 'Add at least one leave date before submitting.'];
     }
 
     /** @return list<callable> */

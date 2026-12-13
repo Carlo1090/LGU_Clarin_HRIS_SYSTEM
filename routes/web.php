@@ -89,7 +89,6 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
         Route::post('leave-applications/quote', [LeaveApplicationController::class, 'quote'])->name('leave.quote');
         Route::post('leave-applications/{leave}/recommend', [LeaveReviewController::class, 'recommend'])->name('leave.recommend');
         Route::post('leave-applications/{leave}/cancel', [LeaveReviewController::class, 'cancel'])->name('leave.cancel');
-        Route::get('leave-applications/{leave}/attachment', [LeaveApplicationController::class, 'attachment'])->name('leave.attachment');
         Route::get('leave-administration', [LeaveAdministrationController::class, 'index'])->name('leave.administration');
         Route::post('leave-administration/holidays', [LeaveAdministrationController::class, 'saveHoliday'])->name('leave.holidays.save');
         Route::delete('leave-administration/holidays/{holiday}', [LeaveAdministrationController::class, 'removeHoliday'])->whereNumber('holiday')->name('leave.holidays.remove');

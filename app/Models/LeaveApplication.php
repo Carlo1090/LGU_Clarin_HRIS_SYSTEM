@@ -26,7 +26,7 @@ class LeaveApplication extends Model
     protected $fillable = [
         'employee_id', 'leave_type_id', 'start_date', 'end_date', 'days_requested', 'reason', 'commutation',
         'status', 'approved_by', 'working_dates', 'filing_date', 'late_filed', 'filed_on_behalf_by', 'recommended_by',
-        'recommendation', 'recommendation_remarks', 'credit_only', 'attachment_path', 'inclusive_dates',
+        'recommendation', 'recommendation_remarks', 'credit_only', 'inclusive_dates',
         'short_dates', 'credit_snapshot', 'final_decision', 'credit_only_allocation',
     ];
 

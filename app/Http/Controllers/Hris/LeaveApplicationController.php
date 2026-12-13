@@ -10,19 +10,13 @@ use App\Leave\LeaveLedger;
 use App\Leave\LeaveSettings;
 use App\Leave\LeaveWorkflow;
 use App\Models\Employee;
-use App\Models\LeaveApplication;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
-use Throwable;
 
 class LeaveApplicationController extends Controller
 {
@@ -30,16 +24,15 @@ class LeaveApplicationController extends Controller
     {
         $this->authorizeHead($request);
 
-        $employees = Employee::query()
-            ->when(LeaveSettings::enabled('on_behalf_unlinked_only'), fn ($query) => $query->whereNull('user_id'))
+        $employees = LeaveSettings::onBehalfEmployees()
             ->with([
                 'department:id,name',
                 'position:id,title',
-                'plantillaItem:employee_id,department_name,position_title,actual_annual_salary',
+                'plantillaItem:employee_id,department_name,position_title',
             ])
             ->orderBy('last_name')->orderBy('first_name')->orderBy('id')
             ->get()
-            ->map(fn (Employee $employee): array => LeaveForm::applicant($employee) + [
+            ->map(fn (Employee $employee): array => LeaveForm::applicant($employee, includeSalary: false) + [
                 'id' => $employee->id, 'employeeNumber' => $employee->employee_number,
             ])->values();
 
@@ -48,7 +41,7 @@ class LeaveApplicationController extends Controller
             'leaveTypes' => LeaveForm::types(),
             'filingDate' => now('Asia/Manila')->toDateString(),
             'independentReview' => LeaveSettings::enabled('on_behalf_independent_review'),
-            'unlinkedOnly' => LeaveSettings::enabled('on_behalf_unlinked_only'),
+            'unlinkedOnly' => ! config('leave.hrmo_can_file_for_any_employee'),
             'demo' => config('leave.demo'),
         ]);
     }
@@ -59,44 +52,11 @@ class LeaveApplicationController extends Controller
         $user = $request->user();
         $data = $request->validated();
         $employee = Employee::query()->findOrFail((int) $data['employee_id']);
-        $file = $request->file('paper_form');
-        $path = null;
-        if ($file !== null) {
-            $contents = $file->get();
-            abort_if($contents === false, 422);
-            $path = 'leave/forms/'.Str::uuid().'.'.$file->extension().'.encrypted';
-            abort_if(Storage::disk('local')->put($path, Crypt::encryptString($contents)) === false, 503);
-        }
-        try {
-            $workflow->submit($employee, $user, $data, true, $path);
-        } catch (Throwable $error) {
-            if ($path !== null) {
-                Storage::disk('local')->delete($path);
-            }
-            throw $error;
-        }
+        $workflow->submit($employee, $user, $data, true);
 
         Inertia::flash('toast', ['type' => 'success', 'kind' => 'create', 'message' => 'Leave application created and sent for review.']);
 
         return to_route('hris.resources.index', ['resource' => 'leave-applications']);
-    }
-
-    public function attachment(Request $request, LeaveApplication $leave): HttpResponse
-    {
-        $user = $request->user();
-        abort_unless($user->is_active && in_array($user->role?->name, ['HR Office', 'HRMO Head'], true), 403);
-        abort_unless($leave->attachment_path !== null && Storage::disk('local')->exists($leave->attachment_path), 404);
-        $encrypted = Storage::disk('local')->get($leave->attachment_path);
-        abort_if($encrypted === null, 404);
-        $filename = 'signed-leave-form.'.pathinfo(pathinfo($leave->attachment_path, PATHINFO_FILENAME), PATHINFO_EXTENSION);
-        LeaveWorkflow::audit($user, 'paper_form_downloaded', $leave);
-
-        return response(Crypt::decryptString($encrypted), 200, [
-            'Content-Type' => 'application/octet-stream',
-            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
-            'Cache-Control' => 'private, no-store',
-            'X-Content-Type-Options' => 'nosniff',
-        ]);
     }
 
     public function quote(Request $request): JsonResponse
@@ -113,8 +73,7 @@ class LeaveApplicationController extends Controller
             'dates.*.portion' => ['required', 'in:whole,am,pm'],
         ]);
         $head = $user->role->name === 'HRMO Head';
-        $employee = $head ? Employee::query()
-            ->when(LeaveSettings::enabled('on_behalf_unlinked_only'), fn ($query) => $query->whereNull('user_id'))
+        $employee = $head ? LeaveSettings::onBehalfEmployees()
             ->findOrFail((int) ($data['employee_id'] ?? 0)) : $user->employee;
         abort_unless($employee && ($head || $employee->user_id === $user->id), 403);
 
@@ -133,7 +92,7 @@ class LeaveApplicationController extends Controller
                 $date = $day->toDateString();
                 $reason = $holidays->get($date) ?? match (true) {
                     $day->isWeekend() => 'Weekend',
-                    isset($blocked[$date]) => 'Overlaps an active application',
+                    isset($blocked[$date]) => 'Overlaps '.$blocked[$date],
                     isset($selected[$date]) => 'Already added',
                     default => null,
                 };

@@ -20,7 +20,6 @@ export type LeaveRecord = Omit<LeaveDraft, 'reasonDetails'> & {
     dates: RecordDate[];
     filedOnBehalf: boolean;
     lateFiled: boolean;
-    attachment: string | null;
     canRecommend: boolean;
     canFinalize: boolean;
     canCancel: boolean;
@@ -90,14 +89,6 @@ export default function LeaveRecordDetails({
                 actions: (
                     <div className="space-y-4">
                         <LeaveRecordTags record={record} />
-                        {record.attachment && (
-                            <a
-                                className="text-sm underline"
-                                href={record.attachment}
-                            >
-                                Download signed paper form
-                            </a>
-                        )}
                         {record.dates.length > 0 && (
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-sm">

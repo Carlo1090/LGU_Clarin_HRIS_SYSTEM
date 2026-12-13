@@ -24,6 +24,34 @@ export default function CreateLeaveApplication({
     demo: boolean;
 }) {
     const [id, setId] = useState('');
+    const [search, setSearch] = useState('');
+    const employeeLabel = (employee: EmployeeOption) =>
+        [
+            [
+                employee.firstName,
+                employee.middleName,
+                employee.lastName,
+                employee.suffix,
+            ]
+                .filter(Boolean)
+                .join(' '),
+            employee.position,
+            employee.department,
+            employee.employeeNumber,
+        ]
+            .filter(Boolean)
+            .join(' — ');
+    const matching = employees.filter(
+        (employee) =>
+            String(employee.id) === id ||
+            search
+                .toLowerCase()
+                .trim()
+                .split(/\s+/)
+                .every((term) =>
+                    employeeLabel(employee).toLowerCase().includes(term),
+                ),
+    );
     const applicant =
         employees.find((employee) => String(employee.id) === id) ?? null;
 
@@ -65,51 +93,52 @@ export default function CreateLeaveApplication({
                                 </p>
                             )}
                         </div>
-                        <label className="grid gap-1 text-sm font-medium">
-                            Employee
-                            <select
-                                aria-label="Employee"
-                                value={id}
-                                onChange={(event) => setId(event.target.value)}
-                                className="w-full rounded-xl border border-input bg-background px-3 py-2"
-                            >
-                                <option value="">Select an employee…</option>
-                                {employees.map((employee) => (
-                                    <option
-                                        key={employee.id}
-                                        value={employee.id}
-                                    >
-                                        {employee.employeeNumber} —{' '}
-                                        {employee.lastName},{' '}
-                                        {employee.firstName}{' '}
-                                        {employee.middleName ?? ''}{' '}
-                                        {employee.suffix ?? ''}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="grid gap-1 text-sm font-medium">
+                                Search employees
+                                <input
+                                    type="search"
+                                    value={search}
+                                    onChange={(event) =>
+                                        setSearch(event.target.value)
+                                    }
+                                    placeholder="Name, position, or office"
+                                    className="w-full rounded-xl border border-input bg-background px-3 py-2"
+                                />
+                            </label>
+                            <label className="grid gap-1 text-sm font-medium">
+                                Employee
+                                <select
+                                    aria-label="Employee"
+                                    value={id}
+                                    onChange={(event) =>
+                                        setId(event.target.value)
+                                    }
+                                    className="w-full rounded-xl border border-input bg-background px-3 py-2"
+                                >
+                                    <option value="">
+                                        Select an employee…
                                     </option>
-                                ))}
-                            </select>
-                        </label>
-                        {applicant && (
-                            <dl className="grid gap-4 rounded-xl bg-muted p-4 text-sm sm:grid-cols-3">
-                                {[
-                                    ['Office/Department', applicant.department],
-                                    ['Position', applicant.position],
-                                    [
-                                        'Monthly salary',
-                                        applicant.salary
-                                            ? '₱' + applicant.salary
-                                            : null,
-                                    ],
-                                ].map(([label, value]) => (
-                                    <div key={label}>
-                                        <dt className="text-muted-foreground">
-                                            {label}
-                                        </dt>
-                                        <dd className="mt-1 font-medium">
-                                            {value || 'Not on file'}
-                                        </dd>
-                                    </div>
-                                ))}
-                            </dl>
+                                    {matching.map((employee) => (
+                                        <option
+                                            key={employee.id}
+                                            value={employee.id}
+                                        >
+                                            {employeeLabel(employee)}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                        </div>
+                        {matching.length === 0 && (
+                            <p
+                                role="status"
+                                className="text-sm text-muted-foreground"
+                            >
+                                {employees.length === 0
+                                    ? 'No eligible employees are available.'
+                                    : 'No employees match your search.'}
+                            </p>
                         )}
                     </section>
                     <LeaveRequestForm
