@@ -284,7 +284,7 @@ test('DTR combines approvals and recalculates import coverage and cancellation',
 
     $this->actingAs($head)->getJson($dtr)->assertOk()
         ->assertJsonPath('records.2.remarks', null)->assertJsonPath('records.3.remarks', null)
-        ->assertJsonPath('records.6.remarks', 'Holiday')->assertJsonPath('records.7.remarks', 'Weekend')
+        ->assertJsonPath('records.6.remarks', 'Holiday')->assertJsonMissingPath('records.7')
         ->assertJsonPath('summary.absent', 0);
 
     $record = "/hris/leave-applications/{$application->id}";
@@ -307,7 +307,7 @@ test('DTR combines approvals and recalculates import coverage and cancellation',
         "15\t2026-11-03 08:00:00\t1\t0\t1\t0",
         "15\t2026-11-04 13:12:00\t1\t0\t1\t0",
         "15\t2026-11-04 16:48:00\t1\t0\t1\t0",
-        "17\t2026-11-06 08:00:00\t1\t0\t1\t0",
+        "17\t2026-11-08 08:00:00\t1\t0\t1\t0",
     ];
     $batch = app(AttendanceLogParser::class)->import(
         UploadedFile::fake()->createWithContent('fictional.dat', implode("\n", $logs)), $head,
@@ -318,12 +318,13 @@ test('DTR combines approvals and recalculates import coverage and cancellation',
         ->assertJsonPath('records.4.remarks', 'Leave (AM) / Late / Undertime')
         ->assertJsonPath('records.4.lateMinutes', 12)->assertJsonPath('records.4.undertimeMinutes', 12)
         ->assertJsonPath('records.5.remarks', 'Absent')->assertJsonPath('records.9.remarks', null)
-        ->assertJsonPath('summary.absent', 1)->assertJsonPath('importedThrough', '2026-11-06');
+        ->assertJsonMissingPath('records.7')->assertJsonMissingPath('records.8')
+        ->assertJsonPath('summary.absent', 1)->assertJsonPath('importedThrough', '2026-11-08');
     SystemSetting::query()->where('key', 'attendance.dtr_flag_leave_with_punches')->update(['value' => 'false']);
     $this->getJson($dtr)->assertJsonMissingPath('records.3.leavePunchReview');
     $this->post("{$record}/cancel", ['date_id' => $rows['02']->id, 'reason' => 'Fictional cancellation'])->assertSessionHasNoErrors();
     $this->getJson($dtr)->assertJsonPath('records.2.remarks', null)->assertJsonPath('summary.absent', 1);
-    $batch->update(['recompute_summary' => ['date_range' => ['from' => '2026-11-02', 'to' => '2026-11-06']]]);
+    $batch->update(['recompute_summary' => ['date_range' => ['from' => '2026-11-02', 'to' => '2026-11-08']]]);
     $this->getJson($dtr)->assertJsonPath('records.2.remarks', null)->assertJsonPath('summary.absent', 1);
     $batch->forceFill(['excluded_at' => now()])->save();
     $this->getJson($dtr)->assertJsonPath('records.5.remarks', null)->assertJsonPath('summary.absent', 0);

@@ -285,7 +285,7 @@ class HrisResourceTest extends TestCase
         $this->get('/hris/attendance?month=2026-10')->assertInertia(fn ($page) => $page
             ->where('records.data.0.attendance_complete_days', 0)
             ->where('records.data.0.attendance_review_days', 0));
-        $this->getJson("/hris/attendance/dtr/{$employee->id}?month=2026-10")->assertOk()->assertJsonPath('summary.absent', 0)->assertJsonPath('records.3.remarks', 'Weekend')->assertJsonMissingPath('records.5');
+        $this->getJson("/hris/attendance/dtr/{$employee->id}?month=2026-10")->assertOk()->assertJsonPath('summary.absent', 0)->assertJsonMissingPath('records.3')->assertJsonMissingPath('records.5');
     }
 
     public function test_hr_officer_can_view_but_cannot_create_a_department(): void

@@ -100,7 +100,7 @@ class DtrRemarks
             return ['Holiday'];
         }
         if (Carbon::parse($date)->isWeekend()) {
-            return ['Weekend'];
+            return [];
         }
         $labels = [];
         if (isset($approvals['leave'])) {
@@ -121,7 +121,7 @@ class DtrRemarks
         $labels = [];
         foreach (self::approvals($employee, $from, $to) as $date => $approvals) {
             $remarks = self::labels($date, $holidays->get($date), $approvals);
-            if ($remarks !== ['Holiday'] && $remarks !== ['Weekend']) {
+            if ($remarks !== [] && $remarks !== ['Holiday']) {
                 $labels[$date] = $remarks;
             }
         }

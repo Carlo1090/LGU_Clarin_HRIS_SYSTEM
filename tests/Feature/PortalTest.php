@@ -208,7 +208,7 @@ test('DTR preview returns the selected cutoff and respects attendance access', f
             ->component('hris/daily-time-record')
             ->where('periodLabel', 'October 16–31, 2026')
             ->missing('records.15')
-            ->where('records.17.remarks', 'Weekend')
+            ->missing('records.17')
             ->where('records.16.amIn', '07:35')
             ->where('records.16.pmOut', null)
             ->where('records.16.remarks', null));
@@ -238,7 +238,7 @@ test('DTR preview returns the selected cutoff and respects attendance access', f
             ->where('period', 'second')
             ->where('workspace.employeeNumber', $employee->employee_number)
             ->has('workspace.reviewDays', 0)
-            ->where('records.17.remarks', 'Weekend')
+            ->missing('records.17')
             ->missing('records.15'));
 });
 

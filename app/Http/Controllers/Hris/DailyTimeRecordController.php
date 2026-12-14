@@ -185,7 +185,9 @@ class DailyTimeRecordController extends Controller
 
         $leaveReview = [];
         for ($day = $firstDay; $day <= $lastDay; $day++) {
-            $date = $calendar->copy()->day($day)->toDateString();
+            $calendarDay = $calendar->copy()->day($day);
+            $date = $calendarDay->toDateString();
+            $weekend = $calendarDay->isWeekend();
             $approved = $approvalsByDate[$date] ?? [];
             $remarks = DtrRemarks::labels($date, $holidays->get($date), $approved);
             $hasPunches = $punchTimes->has($day);
@@ -204,16 +206,16 @@ class DailyTimeRecordController extends Controller
                 array_push($source, ...$approved['travel']);
                 $summary['travel']++;
             }
-            if ($remarks === [] && ($hasPunches || $slots !== [])) {
+            if (! $weekend && $remarks === [] && ($hasPunches || $slots !== [])) {
                 $summary['present']++;
-            } elseif ($remarks === [] && isset($covered[$date])) {
+            } elseif (! $weekend && $remarks === [] && isset($covered[$date])) {
                 $remarks[] = 'Absent';
                 $summary['absent']++;
             }
 
             $checkPunctuality = $remarks === [] || (in_array($portion, ['am', 'pm'], true)
                 && str_starts_with($remarks[0], 'Leave'));
-            if ($checkPunctuality && ($hasPunches || $slots !== [])) {
+            if (! $weekend && $checkPunctuality && ($hasPunches || $slots !== [])) {
                 $slotNames = ['amIn' => 'am_in', 'amOut' => 'am_out', 'pmIn' => 'pm_in', 'pmOut' => 'pm_out'];
                 $raw = array_map(fn (string $time) => ['punched_at' => $time], $punchesByDate[$date] ?? []);
                 $schedule = $assigned[$date] ?? PunchClassifier::DAYTIME_REFERENCE;
