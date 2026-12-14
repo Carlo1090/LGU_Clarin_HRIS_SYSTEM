@@ -84,7 +84,7 @@ class TravelWorkflow
     public function recommend(TravelOrder $travel, User $actor, string $recommendation, ?string $remarks): void
     {
         DB::transaction(function () use ($travel, $actor, $recommendation, $remarks): void {
-            [$order] = $this->lock($travel, $actor, 'HR Office');
+            [$order] = $this->lock($travel, $actor);
             if ($order->status !== 'pending') {
                 throw ValidationException::withMessages(['recommendation' => 'This travel request is no longer awaiting recommendation.']);
             }
@@ -100,10 +100,9 @@ class TravelWorkflow
     public function decide(TravelOrder $travel, User $actor, array $choices): void
     {
         DB::transaction(function () use ($travel, $actor, $choices): void {
-            [$order, $employee] = $this->lock($travel, $actor, 'HRMO Head');
-            abort_if($order->recommended_by === $actor->id, 403);
-            if ($order->status !== 'hr_validated' || $order->recommended_by === null) {
-                throw ValidationException::withMessages(['dates' => 'An HR Office reviewer must recommend this travel request before a decision.']);
+            [$order, $employee] = $this->lock($travel, $actor);
+            if (! in_array($order->status, TravelOrder::PENDING_STATUSES, true)) {
+                throw ValidationException::withMessages(['dates' => 'This travel request has already been decided.']);
             }
             $dates = $order->dates()->where('status', 'pending')->get();
             $choicesById = array_column($choices, null, 'id');
@@ -132,7 +131,8 @@ class TravelWorkflow
     public function cancel(TravelOrder $travel, User $actor, ?int $dateId, string $reason): void
     {
         DB::transaction(function () use ($travel, $actor, $dateId, $reason): void {
-            [$order, $employee] = $this->lock($travel, $actor, 'HRMO Head', independent: false);
+            abort_unless($actor->role?->name === 'HRMO Head', 403);
+            [$order, $employee] = $this->lock($travel, $actor, independent: false);
             if ($order->status !== 'approved') {
                 throw ValidationException::withMessages(['reason' => 'Only approved travel can be cancelled.']);
             }
@@ -155,9 +155,9 @@ class TravelWorkflow
     }
 
     /** @return array{TravelOrder, Employee} */
-    private function lock(TravelOrder $travel, User $actor, string $role, bool $independent = true): array
+    private function lock(TravelOrder $travel, User $actor, bool $independent = true): array
     {
-        abort_unless($actor->is_active && $actor->role?->name === $role, 403);
+        abort_unless(LeaveWorkflow::canReview($actor), 403);
         $employee = $travel->employee()->lockForUpdate()->firstOrFail();
         abort_if($employee->user_id === $actor->id || $actor->employee_id === $employee->id, 403);
         $order = TravelOrder::query()->lockForUpdate()->findOrFail($travel->id);

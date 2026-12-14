@@ -46,7 +46,7 @@ class TravelRequestController extends Controller
 
     public function recommend(Request $request, TravelOrder $travel, TravelWorkflow $workflow): RedirectResponse
     {
-        abort_unless($request->user()->role?->name === 'HR Office', 403);
+        abort_unless(LeaveWorkflow::canReview($request->user()), 403);
         $data = $request->validate([
             'recommendation' => ['required', 'in:approval,disapproval'],
             'remarks' => ['nullable', 'required_if:recommendation,disapproval', 'string', 'max:1000'],
@@ -59,7 +59,7 @@ class TravelRequestController extends Controller
 
     public function review(Request $request, TravelOrder $travel, TravelWorkflow $workflow): RedirectResponse
     {
-        abort_unless($request->user()->role?->name === 'HRMO Head', 403);
+        abort_unless(LeaveWorkflow::canReview($request->user()), 403);
         $data = $request->validate([
             'dates' => ['required', 'array', 'list', 'min:1', 'max:366'],
             'dates.*' => ['array:id,status,reason'],

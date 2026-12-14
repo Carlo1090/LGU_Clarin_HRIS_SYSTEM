@@ -142,3 +142,26 @@ test('pending leave blocks travel for the same date even on the opposite half', 
     $this->post('/hris/portal/my-travel-requests', travelInput([['date' => $date, 'portion' => 'pm']]))
         ->assertSessionHasErrors(['dates' => $date.': Overlaps employee-filed application LR-0001.']);
 });
+
+test('either HR reviewer can decide travel before a recommendation', function (string $role) {
+    $actor = travelActor('Employee');
+    $reviewer = travelActor($role);
+    $date = '2026-12-23';
+    $this->actingAs($actor)->post('/hris/portal/my-travel-requests', travelInput([
+        ['date' => $date, 'portion' => 'whole'],
+    ]))->assertSessionHasNoErrors();
+    $travel = TravelOrder::query()->sole();
+    $path = "/hris/travel-requests/{$travel->id}/review";
+    $payload = ['dates' => [['id' => $travel->dates()->sole()->id, 'status' => 'approved']]];
+
+    $this->actingAs($reviewer)->get('/hris/leave-applications?request_type=travel')
+        ->assertInertia(fn (Assert $page) => $page
+            ->where("travelForms.{$travel->id}.canReview", true)
+            ->where("travelForms.{$travel->id}.canRecommend", true)
+            ->where("travelForms.{$travel->id}.reviewNotice", null));
+    $this->post($path, $payload)->assertSessionHasNoErrors();
+    expect($travel->refresh()->status)->toBe('approved')
+        ->and($travel->decided_by)->toBe($reviewer->id)
+        ->and($travel->recommended_by)->toBeNull();
+    $this->post($path, $payload)->assertSessionHasErrors('dates');
+})->with(['HR Office', 'HRMO Head']);

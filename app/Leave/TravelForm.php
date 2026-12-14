@@ -13,8 +13,10 @@ class TravelForm
         $own = $travel->employee->user_id === $actor->id || $actor->employee_id === $travel->employee_id;
         $filer = LeaveSettings::enabled('on_behalf_independent_review') && $travel->filed_on_behalf_by === $actor->id;
         $modern = $travel->filing_date !== null;
-        $officer = $actor->is_active && ! $own && $actor->role?->name === 'HR Office';
-        $head = $actor->is_active && ! $own && $actor->role?->name === 'HRMO Head';
+        $reviewer = LeaveWorkflow::canReview($actor);
+        $head = $reviewer && ! $own && $actor->role?->name === 'HRMO Head';
+        $pending = in_array($travel->status, TravelOrder::PENDING_STATUSES, true);
+        $canReview = $reviewer && $pending && $modern && ! $own && ! $filer;
         $portions = $modern ? $travel->dates->pluck('portion', 'date')->all()
             : $travel->portionsBetween($travel->departure_date, $travel->return_date);
         $labels = LeaveCalendar::format(array_map(
@@ -36,15 +38,14 @@ class TravelForm
             'filedBy' => $travel->filedBy?->name,
             'recommendation' => $travel->recommendation,
             'recommendationRemarks' => $travel->recommendation_remarks,
-            'canRecommend' => $modern && $officer && ! $filer && $travel->status === 'pending',
-            'canReview' => $modern && $head && ! $filer && $travel->status === 'hr_validated'
-                && $travel->recommended_by !== null && $travel->recommended_by !== $actor->id,
+            'canRecommend' => $canReview && $travel->status === 'pending',
+            'canReview' => $canReview,
             'canCancel' => $modern && $head && $travel->status === 'approved',
-            'reviewNotice' => $modern && in_array($travel->status, TravelOrder::PENDING_STATUSES, true) && ($head || $officer)
+            'reviewNotice' => $pending && $reviewer
                 ? match (true) {
+                    $own => 'Another reviewer must decide your own travel request.',
+                    ! $modern => 'Refile this historical travel order with confirmed dates before making a decision.',
                     $filer => 'Another reviewer must act because you filed this request on behalf of the employee.',
-                    $head && $travel->status === 'pending' => 'An HR Office reviewer must save a recommendation first.',
-                    $officer && $travel->status === 'hr_validated' => 'Awaiting a decision from HRMO Head.',
                     default => null,
                 } : null,
         ];

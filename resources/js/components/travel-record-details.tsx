@@ -146,7 +146,7 @@ export default function TravelRecordDetails({
                         }}
                     >
                         <label className="grid gap-1 text-sm">
-                            Recommendation
+                            Recommendation (optional)
                             <select
                                 aria-label="Recommendation"
                                 className="rounded-lg border bg-background p-2"
@@ -238,7 +238,12 @@ export default function TravelRecordDetails({
                             size="sm"
                             disabled={review.processing}
                         >
-                            Save travel decisions
+                            {review.data.dates.length > 0 &&
+                            review.data.dates.every(
+                                (day) => day.status === 'approved',
+                            )
+                                ? 'Approve travel'
+                                : 'Save travel decisions'}
                         </Button>
                     </form>
                 )}
