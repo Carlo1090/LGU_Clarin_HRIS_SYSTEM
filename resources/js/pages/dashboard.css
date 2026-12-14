@@ -123,7 +123,12 @@
 }
 .dashboard-sidebar [data-sidebar='menu-button'] {
     border-radius: 0.35rem;
-    font-size: 0.72rem;
+    font-size: max(14px, 0.875rem);
+    color: var(--sidebar-foreground);
+}
+.dashboard-sidebar
+    [data-sidebar='menu-button']:is(:hover, [data-active='true']) {
+    color: var(--sidebar-accent-foreground);
 }
 .dashboard-sidebar [data-sidebar='menu-button'][data-size='default'] {
     min-height: 2rem;
@@ -133,9 +138,8 @@
     gap: 0.15rem;
 }
 .dashboard-sidebar [data-sidebar='group-label'] {
-    font-size: 0.63rem;
+    font-size: max(14px, 0.875rem);
     color: var(--sidebar-foreground);
-    opacity: 0.65;
 }
 @media (max-width: 639px) {
     .dashboard-surface > header {

@@ -1,4 +1,5 @@
 export function attendanceStatusLabel(status: string) {
+    if (status === 'on_leave') return 'On Leave';
     switch (status) {
         case 'absent':
             return 'No punches on a scheduled workday';

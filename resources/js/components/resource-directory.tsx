@@ -49,6 +49,7 @@ type DirectoryLayout = {
     nameLabel: string;
     nameFields: string[];
     summaryFields: string[];
+    actionsWithName?: boolean;
 };
 
 export const directoryLayouts: Record<string, DirectoryLayout | undefined> = {
@@ -68,13 +69,13 @@ export const directoryLayouts: Record<string, DirectoryLayout | undefined> = {
         title: 'Leave applications',
         nameLabel: 'Employee',
         nameFields: ['employee_id'],
+        actionsWithName: true,
         summaryFields: [
-            'leave_type_id',
-            'start_date',
-            'end_date',
-            'days_requested',
-            'reason',
             'status',
+            'leave_type_id',
+            'short_dates',
+            'days_requested',
+            'recommendation_remarks',
         ],
     },
     departments: {
@@ -101,10 +102,12 @@ export function DirectoryOverview({
     title,
     rows,
     statusSummary,
+    leaveSummary,
 }: {
     resource: string;
     title: string;
     rows: HrisRow[];
+    leaveSummary?: Record<'pending' | 'approved' | 'rejected', number>;
     statusSummary: { status: string; total: number }[];
 }) {
     let metrics: WorkspaceMetric[] = [];
@@ -164,26 +167,29 @@ export function DirectoryOverview({
                 icon: CalendarDays,
             },
         ];
-    } else if (resource === 'leave-applications') {
+    } else if (resource === 'leave-applications' && leaveSummary) {
         metrics = [
-            { label: 'Applications', count: rows.length, icon: ClipboardList },
+            {
+                label: 'Applications',
+                count:
+                    leaveSummary.pending +
+                    leaveSummary.approved +
+                    leaveSummary.rejected,
+                icon: ClipboardList,
+            },
             {
                 label: 'In review',
-                count: rows.filter((row) =>
-                    ['pending', 'department_reviewed', 'hr_validated'].includes(
-                        String(row.status),
-                    ),
-                ).length,
+                count: leaveSummary.pending,
                 icon: CalendarDays,
             },
             {
                 label: 'Approved',
-                count: rows.filter((row) => row.status === 'approved').length,
+                count: leaveSummary.approved,
                 icon: CheckCheck,
             },
             {
                 label: 'Rejected',
-                count: rows.filter((row) => row.status === 'rejected').length,
+                count: leaveSummary.rejected,
                 icon: CircleOff,
             },
         ];
@@ -201,7 +207,9 @@ export function DirectoryOverview({
                     ? 'Employment status across your workforce.'
                     : resource === 'departments'
                       ? 'Office structure across the municipal directory.'
-                      : 'Counts for the records on this page.'
+                      : leaveSummary
+                        ? 'Counts across matching leave applications.'
+                        : 'Counts for the records on this page.'
             }
             metrics={metrics}
         />
@@ -234,12 +242,13 @@ export function ResourceDirectory({
             !layout.nameFields.includes(field.name) &&
             !layout.summaryFields.includes(field.name),
     );
+    const hasActionsColumn = Boolean(renderActions) && !layout.actionsWithName;
     const columnCount =
         1 +
         summaryFields.length +
         Number(detailFields.length > 0) +
         Number(canLinkBiometricIds) +
-        Number(Boolean(renderActions));
+        Number(hasActionsColumn);
 
     return (
         <Table
@@ -260,7 +269,7 @@ export function ResourceDirectory({
                     {canLinkBiometricIds && (
                         <TableHead scope="col">Biometric ID</TableHead>
                     )}
-                    {renderActions && (
+                    {hasActionsColumn && (
                         <TableHead scope="col">Actions</TableHead>
                     )}
                 </TableRow>
@@ -293,6 +302,7 @@ export function ResourceDirectory({
                                 <span className="block text-xs font-normal text-muted-foreground">
                                     Record ID {row.id}
                                 </span>
+                                {layout.actionsWithName && renderActions?.(row)}
                             </TableHead>
                             {summaryFields.map((field) => (
                                 <TableCell
@@ -377,8 +387,8 @@ export function ResourceDirectory({
                                     )}
                                 </TableCell>
                             )}
-                            {renderActions && (
-                                <TableCell>{renderActions(row)}</TableCell>
+                            {hasActionsColumn && (
+                                <TableCell>{renderActions?.(row)}</TableCell>
                             )}
                         </TableRow>
                     );

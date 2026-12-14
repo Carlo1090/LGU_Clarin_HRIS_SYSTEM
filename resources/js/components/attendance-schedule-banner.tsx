@@ -9,7 +9,7 @@ export default function AttendanceScheduleBanner({
 }) {
     return (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/50 p-3 text-sm print:hidden">
-            <p>No schedule assigned. Lateness can't be calculated.</p>
+            <p>No work schedule assigned for this period.</p>
             {employeeId != null && (
                 <WorkScheduleDialog
                     id={employeeId}

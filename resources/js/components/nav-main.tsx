@@ -7,6 +7,7 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/hooks/use-current-url';
+import { toUrl } from '@/lib/utils';
 import type { NavItem } from '@/types';
 
 export function NavMain({
@@ -17,6 +18,11 @@ export function NavMain({
     label?: string;
 }) {
     const { isCurrentUrl, isCurrentOrParentUrl } = useCurrentUrl();
+    const current =
+        items.find((item) => isCurrentUrl(item.href)) ??
+        items
+            .filter((item) => isCurrentOrParentUrl(item.href))
+            .sort((a, b) => toUrl(b.href).length - toUrl(a.href).length)[0];
 
     return (
         <SidebarGroup className="px-2 py-0">
@@ -27,7 +33,7 @@ export function NavMain({
                         <SidebarMenuButton
                             className="rounded-xl md:min-h-9"
                             asChild
-                            isActive={isCurrentOrParentUrl(item.href)}
+                            isActive={item === current}
                             tooltip={{ children: item.title }}
                         >
                             <Link
@@ -36,7 +42,7 @@ export function NavMain({
                                 aria-current={
                                     isCurrentUrl(item.href)
                                         ? 'page'
-                                        : isCurrentOrParentUrl(item.href)
+                                        : item === current
                                           ? 'location'
                                           : undefined
                                 }

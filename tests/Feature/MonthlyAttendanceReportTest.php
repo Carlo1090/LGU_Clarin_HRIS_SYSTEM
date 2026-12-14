@@ -19,6 +19,29 @@ beforeEach(function () {
     $this->withoutVite();
 });
 
+test('only the HRMO Head can change the mayor name used by Form 48', function () {
+    $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+    $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+    $employee = Employee::factory()->create();
+    $preview = route('hris.attendance.dtr', $employee);
+    $settings = route('hris.attendance.dtr.mayor.update');
+
+    $this->actingAs($hr)->getJson($preview)->assertOk()
+        ->assertJsonPath('mayorName', 'Engr. Eugeniano E. Ibarra')
+        ->assertJsonPath('mayorSettingsUrl', null);
+    $this->patchJson($settings, ['mayor_name' => 'Example Mayor'])->assertForbidden();
+
+    $this->actingAs($head)->getJson($preview)->assertOk()
+        ->assertJsonPath('mayorSettingsUrl', route('hris.attendance.dtr.mayor.update', absolute: false));
+    $this->patchJson($settings, ['mayor_name' => "Two\nLines"])->assertUnprocessable()
+        ->assertJsonValidationErrors('mayor_name');
+    $this->patchJson($settings, ['mayor_name' => 'Example Mayor'])->assertOk()
+        ->assertJsonPath('mayorName', 'Example Mayor');
+
+    $this->actingAs($hr)->getJson($preview)->assertOk()->assertJsonPath('mayorName', 'Example Mayor');
+    $this->assertDatabaseHas('audit_logs', ['user_id' => $head->id, 'action' => 'attendance.dtr_mayor_updated']);
+});
+
 test('the monthly report groups linked punches by date and preserves unknown lateness when sorting', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $adams = Employee::factory()->create(['last_name' => 'Adams', 'date_hired' => '2020-01-01']);
@@ -81,6 +104,8 @@ test('the monthly report groups linked punches by date and preserves unknown lat
         ->where('detail.days.2.worked_minutes', null)
         ->where('detail.days.0.lateness', 'on_time')
         ->where('detail.days.1.clock_in', '08:05:01')
+        ->where('detail.days.1.starts_at', '08:00')
+        ->where('detail.days.1.grace_minutes', 5)
         ->where('detail.days.1.lateness', 'late')
         ->where('detail.days.2.clock_in', null)
         ->where('detail.days.2.lateness', 'undetermined'));
@@ -111,16 +136,17 @@ test('the monthly report groups linked punches by date and preserves unknown lat
         ->where('unlinkedIds', 0)->has('detail.days', 2));
 });
 
-test('August Form 48 flags only the four irregular punch days without a schedule', function () {
+test('August Form 48 flags irregular punch days outside approved leave', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
     $employee->forceFill(['biometric_id' => 15])->save();
     $file = '';
-    foreach ([17 => 3, 18 => 4, 19 => 5, 20 => 4, 24 => 3, 25 => 4, 26 => 5, 27 => 4, 28 => 4] as $day => $count) {
+    foreach ([17 => 3, 18 => 4, 19 => 5, 20 => 4, 25 => 4, 26 => 5, 27 => 4, 28 => 4] as $day => $count) {
         foreach (array_slice(['07:32:10', '12:00:00', '12:58:00', '16:23:00', '18:00:00'], 0, $count) as $time) {
             $file .= "15\t2026-08-{$day} {$time}\t1\t0\t1\t0\n";
         }
     }
+    $file .= "15\t2026-08-24 08:00:00\t1\t0\t1\t0\n";
     $this->actingAs($hr)->post('/hris/attendance/logs', [
         'file' => UploadedFile::fake()->createWithContent('august.dat', $file),
         'confirm' => true,
@@ -139,14 +165,18 @@ test('August Form 48 flags only the four irregular punch days without a schedule
         ->where('hasSchedule', false)
         ->has('punchTimes', 9)
         ->where('workspace.reviewDays', [
-            '2026-08-17' => 'incomplete',
             '2026-08-19' => 'incomplete',
             '2026-08-24' => 'incomplete',
             '2026-08-26' => 'incomplete',
         ])
         ->where('punchTimes.17', ['07:32:10', '12:00:00', '12:58:00'])
         ->has('punchTimes.19', 5)
-        ->missing('records.17.amIn')
+        ->where('reviewSlots.24', ['am_in' => '08:00', 'am_out' => null, 'pm_in' => null, 'pm_out' => null])
+        ->where('reviewSlots.17', ['am_in' => '07:32', 'am_out' => '12:00', 'pm_in' => '12:58', 'pm_out' => null])
+        ->where('reviewSlots.19.pm_out', '18:00')
+        ->missing('reviewSlots.18')
+        ->where('records.17.amIn', '07:32')
+        ->missing('punchProblems.17')
         ->where('records.17.approvedRemark', 'VL')
         ->missing('records.19.remarks')
         ->missing('records.26.approvedRemark')

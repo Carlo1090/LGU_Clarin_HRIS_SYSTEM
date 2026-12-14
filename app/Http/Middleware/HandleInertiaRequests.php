@@ -60,6 +60,10 @@ class HandleInertiaRequests extends Middleware
             ],
             'isHrmoWorkspace' => fn (): bool => in_array($request->user()?->role?->name, ['HRMO Head', 'HR Office'], true),
             'canViewAttendanceCorrections' => fn (): bool => $request->user() && AttendanceCorrectionController::available($request->user()),
+            ...($request->is('hris/attendance', 'hris/attendance/*') ? [
+                'attendanceCopy' => fn () => trans('attendance_workspace'),
+                'attendanceLocale' => app()->getLocale(),
+            ] : []),
             'needsProfileApproval' => fn (): bool => $request->user()?->needsProfileApproval() ?? false,
             'notifications' => fn (): array => $this->notificationFeed($request->user()?->needsProfileApproval() ? null : $request->user()),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',

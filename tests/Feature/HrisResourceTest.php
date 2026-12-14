@@ -8,8 +8,12 @@ use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\Payroll;
+use App\Models\PayrollPeriod;
+use App\Models\Payslip;
 use App\Models\Position;
 use App\Models\Role;
+use App\Models\TravelOrder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +28,35 @@ class HrisResourceTest extends TestCase
         parent::setUp();
 
         $this->withoutVite();
+    }
+
+    public function test_closed_and_released_payroll_survives_direct_and_cascading_edits(): void
+    {
+        $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+        $released = PayrollPeriod::factory()->create(['released_at' => now()->subDay()]);
+        $closed = PayrollPeriod::factory()->create(['status' => 'closed']);
+        $draft = PayrollPeriod::factory()->create();
+        $payroll = Payroll::factory()->for($released, 'payrollPeriod')->create(['status' => 'paid']);
+        $payslip = Payslip::query()->create(['employee_id' => $payroll->employee_id, 'payroll_id' => $payroll->id, 'generated_at' => now()]);
+        $amounts = ['gross_pay' => 1000, 'net_pay' => 800, 'status' => 'draft'];
+        $input = $amounts + ['employee_id' => $payroll->employee_id, 'payroll_period_id' => $draft->id];
+
+        $this->actingAs($head)->put("/hris/payrolls/{$payroll->id}", $input)->assertSessionHasErrors('payroll_period_id');
+        $this->delete("/hris/payrolls/{$payroll->id}")->assertSessionHasErrors('record');
+        $this->delete("/hris/payroll-periods/{$released->id}")->assertSessionHasErrors('record');
+        $this->delete("/hris/employees/{$payroll->employee_id}")->assertSessionHasErrors('record');
+        $this->assertModelExists($payslip);
+
+        $this->post('/hris/payrolls', array_replace($input, ['payroll_period_id' => $closed->id]))
+            ->assertSessionHasErrors('payroll_period_id');
+        $this->put("/hris/payroll-periods/{$closed->id}", [
+            'code' => $closed->code, 'start_date' => $closed->start_date, 'end_date' => $closed->end_date, 'status' => 'draft',
+        ])->assertSessionHasErrors('status');
+        $this->post('/hris/payrolls', $input)->assertRedirect('/hris/payrolls')->assertSessionHasNoErrors();
+        $new = $draft->payrolls()->sole();
+        $this->put("/hris/payrolls/{$new->id}", array_replace($input, ['net_pay' => 900]))
+            ->assertRedirect('/hris/payrolls')->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('payrolls', ['id' => $new->id, 'net_pay' => 900]);
     }
 
     public function test_employee_directory_search_finds_photos_across_pages_and_obeys_department_scope(): void
@@ -70,6 +103,28 @@ class HrisResourceTest extends TestCase
                 ->where('records.data.0.id', $unlinked->id));
     }
 
+    public function test_employee_filters_combine_status_department_search_and_missing_biometric_id(): void
+    {
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+        $department = Department::factory()->create();
+        $attributes = ['department_id' => $department->id, 'first_name' => 'Alex', 'last_name' => 'Reyes', 'employment_status' => 'active'];
+        $target = Employee::factory()->create($attributes);
+        Employee::factory()->create($attributes + ['biometric_id' => 145]);
+        Employee::factory()->create(array_replace($attributes, ['employment_status' => 'job order']));
+        Employee::factory()->create(['first_name' => 'Alex', 'last_name' => 'Reyes']);
+
+        $this->actingAs($hr)->get('/hris/employees?'.http_build_query([
+            'status' => 'active',
+            'department' => $department->id,
+            'q' => 'Reyes, Alex',
+            'no_biometric_id' => 1,
+        ]))->assertInertia(fn ($page) => $page
+            ->where('employeeFilters.noBiometricCount', 3)
+            ->where('employeeFilters.no_biometric_id', true)
+            ->where('records.total', 1)
+            ->where('records.data.0.id', $target->id));
+    }
+
     public function test_attendance_lists_employees_once_with_dtr_links_and_respects_department_scope(): void
     {
         $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
@@ -95,6 +150,50 @@ class HrisResourceTest extends TestCase
                 ->has('records.data', 2)
                 ->where('records.data.0.id', $employee->id));
         $this->getJson("/hris/attendance/dtr/{$withoutEntries->id}")->assertOk();
+    }
+
+    public function test_attendance_filters_and_totals_apply_before_pagination(): void
+    {
+        $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
+        $office = Department::factory()->create();
+        Employee::factory()->count(21)->create(['last_name' => 'Adams', 'department_id' => $office->id]);
+        $review = Employee::factory()->create(['first_name' => 'Ana', 'last_name' => 'Zulu', 'department_id' => $office->id]);
+        $complete = Employee::factory()->create(['last_name' => 'Young', 'department_id' => $office->id]);
+        Employee::factory()->create();
+        AttendanceRecord::factory()->for($review)->create([
+            'attendance_date' => '2026-10-15', 'time_in' => '2026-10-15 08:00:00', 'time_out' => null, 'status' => 'incomplete',
+        ]);
+        AttendanceRecord::factory()->for($complete)->create([
+            'attendance_date' => '2026-10-15', 'time_in' => '2026-10-15 08:00:00', 'time_out' => '2026-10-15 17:00:00',
+        ]);
+        TravelOrder::query()->create([
+            'employee_id' => $review->id, 'travel_order_no' => 'TEST-001', 'destination' => 'Test site',
+            'departure_date' => '2026-10-29', 'return_date' => '2026-11-02', 'purpose' => 'Test', 'status' => 'pending',
+        ]);
+        $url = '/hris/attendance?month=2026-10&workplace='.$office->id;
+
+        $this->actingAs($hr)->get($url)->assertInertia(fn ($page) => $page
+            ->has('records.data', 20)->where('records.total', 23)->where('attendanceMonth', '2026-10')
+            ->where('statusCounts', ['all' => 23, 'complete' => 1, 'review' => 1, 'empty' => 21])
+            ->where('pendingCount', 1));
+        $this->get($url.'&status=review')->assertInertia(fn ($page) => $page
+            ->where('filters.status', 'review')->has('records.data', 1)->where('records.data.0.id', $review->id)
+            ->where('records.data.0.present_days', 1)->where('records.data.0.missing_days', 1)
+            ->where('records.data.0.late_minutes', null));
+        $this->get($url.'&status=complete')->assertInertia(fn ($page) => $page
+            ->where('records.total', 1)->where('records.data.0.id', $complete->id));
+        $this->get($url.'&status=empty&page=2')->assertInertia(fn ($page) => $page
+            ->where('records.total', 21)->has('records.data', 1)->where('records.data.0.status', 'empty')
+            ->where('records.prev_page_url', fn ($value) => str_contains($value, 'month=2026-10') && str_contains($value, 'status=empty')));
+        $this->get($url.'&q=Zulu%2C%20Ana')->assertInertia(fn ($page) => $page
+            ->has('records.data', 1)->where('records.data.0.id', $review->id));
+
+        $this->get('/hris/attendance?month=2026-11&status=review')->assertInertia(fn ($page) => $page
+            ->reloadOnly(['attendanceMonth', 'records', 'statusCounts'], fn ($partial) => $partial
+                ->where('attendanceMonth', '2026-11')->where('records.total', 0)
+                ->where('statusCounts.review', 0)->missing('workplaces')));
+        $this->get('/hris/attendance/corrections?month=2026-11')->assertInertia(fn ($page) => $page
+            ->where('workspacePending.officialBusiness', 1));
     }
 
     public function test_attendance_indicators_count_each_recorded_workday_once_for_the_selected_month(): void
@@ -502,9 +601,10 @@ class HrisResourceTest extends TestCase
             'employment_status' => 'unknown', 'appointment_status' => 'unknown',
         ];
 
-        $this->actingAs($user)->post($url, $record)->assertSessionHasErrors(['employment_status', 'appointment_status']);
+        $this->actingAs($user)->post($url)->assertSessionHasErrors(['employee_number', 'first_name', 'last_name', 'department_id']);
+        $this->post($url, $record)->assertSessionHasErrors(['employment_status', 'appointment_status']);
         $this->actingAs($user)->post($url, array_merge($record, ['employment_status' => 'regular', 'appointment_status' => 'CT', 'password' => 'password']))
-            ->assertOk()->assertInertia(fn ($page) => $page->component('hris/employee-onboarding-result')
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertInertia(fn ($page) => $page->component('hris/employee-onboarding-result')
             ->hasFlash('temporaryPasswordSlips.0.employee_number', '0042')
             ->hasFlash('temporaryPasswordSlips.0.temporary_password'));
         $employee = Employee::query()->where('employee_number', '0042')->firstOrFail();
@@ -514,6 +614,8 @@ class HrisResourceTest extends TestCase
         $this->assertTrue($account->must_change_password);
         $this->actingAs($user)->get(route('hris.resources.index', ['resource' => 'employees']))
             ->assertOk()->assertInertia(fn ($page) => $page->missingFlash('temporaryPasswordSlips'));
+        $this->get($url)->assertOk()->assertInertia(fn ($page) => $page
+            ->component('hris/resources/index')->missingFlash('temporaryPasswordSlips'));
 
         $initialHash = $account->password;
         $officer = User::factory()->create(['role_id' => Role::query()->where('name', 'HR Office')->value('id')]);
@@ -547,15 +649,36 @@ class HrisResourceTest extends TestCase
         $url = route('hris.resources.update', ['resource' => 'employees', 'record' => $employee->id]);
         $record = $employee->only(['employee_number', 'first_name', 'last_name', 'department_id']);
 
-        foreach (['job order', 'contract of service', null] as $status) {
+        foreach (['job order', null] as $status) {
             $this->actingAs($head)->put($url, $record + ['employment_status' => $status, 'appointment_status' => 'P'])
                 ->assertSessionHasNoErrors()->assertRedirect();
             $this->assertSame($status, $employee->refresh()->employment_status);
             $this->assertNull($employee->appointment_status);
         }
 
-        $this->put($url, $record + ['employment_status' => 'regular', 'appointment_status' => 'P'])
-            ->assertSessionHasNoErrors()->assertRedirect();
-        $this->assertSame('P', $employee->refresh()->appointment_status);
+        foreach (['regular', 'contract of service'] as $status) {
+            $this->put($url, $record + ['employment_status' => $status, 'appointment_status' => 'P'])
+                ->assertSessionHasNoErrors()->assertRedirect();
+            $this->assertSame($status, $employee->refresh()->employment_status);
+            $this->assertSame('P', $employee->appointment_status);
+        }
+    }
+
+    public function test_contract_of_service_employee_creation_keeps_appointment_status(): void
+    {
+        config(['session.driver' => 'database']);
+        $this->seed();
+        $head = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+        $record = [
+            'employee_number' => '0042', 'first_name' => 'Jo', 'last_name' => 'Sample',
+            'department_id' => Department::factory()->create()->id,
+            'employment_status' => 'contract of service', 'appointment_status' => 'CT', 'password' => 'password',
+        ];
+
+        $this->actingAs($head)->post(route('hris.resources.store', ['resource' => 'employees']), $record)
+            ->assertOk();
+        $this->assertDatabaseHas('employees', [
+            'employee_number' => '0042', 'employment_status' => 'contract of service', 'appointment_status' => 'CT',
+        ]);
     }
 }

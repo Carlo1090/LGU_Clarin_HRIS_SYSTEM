@@ -38,8 +38,22 @@ class AccountInvitationTest extends TestCase
         $this->actingAs(User::factory()->create())->withSession(['auth.password_confirmed_at' => time()])
             ->post(route('hris.invitations.store'), $input)->assertForbidden();
 
-        $this->actingAs($actor)->get(route('hris.invitations.create'))
-            ->assertOk()->assertInertia(fn ($page) => $page->component('hris/invite-account')->has('roles', 3));
+        $removedPages = [
+            '/hris/vacancies',
+            '/hris/applicants',
+            '/hris/evaluation-periods',
+            '/hris/performance-reviews',
+            '/hris/privacy-requests',
+            '/hris/privacy-incidents',
+        ];
+        $this->actingAs($actor)->get('/hris/leave-applications')->assertInertia(fn ($page) => $page
+            ->where('hrisNavigation', fn ($items) => collect($items)->pluck('href')
+                ->intersect([...$removedPages, '/hris/account-invitations'])->isEmpty()));
+        foreach ($removedPages as $path) {
+            $this->get($path)->assertNotFound();
+        }
+        $this->get('/hris/account-invitations')->assertMethodNotAllowed();
+
         $this->post(route('hris.invitations.store'), array_replace($input, ['role' => 'Payroll Officer']))
             ->assertSessionHasErrors('role');
         $this->post(route('hris.invitations.store'), $input)->assertSessionHasNoErrors()->assertRedirect();

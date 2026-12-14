@@ -3,76 +3,72 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Http\Controllers\Controller;
-use App\Models\AuditLog;
+use App\Leave\LeaveWorkflow;
 use App\Models\LeaveApplication;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class LeaveReviewController extends Controller
 {
-    private const STAGES = [
-        'HR Office' => ['pending', 'hr_validated', 'Validate leave'],
-        'HRMO Head' => ['hr_validated', 'approved', 'Approve leave'],
-    ];
-
-    /** @return array{string, string, string}|null */
-    public static function stage(User $user): ?array
+    /** @return array<string, array{string, string}> */
+    public static function stages(User $user): array
     {
-        return $user->is_active ? (self::STAGES[$user->role?->name] ?? null) : null;
+        if (! $user->is_active) {
+            return [];
+        }
+
+        return match ($user->role?->name) {
+            'HR Office' => array_fill_keys(LeaveApplication::PENDING_STATUSES, ['recommendation', 'Record recommendation']),
+            'HRMO Head' => ['hr_validated' => ['final', 'Finalize decisions']],
+            default => [],
+        };
     }
 
-    public function __invoke(Request $request, LeaveApplication $leave): RedirectResponse
+    public function recommend(Request $request, LeaveApplication $leave, LeaveWorkflow $workflow): RedirectResponse
     {
-        $user = $request->user();
-        $stage = self::stage($user);
-        abort_unless($stage !== null, 403);
-        $data = $request->validate(['decision' => ['required', 'in:advance,reject']]);
+        abort_unless($request->user()->role?->name === 'HR Office', 403);
+        $data = $request->validate([
+            'recommendation' => ['required', 'in:approval,disapproval'],
+            'remarks' => ['nullable', 'required_if:recommendation,disapproval', 'string', 'max:1000'],
+        ]);
 
-        DB::transaction(function () use ($user, $stage, $data, $leave): void {
-            $employee = $leave->employee()->lockForUpdate()->firstOrFail();
-            $entry = LeaveApplication::query()->lockForUpdate()->findOrFail($leave->id);
-            abort_if($employee->user_id === $user->id || (int) $user->employee_id === (int) $employee->id, 403);
+        $workflow->recommend($leave, $request->user(), $data['recommendation'], $data['remarks'] ?? null);
+        Inertia::flash('toast', ['type' => 'success', 'message' => '7.B recommendation saved.']);
 
-            [$previous, $next] = $stage;
-            if ($entry->status !== $previous) {
-                throw ValidationException::withMessages(['decision' => 'This request has already moved to another stage.']);
-            }
+        return back();
+    }
 
-            $next = $data['decision'] === 'reject' ? 'rejected' : $next;
-            if (in_array($next, ['hr_validated', 'approved'], true) && $entry->leaveType?->is_paid) {
-                $year = (int) substr($entry->start_date, 0, 4);
-                $credits = $employee->leaveCredits()
-                    ->where('leave_type_id', $entry->leave_type_id)->where('year', $year)
-                    ->lockForUpdate()->get();
+    public function __invoke(Request $request, LeaveApplication $leave, LeaveWorkflow $workflow): RedirectResponse
+    {
+        abort_unless($request->user()->role?->name === 'HRMO Head', 403);
+        $data = $request->validate([
+            'decision' => ['nullable', 'in:approved,rejected'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+            'dates' => ['nullable', 'array', 'list', 'max:366'],
+            'dates.*' => ['array:id,status,reason'],
+            'dates.*.id' => ['required', 'integer', 'distinct'],
+            'dates.*.status' => ['required', 'in:approved,rejected'],
+            'dates.*.reason' => ['nullable', 'string', 'max:1000'],
+        ]);
 
-                if ($year !== (int) substr($entry->end_date, 0, 4) || $credits->count() !== 1 || $credits->first()->remaining_days < $entry->days_requested) {
-                    throw ValidationException::withMessages(['decision' => 'Paid leave requires one sufficient balance for the requested year. Cross-year requests must be split.']);
-                }
+        $workflow->finalize($leave, $request->user(), $data);
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Leave decisions finalized.']);
 
-                if ($next === 'approved') {
-                    $credit = $credits->first();
-                    $credit->update([
-                        'remaining_days' => $credit->remaining_days - $entry->days_requested,
-                        'used_days' => $credit->used_days + $entry->days_requested,
-                    ]);
-                }
-            }
+        return back();
+    }
 
-            $entry->update(['status' => $next, 'approved_by' => $next === 'approved' ? $user->id : null]);
-            AuditLog::create([
-                'user_id' => $user->id,
-                'action' => 'leave.'.$next,
-                'model_type' => LeaveApplication::class,
-                'model_id' => $entry->id,
-                'metadata' => json_encode(['from' => $previous, 'to' => $next], JSON_THROW_ON_ERROR),
-            ]);
-        });
+    public function cancel(Request $request, LeaveApplication $leave, LeaveWorkflow $workflow): RedirectResponse
+    {
+        abort_unless($request->user()->role?->name === 'HRMO Head', 403);
+        $data = $request->validate([
+            'date_id' => ['nullable', 'integer'],
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Leave decision saved.']);
+        $workflow->cancel($leave, $request->user(), $data['date_id'] ?? null, $data['reason']);
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Leave cancellation saved.']);
 
         return back();
     }

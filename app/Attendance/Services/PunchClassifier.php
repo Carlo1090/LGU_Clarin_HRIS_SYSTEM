@@ -6,6 +6,8 @@ use Illuminate\Support\Carbon;
 
 class PunchClassifier
 {
+    public const DAYTIME_REFERENCE = ['am_in' => '08:00', 'am_out' => '12:00', 'pm_in' => '13:00', 'pm_out' => '17:00'];
+
     public function __construct(
         private int $duplicateWindowSeconds = 120,
         private int $amInHoursBefore = 4,
@@ -91,13 +93,6 @@ class PunchClassifier
         }
 
         $boundaries = $this->boundaries($workDate, $schedule);
-        $windows = [
-            'am_in' => [$boundaries['am_in_window_start'], $boundaries['am_mid']],
-            'am_out' => [$boundaries['am_mid'], $boundaries['pm_mid_lunch']],
-            'pm_in' => [$boundaries['pm_mid_lunch'], $boundaries['pm_mid_out']],
-            'pm_out' => [$boundaries['pm_mid_out'], $boundaries['pm_out_window_end']],
-        ];
-
         /** @var array<string,string|null> $assigned */
         $assigned = [
             'am_in' => null,
@@ -106,22 +101,12 @@ class PunchClassifier
             'pm_out' => null,
         ];
         foreach ($merged as $index => $punch) {
-            $punchedAt = (string) $punch['punched_at'];
-            foreach ($windows as $slot => [$start, $end]) {
-                $time = Carbon::parse($punchedAt);
-                if ($time->gte($start) && ($slot === 'pm_out' ? $time->lte($end) : $time->lt($end))) {
-                    $merged[$index] = [
-                        'punched_at' => $punchedAt,
-                        'slot' => $slot,
-                        'duplicate_merged' => (bool) $punch['duplicate_merged'],
-                    ];
-                    if ($slot === 'am_in' || $slot === 'pm_in') {
-                        $assigned[$slot] ??= $punchedAt;
-                    } else {
-                        $assigned[$slot] = $punchedAt;
-                    }
-                    break;
-                }
+            $slot = $this->slotForTimestamp($punch['punched_at'], $boundaries);
+            $merged[$index]['slot'] = $slot;
+            if ($slot === 'am_in' || $slot === 'pm_in') {
+                $assigned[$slot] ??= $punch['punched_at'];
+            } elseif ($slot !== null) {
+                $assigned[$slot] = $punch['punched_at'];
             }
         }
         $assigned = array_replace($assigned, array_diff_key($recordedSlots, array_filter($assigned)), $overrides);
@@ -170,6 +155,21 @@ class PunchClassifier
             'slots' => $assigned,
             'punches' => $merged,
         ];
+    }
+
+    /** @param array<string, Carbon> $boundaries */
+    public function slotForTimestamp(string $timestamp, array $boundaries): ?string
+    {
+        $time = Carbon::parse($timestamp);
+
+        return match (true) {
+            $time->lt($boundaries['am_in_window_start']) => null,
+            $time->lt($boundaries['am_mid']) => 'am_in',
+            $time->lt($boundaries['pm_mid_lunch']) => 'am_out',
+            $time->lt($boundaries['pm_mid_out']) => 'pm_in',
+            $time->lte($boundaries['pm_out_window_end']) => 'pm_out',
+            default => null,
+        };
     }
 
     /**

@@ -3,23 +3,31 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Attendance\Models\AttendanceDaily;
+use App\Attendance\Services\AttendanceRecomputer;
 use App\Attendance\Services\DailyPunchDisplay;
+use App\Attendance\Services\PunchClassifier;
 use App\Attendance\Services\ScheduleResolver;
 use App\Http\Controllers\Controller;
+use App\Leave\LeaveCalendar;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
+use App\Models\AuditLog;
 use App\Models\Employee;
+use App\Models\SystemSetting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DailyTimeRecordController extends Controller
 {
-    public function __invoke(Request $request, Employee $employee, ScheduleResolver $schedules): Response|JsonResponse
+    private const MAYOR_NAME_SETTING = 'attendance.dtr_mayor_name';
+
+    public function __invoke(Request $request, Employee $employee, ScheduleResolver $schedules, PunchClassifier $classifier, AttendanceRecomputer $attendanceDays): Response|JsonResponse
     {
         $user = $request->user();
         $selfService = $user->role?->name === 'Employee';
@@ -43,15 +51,20 @@ class DailyTimeRecordController extends Controller
         $latestDate = null;
         if ($month === null) {
             $lastPunch = (clone $punches)->max('punched_at');
-            $latestDate = max((clone $attendance)->max('attendance_date'), $lastPunch ? substr($lastPunch, 0, 10) : null);
+            $windows = [];
+            $latestDate = max(
+                (clone $attendance)->max('attendance_date'),
+                $lastPunch ? $attendanceDays->workDateFor($employee->id, $lastPunch, $windows) : null,
+            );
         }
-        $calendar = Date::parse($month ? $month.'-01' : ($latestDate ?? now()))->startOfMonth();
+        $calendar = Date::parse($month ? $month.'-01' : ($latestDate ?? now(config('attendance.timezone'))))->startOfMonth();
+        $from = $calendar->toDateString();
+        $to = $calendar->endOfMonth()->toDateString();
+        $punchesByDate = $attendanceDays->recordedPunchesByWorkDate($employee->id, $from, $to);
         if ($workspace && ! isset($filters['period'])) {
-            $from = $calendar->toDateString();
-            $to = $calendar->copy()->endOfMonth()->toDateString();
             $latestDate ??= max(
                 (clone $attendance)->whereBetween('attendance_date', [$from, $to])->max('attendance_date'),
-                substr((string) (clone $punches)->whereBetween('punched_at', [$from.' 00:00:00', $to.' 23:59:59'])->max('punched_at'), 0, 10),
+                $punchesByDate === [] ? null : max(array_keys($punchesByDate)),
             );
             $period = $latestDate && (int) substr($latestDate, -2) <= 15 ? 'first' : 'second';
         }
@@ -82,10 +95,11 @@ class DailyTimeRecordController extends Controller
                 'remarks' => $record->status === 'present' ? null : ucfirst(str_replace('_', ' ', $record->status)),
             ])->all();
 
-        $punchTimes = $punches->whereBetween('punched_at', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
-            ->orderBy('punched_at')->pluck('punched_at')
-            ->groupBy(fn (string $time) => (int) substr($time, 8, 2))
-            ->map(fn ($times) => array_values($times->map(fn (string $time) => substr($time, 11, 8))->all()));
+        $punchTimes = collect($punchesByDate)
+            ->filter(fn (array $times, string $date) => $date >= $startDate && $date <= $endDate)
+            ->mapWithKeys(fn (array $times, string $date) => [
+                (int) substr($date, 8, 2) => array_map(fn (string $time) => substr($time, 11, 8), $times),
+            ]);
         $punchProblems = [];
         foreach ($punchTimes as $day => $times) {
             $slots = DailyPunchDisplay::slots($times);
@@ -102,14 +116,22 @@ class DailyTimeRecordController extends Controller
         }
 
         $leaves = $employee->leaveApplications()->with('leaveType:id,code,name')
-            ->where('status', 'approved')->where('start_date', '<=', $endDate)->where('end_date', '>=', $startDate)
+            ->whereNull('filing_date')->where('status', 'approved')->where('start_date', '<=', $endDate)->where('end_date', '>=', $startDate)
             ->orderBy('id')->get();
         foreach ($leaves as $leave) {
             $remark = $leave->leaveType?->code ?: $leave->leaveType?->name ?: 'On leave';
-            foreach (Date::parse(max($startDate, $leave->start_date))->daysUntil(min($endDate, $leave->end_date)) as $date) {
-                $records[$date->day]['remarks'] = $remark;
-                $records[$date->day]['approvedRemark'] = $remark;
+            foreach (LeaveCalendar::legacyDates($leave, $startDate, $endDate) as $date) {
+                $day = (int) substr($date, 8);
+                $records[$day]['remarks'] = $remark;
+                $records[$day]['approvedRemark'] = $remark;
             }
+        }
+
+        foreach (LeaveCalendar::approved($employee->id, $startDate, $endDate) as $date => $portion) {
+            $day = (int) substr($date, 8);
+            $remark = $records[$day]['approvedRemark'] ?? 'On Leave'.($portion === 'whole' ? '' : ' ('.strtoupper($portion).')');
+            $records[$day]['remarks'] = $remark;
+            $records[$day]['approvedRemark'] = $remark;
         }
 
         $corrected = AttendanceDaily::where('employee_id', $employee->id)
@@ -154,6 +176,24 @@ class DailyTimeRecordController extends Controller
 
         $givenNames = implode(' ', array_filter([$employee->first_name, $employee->middle_name, $employee->suffix]));
         $assigned = $schedules->forPeriod($employee->id, $startDate, $endDate);
+        $reviewSlots = [];
+        foreach (array_keys($punchProblems) as $day) {
+            $date = $calendar->copy()->day($day)->toDateString();
+            $punchesForDay = array_map(fn (string $time) => ['punched_at' => $time], $punchesByDate[$date]);
+            // Use standard daytime slots for the preview when no work schedule is assigned.
+            $schedule = $assigned[$date] ?? PunchClassifier::DAYTIME_REFERENCE;
+            $slots = $classifier->classify($punchesForDay, $schedule, $date)['slots'];
+            $reviewSlots[$day] = array_map(fn (?string $time) => $time === null ? null : substr($time, 11, 5), $slots);
+            if (isset($records[$day]['approvedRemark'])) {
+                foreach (['am_in' => 'amIn', 'am_out' => 'amOut', 'pm_in' => 'pmIn', 'pm_out' => 'pmOut'] as $slot => $field) {
+                    if ($slots[$slot] !== null) {
+                        $records[$day][$field] ??= $reviewSlots[$day][$slot];
+                        $records[$day]['slotTimes'][$field] ??= substr($slots[$slot], 11, 8);
+                    }
+                }
+                unset($punchProblems[$day]);
+            }
+        }
 
         $preview = [
             'name' => "{$employee->last_name}, {$givenNames}",
@@ -163,6 +203,11 @@ class DailyTimeRecordController extends Controller
             'records' => (object) $records,
             'punchTimes' => (object) $punchTimes->all(),
             'punchProblems' => (object) $punchProblems,
+            'reviewSlots' => (object) $reviewSlots,
+            'mayorName' => $this->mayorName(),
+            'mayorSettingsUrl' => Gate::allows('manage-hris-resource', 'system-settings')
+                ? route('hris.attendance.dtr.mayor.update', absolute: false)
+                : null,
             'hasSchedule' => $assigned !== [],
             'scheduleEmployeeId' => Gate::allows('manage-attendance-schedules') ? $employee->id : null,
             'correctionsUrl' => AttendanceCorrectionController::available($user)
@@ -170,17 +215,18 @@ class DailyTimeRecordController extends Controller
                 : null,
             'previewUrl' => route('hris.attendance.dtr', $employee, false),
             'backUrl' => $selfService
-                ? route('hris.portal', 'my-attendance', false)
+                ? route('hris.portal', ['page' => 'my-attendance', 'month' => $calendar->format('Y-m')], false)
                 : route('hris.resources.index', $workspace
                     ? ['resource' => 'attendance', 'month' => $calendar->format('Y-m'), 'period' => $period]
                     : 'attendance', false),
         ];
 
+        $startSchedule = $assigned[$startDate] ?? null;
+        if ($startSchedule && count($assigned) === $lastDay - $firstDay + 1 && ! array_filter($assigned, fn (array $schedule) => $schedule !== $startSchedule)) {
+            $preview['officialHours'] = sprintf('%s–%s / %s–%s', $startSchedule['am_in'], $startSchedule['am_out'], $startSchedule['pm_in'], $startSchedule['pm_out']);
+        }
+
         if ($workspace) {
-            $startSchedule = $assigned[$startDate] ?? null;
-            if ($startSchedule && count($assigned) === $lastDay - $firstDay + 1 && ! array_filter($assigned, fn (array $schedule) => $schedule !== $startSchedule)) {
-                $preview['officialHours'] = sprintf('%s–%s / %s–%s', $startSchedule['am_in'], $startSchedule['am_out'], $startSchedule['pm_in'], $startSchedule['pm_out']);
-            }
             $preview['workspace'] = [
                 'employeeNumber' => $employee->employee_number,
                 'biometricId' => $employee->biometric_id,
@@ -199,33 +245,35 @@ class DailyTimeRecordController extends Controller
             : Inertia::render('hris/daily-time-record', $preview);
     }
 
-    public function demo(Request $request): Response|JsonResponse
+    public function updateMayor(Request $request): JsonResponse
     {
-        $selfService = $request->user()->role?->name === 'Employee';
-        if (! $selfService) {
-            Gate::authorize('view-hris-resource', 'attendance');
-        }
+        Gate::authorize('manage-hris-resource', 'system-settings');
 
-        $preview = [
-            'demo' => true,
-            'name' => 'Reyes, Alex M.',
-            'periodLabel' => 'October 16–31, 2026',
-            'officialHours' => '08:00–12:00 / 13:00–17:00',
-            'records' => [
-                17 => ['remarks' => 'Saturday'],
-                18 => ['remarks' => 'Sunday'],
-                19 => ['amIn' => '07:55', 'amOut' => '12:02', 'pmIn' => '12:58', 'pmOut' => '17:05'],
-                20 => ['amIn' => '07:57', 'amOut' => '12:00', 'pmIn' => '12:59', 'pmOut' => '16:40', 'undertimeHours' => 0, 'undertimeMinutes' => 20],
-                21 => ['amIn' => '07:56', 'amOut' => '12:00', 'remarks' => 'PM vacation leave'],
-                22 => ['remarks' => 'Sick leave'],
-            ],
-            'backUrl' => $selfService
-                ? route('hris.portal', 'my-attendance', false)
-                : route('hris.resources.index', 'attendance', false),
-        ];
+        $data = $request->validate(['mayor_name' => ['required', 'string', 'max:120', 'not_regex:/[\r\n]/']]);
+        $name = $data['mayor_name'];
 
-        return $request->wantsJson()
-            ? response()->json($preview)->header('Cache-Control', 'private, no-store')->header('Vary', 'Accept')
-            : Inertia::render('hris/daily-time-record', $preview);
+        DB::transaction(function () use ($request, $name): void {
+            $setting = SystemSetting::query()->updateOrCreate(['key' => self::MAYOR_NAME_SETTING], [
+                'value' => $name,
+                'category' => 'attendance',
+                'description' => 'Municipal Mayor name printed on Civil Service Form 48.',
+                'is_active' => true,
+            ]);
+            AuditLog::query()->create([
+                'user_id' => $request->user()->id,
+                'action' => 'attendance.dtr_mayor_updated',
+                'model_type' => SystemSetting::class,
+                'model_id' => $setting->id,
+            ]);
+        });
+
+        return response()->json(['mayorName' => $name]);
+    }
+
+    private function mayorName(): string
+    {
+        $name = SystemSetting::query()->where('key', self::MAYOR_NAME_SETTING)->where('is_active', true)->value('value');
+
+        return $name ?: 'Engr. Eugeniano E. Ibarra';
     }
 }

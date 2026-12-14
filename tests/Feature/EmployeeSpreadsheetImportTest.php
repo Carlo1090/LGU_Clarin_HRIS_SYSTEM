@@ -132,6 +132,19 @@ class EmployeeSpreadsheetImportTest extends TestCase
         }
     }
 
+    public function test_duplicate_template_statuses_return_an_inline_validation_error(): void
+    {
+        $this->seed();
+        $hrmo = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+
+        $this->actingAs($hrmo)->from(route('hris.employees.import'))
+            ->put(route('hris.employees.import.template.update'), [
+                'columns' => app(EmployeeImportTemplate::class)->columns(),
+                'status_options' => ['Seasonal', 'Seasonal'],
+            ])->assertRedirect(route('hris.employees.import'))
+            ->assertSessionHasErrors(['status_options' => 'Enter distinct status names without blank values.']);
+    }
+
     public function test_employee_workbook_imports_employee_profile_and_creates_login_without_email(): void
     {
         $this->withoutVite();
@@ -142,7 +155,7 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $preview = $this->actingAs($actor)->post(route('hris.employees.import.preview'), ['file' => $this->workbook([[
             'Employee Number' => 'EMP-IMPORT-01', 'First Name' => 'Jordan', 'Middle Name' => 'A', 'Last Name' => 'Sample',
             'Department' => $department->name, 'Position' => 'Nurse I', 'Suffix' => 'Jr.', 'Employment Status' => 'active',
-        ]])])->assertRedirect();
+        ]], '/xl/worksheets/sheet1.xml')])->assertRedirect();
         $token = parse_url($preview->headers->get('Location'), PHP_URL_QUERY);
         parse_str((string) $token, $query);
         $token = $query['token'] ?? null;
@@ -192,6 +205,8 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $this->actingAs($actor)->get(route('hris.employees.import', ['token' => $query['token']]))->assertOk()
             ->assertInertia(fn ($page) => $page->has('rows', 2)
                 ->where('rows.0.valid', true)->where('rows.0.account_action', 'Create account')
+                ->where('counts.all', 2)->where('counts.ready', 1)->where('counts.skipped', 0)->where('counts.held', 1)
+                ->where('rows.0.result', 'ready')->where('rows.1.result', 'held')
                 ->where('rows.1.valid', false)->where('rows.1.errors.0', 'Department is required.'));
 
         $this->post(route('hris.employees.import.store'), ['token' => $query['token'], 'password' => 'password'])
@@ -223,16 +238,18 @@ class EmployeeSpreadsheetImportTest extends TestCase
         parse_str((string) parse_url($response->headers->get('Location'), PHP_URL_QUERY), $query);
         $this->actingAs($actor)->get(route('hris.employees.import', ['token' => $query['token']]))->assertOk()
             ->assertInertia(fn ($page) => $page->where('rows.0.valid', false)
+                ->where('counts.all', 1)->where('counts.skipped', 1)->where('counts.ready', 0)->where('counts.held', 0)
+                ->where('rows.0.result', 'skipped')
                 ->where('rows.0.profile_action', 'Already exists')->where('rows.0.account_action', 'Skip'));
         $token = $query['token'];
 
         $this->actingAs($actor)->post(route('hris.employees.import.store'), ['token' => $token, 'password' => 'password'])->assertOk()
-            ->assertInertia(fn ($page) => $page->where('created', 0)->has('rejected', 1)->where('rejected.0.row', 2));
+            ->assertInertia(fn ($page) => $page->where('created', 0)->has('rejected', 1)->where('rejected.0.row', 2)->where('skipped', [2]));
         $this->assertSame(1, Employee::query()->where('employee_number', $employee->employee_number)->count());
         $this->assertDatabaseMissing('users', ['employee_id' => $employee->id]);
     }
 
-    private function workbook(array $rows): UploadedFile
+    private function workbook(array $rows, string $sheetTarget = 'worksheets/sheet1.xml'): UploadedFile
     {
         $headers = ['Employee Number', 'First Name', 'Middle Name', 'Last Name', 'Suffix', 'Department', 'Position', 'Employment Status', 'Email Address'];
         $path = tempnam(sys_get_temp_dir(), 'employees-').'.xlsx';
@@ -240,7 +257,7 @@ class EmployeeSpreadsheetImportTest extends TestCase
         $zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
         $zip->addFromString('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
         $zip->addFromString('xl/workbook.xml', '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="EMPLOYEES" sheetId="1" r:id="rId1"/></sheets></workbook>');
-        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="'.$sheetTarget.'"/></Relationships>');
         $sheetRows = [$headers];
         foreach ($rows as $row) {
             $sheetRows[] = array_map(fn ($header) => $row[$header] ?? '', $headers);

@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
  */
 class EmployeeAccountCreator
 {
-    public function __construct(private AttendanceRecomputer $attendance, private BiometricLinkVerifier $verifier, private TemporaryPasswordService $passwords) {}
+    public function __construct(private AttendanceRecomputer $attendance, private TemporaryPasswordService $passwords) {}
 
     /**
      * @param  array<string, mixed>  $attributes
@@ -58,7 +58,6 @@ class EmployeeAccountCreator
                     'user_id' => $actor->id, 'action' => 'employee.biometric_link_updated',
                     'model_type' => BiometricLink::class, 'model_id' => $link->id,
                 ]);
-                $this->verifier->verifyPending($actor, $employee->id);
                 $this->attendance->recompute($employee->id);
             }
 
@@ -78,10 +77,11 @@ class EmployeeAccountCreator
 
         return [
             'employee_number' => $employee->employee_number,
-            'name' => $account->name,
+            'name' => $employee->last_name.', '.$employee->first_name,
             'department' => $employee->department->name ?? '',
             'temporary_password' => $password,
-            'expires_at' => $account->temp_password_expires_at->copy()->timezone(config('attendance.timezone'))->format('Y-m-d H:i P'),
+            'expires_at' => ($account->temp_password_expires_at ?? throw new \LogicException('Temporary password expiry was not saved.'))
+                ->copy()->timezone(config('attendance.timezone'))->format('Y-m-d H:i P'),
         ];
     }
 }

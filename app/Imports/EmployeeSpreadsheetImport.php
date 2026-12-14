@@ -147,7 +147,7 @@ class EmployeeSpreadsheetImport
             $data['position_id'] = $position?->id;
             $rows[] = [
                 'row' => $excelRow, 'employee_number' => $data['employee_number'] ?? '—',
-                'name' => trim(($data['first_name'] ?? '').' '.($data['last_name'] ?? '')),
+                'name' => implode(', ', array_filter([$data['last_name'], $data['first_name']], filled(...))),
                 'department' => $department->name ?? '—', 'position' => $position->title ?? '—',
                 'status' => $data['employment_status'] ?? '—',
                 'profile_action' => $alreadyExists ? 'Already exists' : 'Create profile',
@@ -166,11 +166,11 @@ class EmployeeSpreadsheetImport
 
     /**
      * @param  list<array<string, mixed>>  $rows
-     * @return array{rejected: list<array{row: int, errors: list<string>}>, credentials: list<PasswordSlip>}
+     * @return array{rejected: list<array{row: int, errors: list<string>}>, credentials: list<PasswordSlip>, skipped: list<int>}
      */
     public function commit(array $rows, User $actor): array
     {
-        $credentials = $rejected = [];
+        $credentials = $rejected = $skipped = [];
 
         foreach ($rows as $row) {
             if ($row['valid']) {
@@ -195,6 +195,9 @@ class EmployeeSpreadsheetImport
                 }
             }
 
+            if ($row['account_action'] === 'Skip') {
+                $skipped[] = $row['row'];
+            }
             $rejected[] = ['row' => $row['row'], 'errors' => $row['errors']];
         }
 
@@ -204,7 +207,7 @@ class EmployeeSpreadsheetImport
             'metadata' => json_encode(['created_accounts' => $created, 'rejected_rows' => count($rejected)], JSON_THROW_ON_ERROR),
         ]);
 
-        return ['rejected' => $rejected, 'credentials' => $credentials];
+        return ['rejected' => $rejected, 'credentials' => $credentials, 'skipped' => $skipped];
     }
 
     /** @return array<int, array<int, string>> */
@@ -216,7 +219,7 @@ class EmployeeSpreadsheetImport
         }
         $workbook = simplexml_load_string((string) $zip->getFromName('xl/workbook.xml'), SimpleXMLElement::class, LIBXML_NONET);
         $rels = simplexml_load_string((string) $zip->getFromName('xl/_rels/workbook.xml.rels'), SimpleXMLElement::class, LIBXML_NONET);
-        if (! $workbook || ! $rels) {
+        if ($workbook === false || $rels === false) {
             $zip->close();
             throw ValidationException::withMessages(['file' => 'This file is not a readable .xlsx workbook. Download the Employee import template and use its EMPLOYEES sheet.']);
         }
@@ -231,7 +234,7 @@ class EmployeeSpreadsheetImport
         $target = null;
         foreach ($rels->xpath('//*[local-name()="Relationship"]') ?: [] as $relationship) {
             if ((string) $relationship['Id'] === $sheetId) {
-                $target = 'xl/'.ltrim((string) $relationship['Target'], '/');
+                $target = (string) $relationship['Target'];
                 break;
             }
         }
@@ -239,6 +242,7 @@ class EmployeeSpreadsheetImport
             $zip->close();
             throw ValidationException::withMessages(['file' => 'This workbook is missing its EMPLOYEES sheet. Download the Employee import template to get the correct sheet.']);
         }
+        $target = str_starts_with($target, '/') ? ltrim($target, '/') : 'xl/'.$target;
         $shared = [];
         $sharedStat = $zip->statName('xl/sharedStrings.xml');
         if ($sharedStat && $sharedStat['size'] > 20 * 1024 * 1024) {
@@ -286,7 +290,7 @@ class EmployeeSpreadsheetImport
             }
             $rowNumber = (int) $rowNode['r'];
             $cells = [];
-            foreach ($rowNode->c as $cell) {
+            foreach ($rowNode->xpath('./*[local-name()="c"]') ?: [] as $cell) {
                 preg_match('/^([A-Z]+)/', (string) $cell['r'], $match);
                 $column = 0;
                 foreach (str_split($match[1] ?? 'A') as $letter) {
@@ -294,7 +298,7 @@ class EmployeeSpreadsheetImport
                 }
                 $column--;
                 $type = (string) $cell['t'];
-                $value = (string) ($cell->v ?? '');
+                $value = (string) ($cell->xpath('./*[local-name()="v"]')[0] ?? '');
                 if ($type === 's') {
                     $value = $shared[(int) $value] ?? '';
                 } elseif ($type === 'inlineStr') {

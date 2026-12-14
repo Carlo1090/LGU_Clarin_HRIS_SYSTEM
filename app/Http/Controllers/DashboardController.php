@@ -2,12 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Leave\LeaveLedger;
 use App\Models\Announcement;
 use App\Models\AttendanceRecord;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveApplication;
-use App\Models\LeaveCredit;
 use App\Models\Payslip;
 use App\Models\User;
 use App\Models\Vacancy;
@@ -32,7 +32,7 @@ class DashboardController extends Controller
         $cards = match ($role) {
             'Employee' => [
                 $this->card('Attendance this month', $employee ? AttendanceRecord::query()->where('employee_id', $employee->id)->whereBetween('attendance_date', [now()->startOfMonth(), now()->endOfMonth()])->count() : 0),
-                $this->card('Available leave days', $employee ? LeaveCredit::query()->where('employee_id', $employee->id)->sum('remaining_days') : 0),
+                $this->card('Available leave days', $employee ? array_sum(LeaveLedger::balances($employee->id)) / 100 : 0),
                 $this->card('Payslips', $employee ? Payslip::query()->releasedForEmployee($employee->id)->count() : 0),
                 $this->card('Pending leave requests', $employee ? LeaveApplication::query()->where('employee_id', $employee->id)->where('status', 'pending')->count() : 0),
             ],
@@ -80,18 +80,27 @@ class DashboardController extends Controller
         ]);
     }
 
-    /** @return list<array{employeeNumber: string, name: string, kind: string, expiresAt: string}> */
+    /** @return list<array{employeeNumber: string, name: string, lockedAt: string}> */
     private function employeeLockouts(): array
     {
-        return User::query()->with('employee:id,employee_number')
+        $accounts = User::query()->with('employee:id,employee_number')
             ->whereHas('role', fn ($role) => $role->where('name', 'Employee'))
             ->whereHas('employee')->where('is_active', true)->whereNotNull('locked_at')->latest('locked_at')
-            ->get(['id', 'name', 'employee_id', 'locked_at'])
-            ->map(fn (User $account) => [
-                'employeeNumber' => $account->employee->employee_number,
+            ->get(['id', 'name', 'employee_id', 'locked_at']);
+        $lockouts = [];
+        foreach ($accounts as $account) {
+            $employee = $account->employee;
+            if ($employee === null || $account->locked_at === null) {
+                continue;
+            }
+            $lockouts[] = [
+                'employeeNumber' => $employee->employee_number,
                 'name' => $account->name,
                 'lockedAt' => $account->locked_at->toIso8601String(),
-            ])->all();
+            ];
+        }
+
+        return $lockouts;
     }
 
     /** @return array{label: string, value: string} */

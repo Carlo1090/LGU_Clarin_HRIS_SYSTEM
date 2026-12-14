@@ -14,7 +14,7 @@ class LeaveType extends Model
 
     protected $table = 'leave_types';
 
-    protected $fillable = ['name', 'code', 'default_days', 'is_paid', 'description', 'is_active'];
+    protected $fillable = ['name', 'code', 'default_days', 'is_paid', 'description', 'is_active', 'credit_source'];
 
     /** @return HasMany<LeaveCredit, $this> */
     public function leaveCredits(): HasMany

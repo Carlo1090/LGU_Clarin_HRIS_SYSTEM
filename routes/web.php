@@ -14,6 +14,7 @@ use App\Http\Controllers\Hris\EmployeeImportController;
 use App\Http\Controllers\Hris\EmployeeProfileDraftController;
 use App\Http\Controllers\Hris\EmployeeProfileReviewController;
 use App\Http\Controllers\Hris\HrisResourceController;
+use App\Http\Controllers\Hris\LeaveAdministrationController;
 use App\Http\Controllers\Hris\LeaveApplicationController;
 use App\Http\Controllers\Hris\LeaveReviewController;
 use App\Http\Controllers\Hris\MonthlyAttendanceReportController;
@@ -63,8 +64,6 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
     Route::post('notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
     Route::get('hris/plantilla-items/template', [HrisResourceController::class, 'downloadPlantillaWorkbook'])->name('hris.plantilla.template');
 
-    Route::get('hris/account-invitations', [AccountInvitationController::class, 'create'])
-        ->middleware('password.confirm')->name('hris.invitations.create');
     Route::post('hris/account-invitations', [AccountInvitationController::class, 'store'])
         ->middleware(['password.confirm', 'throttle:6,1'])->name('hris.invitations.store');
     Route::get('hris/employees/import', [EmployeeImportController::class, 'create'])->name('hris.employees.import');
@@ -87,6 +86,13 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
             ->name('leave-applications.create');
         Route::post('leave-applications/on-behalf', [LeaveApplicationController::class, 'store'])
             ->name('leave-applications.on-behalf');
+        Route::post('leave-applications/quote', [LeaveApplicationController::class, 'quote'])->name('leave.quote');
+        Route::post('leave-applications/{leave}/recommend', [LeaveReviewController::class, 'recommend'])->name('leave.recommend');
+        Route::post('leave-applications/{leave}/cancel', [LeaveReviewController::class, 'cancel'])->name('leave.cancel');
+        Route::get('leave-administration', [LeaveAdministrationController::class, 'index'])->name('leave.administration');
+        Route::post('leave-administration/holidays', [LeaveAdministrationController::class, 'saveHoliday'])->name('leave.holidays.save');
+        Route::delete('leave-administration/holidays/{holiday}', [LeaveAdministrationController::class, 'removeHoliday'])->whereNumber('holiday')->name('leave.holidays.remove');
+        Route::post('leave-administration/adjustments', [LeaveAdministrationController::class, 'adjust'])->name('leave.adjust');
         Route::post('leave-applications/{leave}/review', LeaveReviewController::class)->name('leave.review');
         Route::get('attendance/logs', [AttendanceLogImportController::class, 'index'])->name('attendance-logs.index');
         Route::post('attendance/logs', [AttendanceLogImportController::class, 'store'])->name('attendance-logs.store');
@@ -98,7 +104,7 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
         Route::put('attendance/monthly-report/{employee}/clock-in-rule', [MonthlyAttendanceReportController::class, 'saveRule'])->whereNumber('employee')->name('attendance-report.clock-in-rule.update');
         Route::put('employees/{employee}/biometric-id', BiometricLinkController::class)->whereNumber('employee')->name('employees.biometric-id.update');
         Route::patch('employees/{employee}/biometric-id/lock', [BiometricLinkController::class, 'setLock'])->whereNumber('employee')->name('employees.biometric-id.lock');
-        Route::get('attendance/dtr/demo', [DailyTimeRecordController::class, 'demo'])->name('attendance.dtr.demo');
+        Route::patch('attendance/dtr/mayor', [DailyTimeRecordController::class, 'updateMayor'])->name('attendance.dtr.mayor.update');
         Route::get('attendance/dtr/{employee}', DailyTimeRecordController::class)->whereNumber('employee')->name('attendance.dtr');
         Route::get('attendance/corrections', [AttendanceCorrectionController::class, 'index'])->name('attendance-corrections.index');
         Route::post('attendance/corrections', [AttendanceCorrectionController::class, 'store'])->name('attendance-corrections.store');
@@ -109,17 +115,17 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
         Route::post('attendance-corrections/{correction}/review', [AttendanceCorrectionController::class, 'review']);
         Route::redirect('/', '/hris/departments')->name('index');
         Route::get('{resource}', [HrisResourceController::class, 'index'])
-            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'privacy-requests', 'privacy-incidents', 'announcements', 'system-settings'])
+            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'announcements', 'system-settings'])
             ->name('resources.index');
         Route::post('{resource}', [HrisResourceController::class, 'store'])
-            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'privacy-requests', 'privacy-incidents', 'announcements', 'system-settings'])
+            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'announcements', 'system-settings'])
             ->name('resources.store');
         Route::put('{resource}/{record}', [HrisResourceController::class, 'update'])
-            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'privacy-requests', 'privacy-incidents', 'announcements', 'system-settings'])
+            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'announcements', 'system-settings'])
             ->whereNumber('record')
             ->name('resources.update');
         Route::delete('{resource}/{record}', [HrisResourceController::class, 'destroy'])
-            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'vacancies', 'applicants', 'evaluation-periods', 'performance-reviews', 'privacy-requests', 'privacy-incidents', 'announcements', 'system-settings'])
+            ->whereIn('resource', ['roles', 'departments', 'positions', 'plantilla-items', 'employees', 'attendance', 'leave-types', 'leave-applications', 'payroll-periods', 'payrolls', 'announcements', 'system-settings'])
             ->whereNumber('record')
             ->name('resources.destroy');
     });

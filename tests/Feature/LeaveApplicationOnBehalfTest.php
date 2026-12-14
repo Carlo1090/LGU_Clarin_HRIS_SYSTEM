@@ -17,8 +17,17 @@ test('HRMO Head can open the leave form with only employees without linked accou
         'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
     ]);
     $employee = Employee::factory()->create();
-    Employee::factory()->create(['user_id' => User::factory()->create()->id]);
-    $type = LeaveType::factory()->create(['is_active' => true]);
+    $linked = Employee::factory()->create(['user_id' => User::factory()->create()->id]);
+    Employee::factory()->create(['employment_status' => 'inactive', 'user_id' => User::factory()->create()->id]);
+
+    $this->actingAs($hrmo)->get('/hris/leave-applications/create')
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('employees', 2)
+            ->where('unlinkedOnly', false)
+            ->where('employees', fn ($rows) => $rows->pluck('id')->contains($linked->id)));
+
+    config(['leave.hrmo_can_file_for_any_employee' => false]);
+    $type = LeaveType::factory()->create(['name' => 'A Custom Leave', 'is_active' => true]);
     LeaveType::factory()->create(['is_active' => false]);
 
     $this->actingAs($hrmo)->get('/hris/leave-applications/create')
@@ -27,7 +36,11 @@ test('HRMO Head can open the leave form with only employees without linked accou
             ->component('hris/leave-applications/create')
             ->has('employees', 1)
             ->where('employees.0.id', $employee->id)
-            ->where('leaveTypes.0.id', $type->id));
+            ->has('leaveTypes', 14)
+            ->where('leaveTypes.1.id', $type->id)
+            ->where('leaveTypes.1.description', $type->description)
+            ->where('leaveTypes.2.name', 'Adoption Leave')
+            ->where('leaveTypes.2.description', fn (string $description) => str_contains($description, 'R.A. No. 8552')));
 
     $officer = User::factory()->create([
         'role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id,
@@ -41,18 +54,17 @@ test('HRMO Head can create an on-behalf leave request for an unlinked employee',
         'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
     ]);
     $employee = Employee::factory()->create();
+    config(['leave.hrmo_can_file_for_any_employee' => false]);
     $linkedEmployee = Employee::factory()->create([
         'user_id' => User::factory()->create()->id,
     ]);
-    $type = LeaveType::factory()->create(['is_active' => true]);
+    $type = LeaveType::query()->where('name', 'Special Privilege Leave')->sole();
     $payload = [
         'employee_id' => $employee->id,
         'leave_type_id' => $type->id,
-        'start_date' => '2026-11-23',
-        'end_date' => '2026-11-24',
-        'days_requested' => 2,
+        'dates' => [['date' => '2026-11-23', 'portion' => 'whole'], ['date' => '2026-11-24', 'portion' => 'pm']],
         'reason' => 'Abroad',
-        'reason_details' => 'Japan',
+        'reason_details' => 'Fictional destination',
         'commutation' => true,
     ];
 
@@ -62,9 +74,9 @@ test('HRMO Head can create an on-behalf leave request for an unlinked employee',
     $leave = LeaveApplication::query()->sole();
     expect($leave->employee_id)->toBe($employee->id)
         ->and($leave->status)->toBe('pending')
-        ->and($leave->reason)->toBe('Abroad - Japan')
+        ->and($leave->reason)->toBe('Abroad - Fictional destination')
         ->and($leave->commutation)->toBeTrue();
-    expect(AuditLog::query()->sole()->user_id)->toBe($hrmo->id);
+    expect(AuditLog::query()->pluck('user_id')->unique()->all())->toBe([$hrmo->id]);
     $this->assertDatabaseHas('audit_logs', [
         'action' => 'leave.created_on_behalf',
         'model_type' => LeaveApplication::class,
@@ -72,7 +84,7 @@ test('HRMO Head can create an on-behalf leave request for an unlinked employee',
     ]);
 
     $this->post('/hris/leave-applications/on-behalf', $payload)
-        ->assertSessionHasErrors('start_date');
+        ->assertSessionHasErrors('dates');
     $this->post('/hris/leave-applications/on-behalf', array_replace($payload, [
         'employee_id' => $linkedEmployee->id,
     ]))->assertSessionHasErrors('employee_id');

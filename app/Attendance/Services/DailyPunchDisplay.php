@@ -11,12 +11,6 @@ class DailyPunchDisplay
         return $count > 0 && $count !== AttendancePunch::DTR_PUNCH_COUNT;
     }
 
-    public static function hasProblemOn(int $employeeId, string $date): bool
-    {
-        return self::isProblem(AttendancePunch::query()->included()->ownedBy($employeeId)
-            ->whereBetween('punched_at', [$date.' 00:00:00', $date.' 23:59:59'])->count());
-    }
-
     /**
      * @param  list<string>  $orderedTimes
      * @return array{}|array{amIn: string, amOut: string, pmIn: string, pmOut: string}

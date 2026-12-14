@@ -9,6 +9,7 @@ use App\Support\EmployeeImportTemplate;
 use App\Support\HrisPasswordConfirmation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -35,10 +36,14 @@ class EmployeeImportController
             : null;
 
         $previewRows = [];
+        $counts = ['all' => 0, 'ready' => 0, 'skipped' => 0, 'held' => 0];
         if (is_array($rows)) {
             foreach ($rows as $row) {
                 if (is_array($row)) {
                     unset($row['data']);
+                    $row['result'] = $row['account_action'] === 'Skip' ? 'skipped' : ($row['valid'] ? 'ready' : 'held');
+                    $counts['all']++;
+                    $counts[$row['result']]++;
                     $previewRows[] = $row;
                 }
             }
@@ -48,6 +53,7 @@ class EmployeeImportController
             'statusOptions' => $template->statuses(),
             'columns' => $template->columns(),
             'rows' => $this->withAvatars($previewRows),
+            'counts' => $counts,
             'token' => is_array($rows) ? $token : null,
         ]);
     }
@@ -77,10 +83,14 @@ class EmployeeImportController
             'status_options' => ['required', 'array', 'min:1', 'max:8'],
             'status_options.*' => ['required', 'string', 'max:30', 'not_regex:/,/'],
         ]);
-        $statuses = collect($request->array('status_options'))->map(fn ($status) => trim($status))->filter()->unique()->values();
-        abort_if($statuses->isEmpty() || $statuses->count() !== count($input['status_options']), 422, 'Enter distinct status names without blank values.');
-        abort_if(strlen($statuses->implode(',')) > 253, 422, 'The combined status choices are too long for Excel’s dropdown.');
-        $template->save($input['columns'], array_values($statuses->all()));
+        $statuses = array_map(trim(...), array_values($input['status_options']));
+        if (in_array('', $statuses, true) || count(array_unique($statuses)) !== count($statuses)) {
+            throw ValidationException::withMessages(['status_options' => 'Enter distinct status names without blank values.']);
+        }
+        if (strlen(implode(',', $statuses)) > 253) {
+            throw ValidationException::withMessages(['status_options' => 'The combined status choices are too long for Excel’s dropdown.']);
+        }
+        $template->save($input['columns'], $statuses);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Employee template columns and choices updated.']);
 
@@ -111,6 +121,6 @@ class EmployeeImportController
         abort_unless(is_array($rows) && count($rows), 410, 'Import preview expired. Upload the workbook again.');
         $result = $import->commit(array_values($rows), $request->user());
 
-        return EmployeePasswordSlips::respond($request, $result['credentials'], $result['rejected'], imported: true);
+        return EmployeePasswordSlips::respond($request, $result['credentials'], $result['rejected'], imported: true, skipped: $result['skipped']);
     }
 }

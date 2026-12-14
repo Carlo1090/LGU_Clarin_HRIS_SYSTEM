@@ -9,8 +9,8 @@ use App\Attendance\Services\ScheduleResolver;
 use App\Casts\EmployeeIdentifier;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\EmployeePasswordSlips;
+use App\Leave\LeaveForm;
 use App\Models\Announcement;
-use App\Models\Applicant;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
@@ -20,26 +20,23 @@ use App\Models\EmployeePrivacyNoticeAcceptance;
 use App\Models\EmployeePrivacyNoticeVersion;
 use App\Models\EmployeeProfileDraft;
 use App\Models\EmployeeProfileRevision;
-use App\Models\EvaluationPeriod;
 use App\Models\LeaveApplication;
 use App\Models\LeaveType;
 use App\Models\Payroll;
 use App\Models\PayrollPeriod;
-use App\Models\PerformanceReview;
 use App\Models\PlantillaItem;
 use App\Models\Position;
-use App\Models\PrivacyIncident;
-use App\Models\PrivacyRequest;
 use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
-use App\Models\Vacancy;
 use App\Services\EmployeeAccountCreator;
+use App\Support\AttendanceWorkspace;
 use App\Support\EmployeeImportTemplate;
 use App\Support\HrisPasswordConfirmation;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -60,7 +57,7 @@ class HrisResourceController extends Controller
         'contract of service' => 'Contract of Service',
     ];
 
-    private const WITHOUT_APPOINTMENT = ['job order', 'contract of service', null];
+    private const WITHOUT_APPOINTMENT = ['job order', null];
 
     private const APPOINTMENT_STATUS_OPTIONS = [
         'P' => 'Permanent', 'E' => 'Elected', 'T' => 'Temporary', 'S' => 'Substitute',
@@ -194,12 +191,15 @@ class HrisResourceController extends Controller
             'fields' => [
                 ['name' => 'name', 'label' => 'Leave name', 'type' => 'text', 'required' => true],
                 ['name' => 'code', 'label' => 'Code', 'type' => 'text', 'required' => true],
+                ['name' => 'credit_source', 'label' => 'Credit source', 'type' => 'select', 'options' => [
+                    ['value' => 'none', 'label' => 'None'], ['value' => 'vacation', 'label' => 'Vacation'], ['value' => 'sick', 'label' => 'Sick'],
+                ]],
                 ['name' => 'default_days', 'label' => 'Default days', 'type' => 'number', 'required' => true],
                 ['name' => 'is_paid', 'label' => 'Paid leave', 'type' => 'checkbox'],
                 ['name' => 'description', 'label' => 'Description', 'type' => 'textarea'],
                 ['name' => 'is_active', 'label' => 'Active', 'type' => 'checkbox'],
             ],
-            'rules' => ['name' => 'required|string|max:255', 'code' => 'required|string|max:255', 'default_days' => 'required|integer|min:0', 'is_paid' => 'boolean', 'description' => 'nullable|string', 'is_active' => 'boolean'],
+            'rules' => ['name' => 'required|string|max:255', 'code' => 'required|string|max:255', 'default_days' => 'required|integer|min:0', 'credit_source' => 'sometimes|required|in:none,vacation,sick', 'is_paid' => 'boolean', 'description' => 'nullable|string', 'is_active' => 'boolean'],
             'unique' => ['code'],
         ],
         'leave-applications' => [
@@ -208,14 +208,13 @@ class HrisResourceController extends Controller
             'fields' => [
                 ['name' => 'employee_id', 'label' => 'Employee', 'type' => 'select', 'required' => true, 'options' => 'employees'],
                 ['name' => 'leave_type_id', 'label' => 'Leave type', 'type' => 'select', 'required' => true, 'options' => 'leave-types'],
-                ['name' => 'start_date', 'label' => 'Start date', 'type' => 'date', 'required' => true],
-                ['name' => 'end_date', 'label' => 'End date', 'type' => 'date', 'required' => true],
+                ['name' => 'short_dates', 'label' => 'Dates', 'type' => 'text'],
                 ['name' => 'days_requested', 'label' => 'Days requested', 'type' => 'number', 'required' => true],
-                ['name' => 'reason', 'label' => 'Reason', 'type' => 'textarea', 'required' => true],
+                ['name' => 'recommendation_remarks', 'label' => 'Remarks', 'type' => 'textarea'],
                 ['name' => 'commutation', 'label' => 'Commutation requested', 'type' => 'checkbox'],
                 ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
             ],
-            'rules' => ['employee_id' => 'required|exists:employees,id', 'leave_type_id' => 'required|exists:leave_types,id', 'start_date' => 'required|date', 'end_date' => 'required|date|after_or_equal:start_date', 'days_requested' => 'required|integer|min:1', 'reason' => 'required|string', 'status' => 'required|string|max:255'],
+            'rules' => [],
             'unique' => [],
         ],
         'payroll-periods' => [
@@ -241,89 +240,6 @@ class HrisResourceController extends Controller
                 ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
             ],
             'rules' => ['employee_id' => 'required|exists:employees,id', 'payroll_period_id' => 'required|exists:payroll_periods,id', 'gross_pay' => 'required|numeric|min:0', 'net_pay' => 'required|numeric|min:0', 'status' => 'required|string|max:255'],
-            'unique' => [],
-        ],
-        'vacancies' => [
-            'title' => 'Vacancies',
-            'model' => Vacancy::class,
-            'fields' => [
-                ['name' => 'title', 'label' => 'Vacancy title', 'type' => 'text', 'required' => true],
-                ['name' => 'department_id', 'label' => 'Department', 'type' => 'select', 'options' => 'departments'],
-                ['name' => 'position_id', 'label' => 'Position', 'type' => 'select', 'options' => 'positions'],
-                ['name' => 'open_positions', 'label' => 'Open positions', 'type' => 'number', 'required' => true],
-                ['name' => 'closing_date', 'label' => 'Closing date', 'type' => 'date'],
-                ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
-            ],
-            'rules' => ['department_id' => 'nullable|exists:departments,id', 'position_id' => 'nullable|exists:positions,id', 'title' => 'required|string|max:255', 'open_positions' => 'required|integer|min:1', 'closing_date' => 'nullable|date', 'status' => 'required|string|max:255'],
-            'unique' => [],
-        ],
-        'applicants' => [
-            'title' => 'Applicants',
-            'model' => Applicant::class,
-            'fields' => [
-                ['name' => 'vacancy_id', 'label' => 'Vacancy', 'type' => 'select', 'required' => true, 'options' => 'vacancies'],
-                ['name' => 'first_name', 'label' => 'First name', 'type' => 'text', 'required' => true],
-                ['name' => 'middle_name', 'label' => 'Middle name', 'type' => 'text'],
-                ['name' => 'last_name', 'label' => 'Last name', 'type' => 'text', 'required' => true],
-                ['name' => 'email', 'label' => 'Email', 'type' => 'email'],
-                ['name' => 'phone', 'label' => 'Phone', 'type' => 'text'],
-                ['name' => 'application_date', 'label' => 'Application date', 'type' => 'date', 'required' => true],
-                ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
-            ],
-            'rules' => ['vacancy_id' => 'required|exists:vacancies,id', 'first_name' => 'required|string|max:255', 'middle_name' => 'nullable|string|max:255', 'last_name' => 'required|string|max:255', 'email' => 'nullable|email|max:255', 'phone' => 'nullable|string|max:255', 'application_date' => 'required|date', 'status' => 'required|string|max:255'],
-            'unique' => [],
-        ],
-        'evaluation-periods' => [
-            'title' => 'Evaluation periods',
-            'model' => EvaluationPeriod::class,
-            'fields' => [
-                ['name' => 'name', 'label' => 'Period name', 'type' => 'text', 'required' => true],
-                ['name' => 'start_date', 'label' => 'Start date', 'type' => 'date', 'required' => true],
-                ['name' => 'end_date', 'label' => 'End date', 'type' => 'date', 'required' => true],
-                ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
-            ],
-            'rules' => ['name' => 'required|string|max:255', 'start_date' => 'required|date', 'end_date' => 'required|date|after_or_equal:start_date', 'status' => 'required|string|max:255'],
-            'unique' => [],
-        ],
-        'performance-reviews' => [
-            'title' => 'Performance reviews',
-            'model' => PerformanceReview::class,
-            'fields' => [
-                ['name' => 'employee_id', 'label' => 'Employee', 'type' => 'select', 'required' => true, 'options' => 'employees'],
-                ['name' => 'evaluation_period_id', 'label' => 'Evaluation period', 'type' => 'select', 'required' => true, 'options' => 'evaluation-periods'],
-                ['name' => 'reviewer_id', 'label' => 'Reviewer', 'type' => 'select', 'options' => 'users'],
-                ['name' => 'final_rating', 'label' => 'Final rating', 'type' => 'number', 'required' => true],
-                ['name' => 'remarks', 'label' => 'Remarks', 'type' => 'textarea'],
-                ['name' => 'review_date', 'label' => 'Review date', 'type' => 'date', 'required' => true],
-            ],
-            'rules' => ['employee_id' => 'required|exists:employees,id', 'evaluation_period_id' => 'required|exists:evaluation_periods,id', 'reviewer_id' => 'nullable|exists:users,id', 'final_rating' => 'required|numeric|min:0|max:100', 'remarks' => 'nullable|string', 'review_date' => 'required|date'],
-            'unique' => [],
-        ],
-        'privacy-requests' => [
-            'title' => 'Privacy requests',
-            'model' => PrivacyRequest::class,
-            'fields' => [
-                ['name' => 'employee_id', 'label' => 'Employee', 'type' => 'select', 'required' => true, 'options' => 'employees'],
-                ['name' => 'request_type', 'label' => 'Request type', 'type' => 'text', 'required' => true],
-                ['name' => 'status', 'label' => 'Status', 'type' => 'text', 'required' => true],
-                ['name' => 'requested_at', 'label' => 'Requested at', 'type' => 'datetime-local'],
-                ['name' => 'processed_at', 'label' => 'Processed at', 'type' => 'datetime-local'],
-            ],
-            'rules' => ['employee_id' => 'required|exists:employees,id', 'request_type' => 'required|string|max:255', 'status' => 'required|string|max:255', 'requested_at' => 'nullable|date', 'processed_at' => 'nullable|date'],
-            'unique' => [],
-        ],
-        'privacy-incidents' => [
-            'title' => 'Privacy incidents',
-            'model' => PrivacyIncident::class,
-            'fields' => [
-                ['name' => 'employee_id', 'label' => 'Employee', 'type' => 'select', 'options' => 'employees'],
-                ['name' => 'incident_type', 'label' => 'Incident type', 'type' => 'text', 'required' => true],
-                ['name' => 'details', 'label' => 'Details', 'type' => 'textarea', 'required' => true],
-                ['name' => 'severity', 'label' => 'Severity', 'type' => 'text', 'required' => true],
-                ['name' => 'reported_at', 'label' => 'Reported at', 'type' => 'datetime-local'],
-                ['name' => 'resolved_at', 'label' => 'Resolved at', 'type' => 'datetime-local'],
-            ],
-            'rules' => ['employee_id' => 'nullable|exists:employees,id', 'incident_type' => 'required|string|max:255', 'details' => 'required|string', 'severity' => 'required|string|max:255', 'reported_at' => 'nullable|date', 'resolved_at' => 'nullable|date'],
             'unique' => [],
         ],
         'announcements' => [
@@ -361,11 +277,123 @@ class HrisResourceController extends Controller
 
         foreach (self::RESOURCES as $key => $config) {
             if (Gate::allows('view-hris-resource', $key)) {
-                $items[] = ['title' => $config['title'], 'href' => '/hris/'.$key];
+                $items[] = ['title' => $key === 'attendance' ? __('attendance_workspace.records') : $config['title'], 'href' => '/hris/'.$key];
             }
         }
 
         return $items;
+    }
+
+    private function attendanceOverview(Request $request, string $term, bool $canManageAttendance): Response
+    {
+        $filters = $request->validate([
+            'month' => ['sometimes', 'required', 'date_format:Y-m', 'regex:/^[1-9][0-9]{3}-/'],
+            'workplace' => ['nullable', 'integer', 'min:1'],
+            'status' => ['nullable', 'in:complete,review,empty'],
+        ]);
+        $month = $filters['month'] ?? now(config('attendance.timezone'))->format('Y-m');
+        $from = $month.'-01';
+        $to = Date::parse($from)->endOfMonth()->toDateString();
+        $range = [$from.' 00:00:00', $to.' 23:59:59'];
+        $status = $filters['status'] ?? '';
+        $workplace = isset($filters['workplace']) ? (int) $filters['workplace'] : null;
+        $attendance = app(AttendanceRecomputer::class);
+        $employees = Employee::query()
+            ->when($workplace, fn ($query) => $query->where('department_id', $workplace))
+            ->with([
+                'department:id,name',
+                'attendanceRecords' => fn ($query) => $query->whereBetween('attendance_date', [$from, $to])
+                    ->latest('id')->select(['id', 'employee_id', 'attendance_date', 'time_in', 'time_out', 'status']),
+            ])
+            ->orderBy('last_name')->orderBy('first_name')->orderBy('id')
+            ->select(['id', 'employee_number', 'first_name', 'last_name', 'suffix', 'department_id']);
+        foreach (preg_split('/[\s,]+/u', $term, flags: PREG_SPLIT_NO_EMPTY) ?: [] as $part) {
+            $pattern = '%'.$part.'%';
+            $employees->where(fn ($match) => $match->whereLike('first_name', $pattern)
+                ->orWhereLike('last_name', $pattern)->orWhereLike('employee_number', $pattern));
+        }
+
+        $ownedPunches = AttendancePunch::query()->included()->whereBetween('punched_at', [
+            Date::parse($from)->subDays($attendance->earlyDays())->toDateTimeString(),
+            Date::parse($to)->addDays($attendance->lateDays())->endOfDay()->toDateTimeString(),
+        ])->selectRaw(AttendancePunch::employeeIdSql().' as owner_id, punched_at');
+        $punchesByOwner = [];
+        foreach (DB::query()->fromSub($ownedPunches, 'owned_punches')
+            ->whereIn('owner_id', (clone $employees)->reorder()->select('id'))
+            ->select(['owner_id', 'punched_at'])->distinct()->orderBy('punched_at')->cursor() as $punch) {
+            $punchesByOwner[$punch->owner_id][] = $punch->punched_at;
+        }
+
+        $counts = ['all' => 0, 'complete' => 0, 'review' => 0, 'empty' => 0];
+        $rows = [];
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $perPage = 20;
+        $matched = 0;
+        foreach ($employees->lazy(100)->chunk(100) as $chunk) {
+            $daily = AttendanceDaily::query()->whereIn('employee_id', $chunk->pluck('id'))
+                ->whereBetween('work_date', [$from, $to])->get()->groupBy('employee_id');
+            foreach ($chunk as $employee) {
+                $timestamps = $punchesByOwner[$employee->id] ?? [];
+                $workDates = $timestamps === [] ? [] : array_keys($attendance->recordedPunchesByWorkDate($employee->id, $from, $to, $timestamps));
+                $summary = $attendance->reviewSummary($employee, $from, $to, $daily->get($employee->id, collect()), $workDates);
+                $flagged = count($summary['flagged']);
+                $classification = $flagged > 0 ? 'review' : ($summary['complete'] > 0 ? 'complete' : 'empty');
+                $counts['all']++;
+                $counts[$classification]++;
+                if ($status !== '' && $classification !== $status) {
+                    continue;
+                }
+                $matched++;
+                if ($matched <= ($page - 1) * $perPage || count($rows) >= $perPage) {
+                    continue;
+                }
+                $rows[$employee->id] = [
+                    'id' => $employee->id,
+                    'name' => trim("{$employee->last_name}, {$employee->first_name} {$employee->suffix}"),
+                    'employee_number' => $employee->employee_number,
+                    'department' => $employee->department?->name,
+                    'status' => $classification,
+                    'attendance_complete_days' => $summary['complete'],
+                    'present_days' => $summary['present'],
+                    'attendance_review_days' => $flagged,
+                    'missing_days' => count(array_filter($summary['flagged'], fn (string $finding) => in_array($finding, ['incomplete', 'absent'], true))),
+                    'late_minutes' => $summary['late_minutes'],
+                    'undertime_minutes' => $summary['undertime_minutes'],
+                    'requests_pending' => 0,
+                ];
+            }
+        }
+
+        if (AttendanceCorrectionController::available($request->user()) && $rows !== []) {
+            $requests = AttendanceCorrection::query()->whereIn('employee_id', array_keys($rows))
+                ->forWorkDates($from, $to)->whereIn('status', AttendanceCorrectionController::OPEN_STATUSES)
+                ->selectRaw('employee_id, COUNT(*) as pending')->groupBy('employee_id')->pluck('pending', 'employee_id');
+            foreach ($requests as $id => $pending) {
+                $rows[$id]['requests_pending'] = (int) $pending;
+            }
+        }
+
+        return Inertia::render('hris/resources/index', [
+            'resource' => 'attendance',
+            'title' => __('attendance_workspace.records'),
+            'attendanceDirectory' => true,
+            'attendanceMonth' => $month,
+            'canManageAttendance' => $canManageAttendance,
+            'filters' => ['q' => $term, 'status' => $status, 'workplace' => $workplace],
+            'statusCounts' => $counts,
+            'pendingCount' => function () use ($request, $from, $to): int {
+                if (! AttendanceCorrectionController::available($request->user())) {
+                    return 0;
+                }
+
+                return array_sum(AttendanceWorkspace::pending($from, $to));
+            },
+            'unlinkedMachineIds' => fn () => AttendancePunch::query()->included()->unassigned()->whereBetween('punched_at', $range)
+                ->distinct()->count('machine_user_id'),
+            'workplaces' => fn () => Department::query()->orderBy('name')->get(['id', 'name']),
+            'records' => (new LengthAwarePaginator(array_values($rows), $matched, $perPage, $page, ['path' => $request->url()]))
+                ->appends(['month' => $month] + $request->query()),
+        ]);
     }
 
     public function index(Request $request, string $resource): Response
@@ -412,96 +440,7 @@ class HrisResourceController extends Controller
         $canManageAttendance = in_array($resource, ['attendance', 'employees'], true) && Gate::allows('manage-hris-resource', 'attendance');
         $canLinkBiometricIds = $resource === 'employees' && in_array($request->user()->role?->name, ['HR Office', 'HRMO Head'], true);
         if ($resource === 'attendance' && $request->query('view') !== 'entries') {
-            $filters = $request->validate([
-                'month' => ['sometimes', 'required', 'date_format:Y-m', 'regex:/^[1-9][0-9]{3}-/'],
-            ]);
-            $month = $filters['month'] ?? now('Asia/Manila')->format('Y-m');
-            $startDate = $month.'-01';
-            $endDate = Date::parse($startDate)->endOfMonth()->toDateString();
-            $records = Employee::query()
-                ->when($term !== '', fn ($query) => $query->where(function ($match) use ($column, $term) {
-                    if ($column === '' || $column === 'employee') {
-                        $match->orWhereLike('first_name', '%'.$term.'%')->orWhereLike('last_name', '%'.$term.'%')->orWhereLike('employee_number', '%'.$term.'%');
-                    }
-                    if ($column === '' || $column === 'department') {
-                        $match->orWhereHas('department', fn ($office) => $office->whereLike('name', '%'.$term.'%'));
-                    }
-                }))
-                ->with([
-                    'department:id,name',
-                    'attendanceRecords' => fn ($query) => $query->whereBetween('attendance_date', [$startDate, $endDate])
-                        ->latest('id')->select(['id', 'employee_id', 'attendance_date', 'time_in', 'time_out', 'status']),
-                ])
-                ->orderBy('last_name')->orderBy('first_name')->orderBy('id')
-                ->select(['id', 'employee_number', 'first_name', 'last_name', 'suffix', 'department_id', 'biometric_id'])
-                ->addSelect(['avatar' => Employee::accountAvatarQuery()])->paginate(20)
-                ->withQueryString();
-            $attendance = app(AttendanceRecomputer::class);
-            $daily = AttendanceDaily::query()->whereIn('employee_id', $records->getCollection()->modelKeys())
-                ->whereBetween('work_date', [$startDate, $endDate])->get(['employee_id', 'work_date', 'status', 'flags'])
-                ->groupBy('employee_id');
-            $corrections = AttendanceCorrection::query()
-                ->whereIn('employee_id', $records->getCollection()->modelKeys())
-                ->forWorkDates($startDate, $endDate)->with('attendanceRecord:id,attendance_date')
-                ->latest('id')->get(['id', 'employee_id', 'attendance_record_id', 'work_date', 'proposed_time_in', 'status'])->groupBy('employee_id');
-            $unlinkedMachineIds = AttendancePunch::query()->included()->unassigned()
-                ->whereBetween('punched_at', [$startDate.' 00:00:00', $endDate.' 23:59:59'])
-                ->distinct()->count('machine_user_id');
-            $records->through(function (Employee $employee) use ($daily, $corrections, $attendance, $startDate, $endDate): array {
-                $summary = $attendance->reviewSummary($employee, $startDate, $endDate, $daily->get($employee->id, collect()));
-                $requests = $corrections->get($employee->id, collect());
-                $pending = $requests->whereIn('status', AttendanceCorrectionController::OPEN_STATUSES);
-                $byDay = $requests->groupBy(fn (AttendanceCorrection $row): string => $row->work_date ?? $row->attendanceRecord->attendance_date ?? substr($row->proposed_time_in ?? '', 0, 10));
-                $dates = array_unique([...array_keys($summary['flagged']), ...$byDay->keys()->all()]);
-                sort($dates);
-
-                return [
-                    'id' => $employee->id,
-                    'name' => trim("{$employee->last_name}, {$employee->first_name} {$employee->suffix}"),
-                    'employee_number' => $employee->employee_number,
-                    'department' => $employee->department?->name,
-                    'avatar' => $employee->avatar,
-                    'attendance_complete_days' => $summary['complete'],
-                    'attendance_review_days' => count($summary['flagged']),
-                    'requests_pending' => $pending->count(),
-                    'review_days' => array_map(function (string $date) use ($summary, $byDay): array {
-                        $requests = $byDay->get($date, collect());
-                        $requestState = $requests->first(fn ($row) => in_array($row->status, AttendanceCorrectionController::OPEN_STATUSES, true))
-                            ?? $requests->first();
-                        $state = $requestState?->status;
-
-                        return [
-                            'date' => $date,
-                            'finding' => $summary['flagged'][$date] ?? null,
-                            'state' => match ($state) {
-                                'pending', 'department_reviewed' => 'Requested',
-                                'approved' => 'Approved',
-                                'returned' => 'Returned',
-                                'rejected' => 'Rejected',
-                                'withdrawn' => 'Withdrawn',
-                                default => 'No request',
-                            },
-                        ];
-                    }, $dates),
-                ];
-            });
-
-            return Inertia::render('hris/resources/index', [
-                'resource' => $resource,
-                'title' => $config['title'],
-                'attendanceDirectory' => true,
-                'unlinkedMachineIds' => $unlinkedMachineIds,
-                'attendanceMonth' => $month,
-                'canManageAttendance' => $canManageAttendance,
-                'canManage' => false,
-                'fields' => [
-                    ['name' => 'name', 'label' => 'Employee', 'type' => 'text'],
-                    ['name' => 'employee_number', 'label' => 'Employee number', 'type' => 'text'],
-                    ['name' => 'department', 'label' => 'Department', 'type' => 'text'],
-                    ['name' => 'attendance_summary', 'label' => 'Attendance', 'type' => 'text'],
-                ],
-                'records' => $records,
-            ]);
+            return $this->attendanceOverview($request, $term, $canManageAttendance);
         }
 
         $fields = $this->fieldsWithOptions($config['fields'], null);
@@ -550,6 +489,29 @@ class HrisResourceController extends Controller
                 ->map(fn ($status) => ['status' => self::EMPLOYMENT_STATUS_OPTIONS[$status->employment_status] ?? $status->employment_status ?? 'None', 'total' => $status->total])->values()
             : [];
 
+        $employeeFilters = [];
+        if ($resource === 'employees') {
+            $employeeFilters = $request->validate([
+                'status' => ['nullable', Rule::in(['active', 'on leave', 'job order'])],
+                'department' => ['nullable', 'integer', 'min:1'],
+                'no_biometric_id' => ['nullable', 'boolean'],
+            ]);
+            $employeeFilters += ['status' => null, 'department' => null, 'no_biometric_id' => false];
+            $employeeFilters['noBiometricCount'] = $canLinkBiometricIds
+                ? (clone $query)->whereNull('biometric_id')->count()
+                : 0;
+            if ($employeeFilters['status']) {
+                $query->whereRaw('LOWER(employment_status) = ?', [$employeeFilters['status']]);
+            }
+            if ($employeeFilters['department']) {
+                $query->where('department_id', $employeeFilters['department']);
+            }
+            $employeeFilters['no_biometric_id'] = $canLinkBiometricIds && (bool) $employeeFilters['no_biometric_id'];
+            if ($employeeFilters['no_biometric_id']) {
+                $query->whereNull('biometric_id');
+            }
+        }
+
         $reminders = collect();
         if ($resource === 'announcements') {
             $reminders = Announcement::query()->where('is_published', true)->where('audience', 'all')
@@ -577,15 +539,27 @@ class HrisResourceController extends Controller
         }
 
         if ($term !== '') {
-            $terms = $column === '' ? (preg_split('/\s+/u', $term) ?: [$term]) : [$term];
+            $terms = $column === '' ? (preg_split($resource === 'employees' ? '/[\s,]+/u' : '/\s+/u', $term, -1, PREG_SPLIT_NO_EMPTY) ?: [$term]) : [$term];
             foreach ($terms as $word) {
-                $query->where(function ($match) use ($fields, $column, $word) {
+                if ($resource === 'employees' && $column === '') {
+                    $query->where(fn ($match) => $match->whereLike('first_name', '%'.$word.'%')
+                        ->orWhereLike('last_name', '%'.$word.'%')
+                        ->orWhereLike('middle_name', '%'.$word.'%')
+                        ->orWhereLike('employee_number', '%'.$word.'%'));
+
+                    continue;
+                }
+                $query->where(function ($match) use ($fields, $column, $word, $resource) {
                     foreach ($fields as $field) {
                         $name = $field['name'];
                         if ($column !== '' && $column !== $name) {
                             continue;
                         }
                         $match->orWhereLike($name, '%'.$word.'%');
+                        if ($name === 'recommendation_remarks' && $resource === 'leave-applications') {
+                            $match->orWhereLike('recommendation', '%'.$word.'%')
+                                ->orWhereHas('dates', fn ($days) => $days->whereLike('reason', '%'.$word.'%'));
+                        }
                         if (isset($field['options']) && is_iterable($field['options'])) {
                             $values = collect($field['options'])->filter(fn ($option) => Str::contains((string) $option['label'], $word, ignoreCase: true))->pluck('value');
                             $match->orWhereIn($name, $values);
@@ -613,6 +587,32 @@ class HrisResourceController extends Controller
             $query->with('user:id,email,role_id,password,is_active', 'user.role:id,name');
         }
 
+        $leaveStatus = $request->query('status');
+        if (! in_array($leaveStatus, ['approved', 'rejected'], true)) {
+            $leaveStatus = 'pending';
+        }
+        $leaveDate = null;
+        $leaveSummary = [];
+        if ($resource === 'leave-applications') {
+            $leaveDate = $request->validate(['date' => ['nullable', 'date_format:Y-m-d']])['date'] ?? null;
+            if ($leaveDate) {
+                $query->where(fn ($match) => $match->whereHas('dates', fn ($dates) => $dates->where('date', $leaveDate))
+                    ->orWhere(fn ($legacy) => $legacy->whereNull('filing_date')->where('start_date', '<=', $leaveDate)->where('end_date', '>=', $leaveDate)
+                        ->where(fn ($days) => $days->whereNull('working_dates')->orWhereJsonContains('working_dates', $leaveDate))));
+            }
+            $totals = (clone $query)->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+            $leaveSummary = [
+                'pending' => $totals->only(LeaveApplication::PENDING_STATUSES)->sum(),
+                'approved' => (int) $totals->get('approved'),
+                'rejected' => (int) $totals->get('rejected') + (int) $totals->get('cancelled'),
+            ];
+            $query->whereIn('status', match ($leaveStatus) {
+                'pending' => LeaveApplication::PENDING_STATUSES,
+                'rejected' => ['rejected', 'cancelled'],
+                default => ['approved'],
+            })->with(['employee.department', 'employee.position', 'employee.plantillaItem', 'leaveType:id,name', 'dates']);
+        }
+
         $records = ($resource === 'employees' ? $query : $query->latest('id'))->paginate(20)->withQueryString();
 
         $employeeIds = $resource === 'employees'
@@ -638,13 +638,21 @@ class HrisResourceController extends Controller
             'canManage' => $canManage,
             'canReviewEmployeeProfiles' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
             ...($resource === 'announcements' ? ['scheduledReminders' => $reminders->sortBy('deadline')->values()] : []),
-            'leaveReviewStage' => $resource === 'leave-applications' ? LeaveReviewController::stage($request->user()) : null,
+            'leaveReviewStages' => $resource === 'leave-applications' ? LeaveReviewController::stages($request->user()) : [],
+            ...($resource === 'leave-applications' ? [
+                'leaveStatus' => $leaveStatus,
+                'leaveDate' => $leaveDate,
+                'leaveSummary' => $leaveSummary,
+                'leaveForms' => $records->getCollection()->whereInstanceOf(LeaveApplication::class)
+                    ->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => LeaveForm::submitted($leave, $request->user())]),
+            ] : []),
             'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',
             'canImport' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
             'canManageAttendance' => $canManageAttendance,
             'canManageSchedules' => $resource === 'employees' && Gate::allows('manage-attendance-schedules'),
             'canLinkBiometricIds' => $canLinkBiometricIds,
             'statusSummary' => $statusSummary,
+            ...($resource === 'employees' ? ['employeeFilters' => $employeeFilters] : []),
             'assignBiometricId' => $resource === 'employees' ? $assignBiometricId : null,
             'fields' => $fields,
             'records' => $records->through(fn (Model $record) => ['id' => $record->getKey(), 'avatar' => $avatars->get($resource === 'employees' ? $record->getKey() : $record->getAttribute('employee_id'))]
@@ -656,6 +664,12 @@ class HrisResourceController extends Controller
                     'can_deactivate_account' => $request->user()->role->name === 'HRMO Head',
                 ] : [])
                 + ($resource === 'employees' ? ['work_schedule' => $scheduleLabels->get($record->getKey())] : [])
+                + ($record instanceof LeaveApplication ? [
+                    'short_dates' => $record->credit_only ?? $record->short_dates ?? implode(' – ', array_filter([$record->start_date, $record->end_date])),
+                    'recommendation_remarks' => ! empty($record->final_decision['reasons'])
+                        ? implode(' / ', $record->final_decision['reasons'])
+                        : ($record->recommendation_remarks ?? ($record->recommendation ? 'For '.$record->recommendation : null)),
+                ] : [])
                 + collect($config['fields'])->mapWithKeys(fn (array $field) => [$field['name'] => $record instanceof Announcement && $field['type'] === 'datetime-local'
                     ? $record->getAttribute($field['name'])?->setTimezone(Announcement::TIMEZONE)->format('Y-m-d\TH:i')
                     : $record->getAttribute($field['name'])])->all()),
@@ -802,7 +816,14 @@ class HrisResourceController extends Controller
         if ($resource === 'announcements') {
             $data = $this->announcementSchedule($data) + ['posted_by' => $request->user()->id, 'audience' => 'all'];
         }
-        $model::query()->create($data);
+        if ($model === Payroll::class) {
+            DB::transaction(function () use ($data): void {
+                $this->requireEditablePayrollPeriods([(int) $data['payroll_period_id']], 'payroll_period_id');
+                Payroll::query()->create($data);
+            }, attempts: 3);
+        } else {
+            $model::query()->create($data);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'kind' => 'create', 'message' => $config['title'].' record created.']);
 
@@ -864,6 +885,18 @@ class HrisResourceController extends Controller
 
                 $entry->update($data);
             });
+        } elseif ($entry instanceof Payroll || $entry instanceof PayrollPeriod) {
+            DB::transaction(function () use ($entry, $data): void {
+                $current = $entry->newQuery()->lockForUpdate()->findOrFail($entry->id);
+                if ($current instanceof Payroll) {
+                    $this->requireEditablePayrollPeriods([
+                        $current->payroll_period_id, (int) $data['payroll_period_id'],
+                    ], 'payroll_period_id');
+                } else {
+                    $this->requireEditablePayrollPeriods([$current->id], 'status');
+                }
+                $current->update($data);
+            }, attempts: 3);
         } else {
             $entry->update($data);
         }
@@ -881,11 +914,36 @@ class HrisResourceController extends Controller
         Gate::authorize('manage-hris-resource', $resource);
         $config = $this->resourceConfig($resource);
         $model = $config['model'];
-        $model::query()->findOrFail($record)->delete();
+        DB::transaction(function () use ($model, $record): void {
+            $entry = $model::query()->lockForUpdate()->findOrFail($record);
+            $periods = match (true) {
+                $entry instanceof Payroll => [$entry->payroll_period_id],
+                $entry instanceof PayrollPeriod => [$entry->id],
+                $entry instanceof Employee => array_values(array_map(intval(...), $entry->payrolls()->distinct()->pluck('payroll_period_id')->all())),
+                default => [],
+            };
+            $this->requireEditablePayrollPeriods($periods, 'record');
+            $entry->delete();
+        }, attempts: 3);
 
         Inertia::flash('toast', ['type' => 'success', 'kind' => 'delete', 'message' => $config['title'].' record deleted.']);
 
         return $this->resourceIndexAfterMutation($resource);
+    }
+
+    /** @param list<int> $ids */
+    private function requireEditablePayrollPeriods(array $ids, string $field): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        foreach (PayrollPeriod::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get() as $period) {
+            if (strtolower(trim($period->status)) === 'closed'
+                || ($period->released_at !== null && Date::parse($period->released_at)->lte(now()))) {
+                throw ValidationException::withMessages([$field => 'Closed or released payroll periods and their records cannot be changed or deleted.']);
+            }
+        }
     }
 
     /**
@@ -1087,13 +1145,10 @@ class HrisResourceController extends Controller
             'departments' => Department::query()->orderBy('name')->pluck('name', 'id'),
             'positions' => Position::query()->orderBy('title')->pluck('title', 'id'),
             'employees' => Employee::query()->when($departmentId !== null, fn ($query) => $query->where('department_id', $departmentId))->orderBy('employee_number')->get()->mapWithKeys(fn (Employee $employee) => [
-                $employee->id => $employee->employee_number.' â€” '.$employee->first_name.' '.$employee->last_name,
+                $employee->id => $employee->employee_number.' — '.$employee->first_name.' '.$employee->last_name,
             ]),
             'leave-types' => LeaveType::query()->orderBy('name')->pluck('name', 'id'),
             'payroll-periods' => PayrollPeriod::query()->orderByDesc('start_date')->pluck('code', 'id'),
-            'vacancies' => Vacancy::query()->orderBy('title')->pluck('title', 'id'),
-            'evaluation-periods' => EvaluationPeriod::query()->orderByDesc('start_date')->pluck('name', 'id'),
-            'users' => User::query()->when($departmentId !== null, fn ($query) => $query->whereHas('employee', fn ($employee) => $employee->where('department_id', $departmentId)))->orderBy('name')->pluck('name', 'id'),
             'employment-statuses' => collect(self::EMPLOYMENT_STATUS_OPTIONS),
             'appointment-statuses' => collect(self::APPOINTMENT_STATUS_OPTIONS),
         ];
