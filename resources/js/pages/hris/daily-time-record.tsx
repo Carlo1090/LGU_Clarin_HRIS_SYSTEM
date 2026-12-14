@@ -71,6 +71,7 @@ function EmployeeDtr({
         day: 'numeric',
     });
     const punches = punchTimes[day] ?? [];
+    const record = records[day];
 
     return (
         <DailyTimeRecordPreview
@@ -181,8 +182,18 @@ function EmployeeDtr({
                                 ))}
                             </ul>
                         )}
-                        {records[day]?.remarks && (
-                            <p className="mt-2">{records[day]?.remarks}</p>
+                        {record?.remarks && (
+                            <p className="mt-2">{record.remarks}</p>
+                        )}
+                        {record?.source && (
+                            <p className="text-muted-foreground">
+                                {record.source}
+                            </p>
+                        )}
+                        {!!record?.lateMinutes && (
+                            <p className="text-muted-foreground">
+                                {record.lateMinutes} min late
+                            </p>
                         )}
                     </section>
                 </aside>
