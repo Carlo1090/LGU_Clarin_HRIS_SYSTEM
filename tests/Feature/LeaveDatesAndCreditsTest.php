@@ -98,10 +98,10 @@ test('dated leave reserves credits, finalizes each date, updates attendance and 
 
     $record = "/hris/leave-applications/{$leave->id}";
     $this->post("{$record}/review")->assertForbidden();
-    $this->actingAs($head)->post("{$record}/review")->assertSessionHasErrors('decision');
     $this->post("{$record}/recommend")->assertForbidden();
+    $this->actingAs($head)->post("{$record}/review")->assertSessionHasErrors('decision');
     $this->actingAs($officer)->post("{$record}/recommend", ['recommendation' => 'approval', 'remarks' => 'Fictional recommendation'])->assertSessionHasNoErrors();
-    $this->post("{$record}/review")->assertForbidden();
+    $this->post("{$record}/review")->assertSessionHasErrors('decision');
     $this->actingAs($head)->get('/hris/leave-applications?date=2026-12-16')->assertInertia(fn (Assert $page) => $page->has('records.data', 0));
     $this->get('/hris/leave-applications?date=2026-12-17')->assertInertia(fn (Assert $page) => $page
         ->has('records.data', 1)->where('records.data.0.recommendation_remarks', 'Fictional recommendation'));
@@ -198,8 +198,8 @@ test('on behalf requires independent review and preserves filing date', function
     $record = "/hris/leave-applications/{$leave->id}";
     expect($leave->late_filed)->toBeTrue()->and($leave->filed_on_behalf_by)->toBe($filer->id);
     $this->actingAs($head)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
-        ->where("leaveForms.{$leave->id}.canFinalize", false)
-        ->where("leaveForms.{$leave->id}.approvalBlockedReason", 'An HR Office reviewer must save the 7.B recommendation before you can approve this application.'));
+        ->where("leaveForms.{$leave->id}.canFinalize", true)
+        ->where("leaveForms.{$leave->id}.approvalBlockedReason", null));
     $this->actingAs($officer)->post("{$record}/recommend", ['recommendation' => 'disapproval'])->assertSessionHasErrors('remarks');
     $this->post("{$record}/recommend", ['recommendation' => 'approval'])->assertSessionHasNoErrors();
 
@@ -207,7 +207,7 @@ test('on behalf requires independent review and preserves filing date', function
     $this->actingAs($filer)->post("{$record}/review", $decision)->assertForbidden();
     $this->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
         ->where("leaveForms.{$leave->id}.canFinalize", false)->where("leaveForms.{$leave->id}.lateFiled", true)
-        ->where("leaveForms.{$leave->id}.approvalBlockedReason", 'Another HRMO Head must finalize this application because you filed it on behalf of the employee.'));
+        ->where("leaveForms.{$leave->id}.approvalBlockedReason", 'Another HR Office or HRMO Head reviewer must finalize this application because you filed it on behalf of the employee.'));
     $this->actingAs($head)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
         ->where("leaveForms.{$leave->id}.canFinalize", true)
         ->where("leaveForms.{$leave->id}.approvalBlockedReason", null));
@@ -329,3 +329,23 @@ test('DTR combines approvals and recalculates import coverage and cancellation',
     $this->getJson($dtr)->assertJsonPath('records.5.remarks', null)->assertJsonPath('summary.absent', 0);
     expect(DB::table('audit_logs')->where('action', 'attendance.dtr_remark_changed')->count())->toBe(10);
 });
+
+test('both leave reviewer roles can approve without a recommendation', function (string $role) {
+    $employee = leaveEmployee();
+    $reviewer = leaveActor($role);
+    $this->actingAs($employee)->post('/hris/portal/my-leave-requests', leaveInput('Special Privilege Leave') + [
+        'dates' => [['date' => '2026-12-23', 'portion' => 'whole']],
+    ])->assertSessionHasNoErrors();
+    $leave = LeaveApplication::query()->sole();
+
+    $this->actingAs($reviewer)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
+        ->where("leaveForms.{$leave->id}.canRecommend", true)
+        ->where("leaveForms.{$leave->id}.canFinalize", true)
+        ->where("leaveForms.{$leave->id}.approvalBlockedReason", null));
+    $this->post("/hris/leave-applications/{$leave->id}/review", [
+        'dates' => [['id' => $leave->dates()->sole()->id, 'status' => 'approved']],
+    ])->assertSessionHasNoErrors();
+    expect($leave->refresh()->status)->toBe('approved')
+        ->and($leave->approved_by)->toBe($reviewer->id)
+        ->and($leave->recommended_by)->toBeNull();
+})->with(['HR Office', 'HRMO Head']);

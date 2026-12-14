@@ -15,20 +15,14 @@ class LeaveReviewController extends Controller
     /** @return array<string, array{string, string}> */
     public static function stages(User $user): array
     {
-        if (! $user->is_active) {
-            return [];
-        }
-
-        return match ($user->role?->name) {
-            'HR Office' => array_fill_keys(LeaveApplication::PENDING_STATUSES, ['recommendation', 'Record recommendation']),
-            'HRMO Head' => ['hr_validated' => ['final', 'Finalize decisions']],
-            default => [],
-        };
+        return LeaveWorkflow::canReview($user)
+            ? array_fill_keys(LeaveApplication::PENDING_STATUSES, ['final', 'Review leave'])
+            : [];
     }
 
     public function recommend(Request $request, LeaveApplication $leave, LeaveWorkflow $workflow): RedirectResponse
     {
-        abort_unless($request->user()->role?->name === 'HR Office', 403);
+        abort_unless(LeaveWorkflow::canReview($request->user()), 403);
         $data = $request->validate([
             'recommendation' => ['required', 'in:approval,disapproval'],
             'remarks' => ['nullable', 'required_if:recommendation,disapproval', 'string', 'max:1000'],
@@ -42,7 +36,7 @@ class LeaveReviewController extends Controller
 
     public function __invoke(Request $request, LeaveApplication $leave, LeaveWorkflow $workflow): RedirectResponse
     {
-        abort_unless($request->user()->role?->name === 'HRMO Head', 403);
+        abort_unless(LeaveWorkflow::canReview($request->user()), 403);
         $data = $request->validate([
             'decision' => ['nullable', 'in:approved,rejected'],
             'reason' => ['nullable', 'string', 'max:1000'],

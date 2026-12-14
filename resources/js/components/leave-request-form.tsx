@@ -286,9 +286,8 @@ export default function LeaveRequestForm({
                     </div>
                     {independentReview && (
                         <p className="rounded-lg border border-amber-400/50 bg-amber-100/60 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
-                            An HR officer other than the filer must complete
-                            7.B. A different HRMO Head must make the final
-                            decision.
+                            Another HR Office or HRMO Head reviewer must make
+                            the final decision.
                         </p>
                     )}
                     <div className="grid gap-3 sm:grid-cols-2">

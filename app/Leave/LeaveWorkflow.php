@@ -20,6 +20,11 @@ class LeaveWorkflow
 
     public const STUDY_OPTIONS = ['Completion of Master’s Degree', 'BAR/Board Examination Review'];
 
+    public static function canReview(User $actor): bool
+    {
+        return $actor->is_active && in_array($actor->role?->name, ['HR Office', 'HRMO Head'], true);
+    }
+
     /** @param array<string, mixed> $data */
     public function submit(Employee $employee, User $actor, array $data, bool $onBehalf): LeaveApplication
     {
@@ -125,9 +130,9 @@ class LeaveWorkflow
     {
         DB::transaction(function () use ($leave, $actor, $recommendation, $remarks): void {
             $entry = $this->lock($leave, $actor);
-            abort_unless($actor->role?->name === 'HR Office', 403);
+            abort_unless(self::canReview($actor), 403);
             abort_if(LeaveSettings::enabled('on_behalf_independent_review') && $entry->filed_on_behalf_by === $actor->id, 403);
-            if (! in_array($entry->status, LeaveApplication::PENDING_STATUSES, true) || $entry->recommended_by !== null) {
+            if ($entry->filing_date === null || ! in_array($entry->status, LeaveApplication::PENDING_STATUSES, true) || $entry->recommended_by !== null) {
                 throw ValidationException::withMessages(['recommendation' => 'This application cannot receive another recommendation.']);
             }
             $entry->update([
@@ -143,10 +148,10 @@ class LeaveWorkflow
     {
         DB::transaction(function () use ($leave, $actor, $data): void {
             $entry = $this->lock($leave, $actor);
-            abort_unless($actor->role?->name === 'HRMO Head' && $entry->recommended_by !== $actor->id, 403);
+            abort_unless(self::canReview($actor), 403);
             abort_if(LeaveSettings::enabled('on_behalf_independent_review') && $entry->filed_on_behalf_by === $actor->id, 403);
-            if ($entry->status !== 'hr_validated' || $entry->recommended_by === null) {
-                throw ValidationException::withMessages(['decision' => 'An HR officer must complete 7.B before final approval.']);
+            if (! in_array($entry->status, LeaveApplication::PENDING_STATUSES, true)) {
+                throw ValidationException::withMessages(['decision' => 'This application has already been decided.']);
             }
             if ($entry->filing_date === null) {
                 throw ValidationException::withMessages(['decision' => 'This historical request has no verified date rows. Refile it with the confirmed dates.']);

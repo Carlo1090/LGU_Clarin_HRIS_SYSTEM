@@ -144,65 +144,70 @@ export default function LeaveRecordDetails({
                             </div>
                         )}
                         {record.canRecommend && (
-                            <form
-                                className="space-y-2"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    recommend.post(base + '/recommend', {
-                                        preserveScroll: true,
-                                    });
-                                }}
-                            >
-                                <h3 className="text-sm font-semibold">
-                                    7.B Recommendation
-                                </h3>
-                                <label className="grid gap-1 text-sm">
-                                    Recommendation
-                                    <select
-                                        className="rounded-lg border bg-background p-2"
-                                        aria-label="Recommendation"
-                                        value={recommend.data.recommendation}
-                                        onChange={(event) =>
-                                            recommend.setData(
-                                                'recommendation',
-                                                event.target.value,
-                                            )
-                                        }
-                                    >
-                                        <option value="approval">
-                                            For approval
-                                        </option>
-                                        <option value="disapproval">
-                                            For disapproval
-                                        </option>
-                                    </select>
-                                </label>
-                                <label className="grid gap-1 text-sm">
-                                    Recommendation remarks
-                                    <textarea
-                                        className="rounded-lg border bg-background p-2"
-                                        value={recommend.data.remarks}
-                                        maxLength={1000}
-                                        required={
-                                            recommend.data.recommendation ===
-                                            'disapproval'
-                                        }
-                                        onChange={(event) =>
-                                            recommend.setData(
-                                                'remarks',
-                                                event.target.value,
-                                            )
-                                        }
-                                    />
-                                </label>
-                                <FormErrors errors={recommend.errors} />
-                                <Button
-                                    size="sm"
-                                    disabled={recommend.processing}
+                            <details className="rounded-lg border p-3">
+                                <summary className="cursor-pointer text-sm font-medium">
+                                    7.B Recommendation (optional)
+                                </summary>
+                                <form
+                                    className="mt-3 space-y-2"
+                                    onSubmit={(event) => {
+                                        event.preventDefault();
+                                        recommend.post(base + '/recommend', {
+                                            preserveScroll: true,
+                                        });
+                                    }}
                                 >
-                                    Save recommendation
-                                </Button>
-                            </form>
+                                    <label className="grid gap-1 text-sm">
+                                        Recommendation
+                                        <select
+                                            className="rounded-lg border bg-background p-2"
+                                            aria-label="Recommendation"
+                                            value={
+                                                recommend.data.recommendation
+                                            }
+                                            onChange={(event) =>
+                                                recommend.setData(
+                                                    'recommendation',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        >
+                                            <option value="approval">
+                                                For approval
+                                            </option>
+                                            <option value="disapproval">
+                                                For disapproval
+                                            </option>
+                                        </select>
+                                    </label>
+                                    <label className="grid gap-1 text-sm">
+                                        Recommendation remarks
+                                        <textarea
+                                            className="rounded-lg border bg-background p-2"
+                                            value={recommend.data.remarks}
+                                            maxLength={1000}
+                                            required={
+                                                recommend.data
+                                                    .recommendation ===
+                                                'disapproval'
+                                            }
+                                            onChange={(event) =>
+                                                recommend.setData(
+                                                    'remarks',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                    </label>
+                                    <FormErrors errors={recommend.errors} />
+                                    <Button
+                                        size="sm"
+                                        disabled={recommend.processing}
+                                    >
+                                        Save recommendation
+                                    </Button>
+                                </form>
+                            </details>
                         )}
                         {record.canFinalize && (
                             <form

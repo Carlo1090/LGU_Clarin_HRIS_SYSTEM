@@ -40,15 +40,13 @@ class LeaveForm
         $pending = in_array($leave->status, LeaveApplication::PENDING_STATUSES, true);
         $independent = LeaveSettings::enabled('on_behalf_independent_review');
         $isFiler = $independent && $leave->filed_on_behalf_by === $actor->id;
-        $head = $actor->role?->name === 'HRMO Head' && ! $own;
+        $reviewer = LeaveWorkflow::canReview($actor);
+        $head = $reviewer && $actor->role?->name === 'HRMO Head' && ! $own;
         $approvalBlockedReason = match (true) {
-            ! $pending || $actor->role?->name !== 'HRMO Head' => null,
-            $own => 'Another HRMO Head must review your own leave application.',
+            ! $pending || ! $reviewer => null,
+            $own => 'Another HR Office or HRMO Head reviewer must decide your own leave application.',
             $leave->filing_date === null => 'This historical application must be refiled with confirmed leave dates.',
-            $isFiler && $leave->recommended_by === null => 'An HR Office reviewer must save the 7.B recommendation. Another HRMO Head must then finalize this application because you filed it on behalf of the employee.',
-            $isFiler => 'Another HRMO Head must finalize this application because you filed it on behalf of the employee.',
-            $leave->status !== 'hr_validated' || $leave->recommended_by === null => 'An HR Office reviewer must save the 7.B recommendation before you can approve this application.',
-            $leave->recommended_by === $actor->id => 'Another HRMO Head must finalize this application because you recorded the recommendation.',
+            $isFiler => 'Another HR Office or HRMO Head reviewer must finalize this application because you filed it on behalf of the employee.',
             default => null,
         };
 
@@ -72,8 +70,8 @@ class LeaveForm
             'filedOnBehalf' => $leave->filed_on_behalf_by !== null,
             'lateFiled' => $leave->late_filed,
             'demo' => config('leave.demo'),
-            'canRecommend' => $pending && ! $own && ! $isFiler && $actor->role?->name === 'HR Office' && $leave->recommended_by === null && $leave->filing_date !== null,
-            'canFinalize' => $head && $pending && $approvalBlockedReason === null,
+            'canRecommend' => $reviewer && $pending && $approvalBlockedReason === null && $leave->recommended_by === null,
+            'canFinalize' => $reviewer && $pending && $approvalBlockedReason === null,
             'approvalBlockedReason' => $approvalBlockedReason,
             'canCancel' => $head && ($pending || ($leave->status === 'approved' && $leave->filing_date !== null)),
         ];
