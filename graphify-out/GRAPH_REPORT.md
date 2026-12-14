@@ -1,17 +1,17 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-14)
 
 ## Corpus Check
-- 460 files · ~189,030 words
+- 460 files · ~189,113 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 37 file(s) not represented in the graph (top: (none) 30, .conf 2, .example 1)
 
 ## Summary
-- 3412 nodes · 8261 edges · 195 communities (118 shown, 77 thin omitted)
-- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 117 edges (avg confidence: 0.86)
+- 3412 nodes · 8261 edges · 198 communities (119 shown, 79 thin omitted)
+- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 119 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `3b715c0b`
+- Built from commit: `2ea9fd27`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -93,7 +93,7 @@
 - DailyTimeRecordController.php
 - EmployeeAccountCreator
 - EmployeeAccountDeactivation.php
-- AttendanceRecord.php
+- Illuminate\Database\Eloquent\Factories\HasFactory
 - volumes
 - db
 - rustfs
@@ -176,25 +176,27 @@
 - Button
 - employee_eligibilities.php
 - 2026_11_18_000006_add_work_calendar.php
-- Department
 - 2026_11_24_000008_create_employee_activation_codes_table.php
 - 2026_11_25_000002_create_employee_profile_drafts_table.php
 - 2026_11_24_000001_add_profile_details_to_users.php
+- UserFactory.php
 - 2025_08_14_170933_add_two_factor_columns_to_users_table.php
 - 2026_11_26_000001_add_slot_requests_to_attendance_corrections.php
 - 2026_12_01_000002_create_employee_privacy_notice_tables.php
 - 2026_11_25_000001_create_employee_deactivation_permissions_table.php
+- DemoEmployeeImportDirectorySeederTest.php
+- EvaluationPeriod
 
 ## God Nodes (most connected - your core abstractions)
 1. `cn()` - 154 edges
-2. `User` - 147 edges
+2. `User` - 145 edges
 3. `Button()` - 123 edges
 4. `react` - 101 edges
-5. `Employee` - 74 edges
-6. `@inertiajs/react` - 73 edges
+5. `@inertiajs/react` - 73 edges
+6. `Employee` - 72 edges
 7. `Input()` - 64 edges
 8. `lucide-react` - 54 edges
-9. `LeaveApplication` - 48 edges
+9. `LeaveApplication` - 46 edges
 10. `InputError()` - 46 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -206,17 +208,17 @@
   HRIS_PROJECT_SCAN.md → app/Models/Employee.php
 - `CHG-0002 - Fixed offices and account setup` --references--> `DatabaseSeeder`  [INFERRED]
   HRIS_PROJECT_SCAN.md → database/seeders/DatabaseSeeder.php
-- `leaveActor()` --references--> `User`  [EXTRACTED]
-  tests/Feature/LeaveDatesAndCreditsTest.php → app/Models/User.php
+- `{closure#1}()` --calls--> `PrivacyRequest`  [INFERRED]
+  database/seeders/DemoDashboardSeeder.php → app/Models/PrivacyRequest.php
 
 ## Import Cycles
 - None detected.
 
-## Communities (195 total, 77 thin omitted)
+## Communities (198 total, 79 thin omitted)
 
 ### Community 1 - "TemporaryPasswordTest.php"
-Cohesion: 0.12
-Nodes (10): TemporaryPasswordService, {closure#2}(), UserFactory, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}() (+2 more)
+Cohesion: 0.18
+Nodes (8): TemporaryPasswordService, {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#5}(), {closure#7}(), onboardingAccount()
 
 ### Community 2 - "Illuminate\Database\Eloquent\Relations\HasMany"
 Cohesion: 0.12
@@ -279,8 +281,8 @@ Cohesion: 0.07
 Nodes (14): {closure#22}(), {closure#38}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#3}(), {closure#6}() (+6 more)
 
 ### Community 17 - "TestCase"
-Cohesion: 0.04
-Nodes (15): AnnouncementTest, AttendanceScheduleSchemaTest, AuthenticationTest, {closure#1}(), PasswordConfirmationTest, RegistrationTest, {closure#1}(), TwoFactorChallengeTest (+7 more)
+Cohesion: 0.05
+Nodes (14): AnnouncementTest, AttendanceScheduleSchemaTest, AuthenticationTest, {closure#1}(), PasswordConfirmationTest, RegistrationTest, {closure#1}(), TwoFactorChallengeTest (+6 more)
 
 ### Community 18 - "web.php"
 Cohesion: 0.11
@@ -351,8 +353,8 @@ Cohesion: 0.09
 Nodes (7): {closure#11}(), {closure#16}(), {closure#17}(), {closure#19}(), {closure#3}(), {closure#4}(), {closure#7}()
 
 ### Community 37 - "two-factor-recovery-codes.tsx"
-Cohesion: 0.11
-Nodes (7): DatabaseSeeder, DemoEmployeeImportDirectorySeeder, DemoLeaveSeeder, DemoPortalAccountSeeder, PlantillaDepartmentSeeder, CHG-0002 - Fixed offices and account setup, DemoEmployeeImportDirectorySeederTest
+Cohesion: 0.14
+Nodes (6): DatabaseSeeder, DemoDashboardSeeder, DemoLeaveSeeder, DemoPortalAccountSeeder, PlantillaDepartmentSeeder, CHG-0002 - Fixed offices and account setup
 
 ### Community 38 - "chart.tsx"
 Cohesion: 0.13
@@ -427,8 +429,8 @@ Cohesion: 0.13
 Nodes (3): AttendanceRecomputeCommand, BootstrapHrmoHead, {closure#1}()
 
 ### Community 59 - "LeaveApplicationOnBehalfTest.php"
-Cohesion: 0.12
-Nodes (3): AccountInvitationTest, {closure#2}(), {closure#4}()
+Cohesion: 0.10
+Nodes (4): AccountInvitationTest, {closure#2}(), {closure#2}(), {closure#4}()
 
 ### Community 60 - "Illuminate\Database\Migrations\Migration"
 Cohesion: 0.06
@@ -479,8 +481,8 @@ Cohesion: 0.28
 Nodes (7): @hugeicons/core-free-icons, @hugeicons/react, clamp(), FOILS, isDark(), ProfileCard(), THEMES
 
 ### Community 72 - "Illuminate\Database\Eloquent\Factories\HasFactory"
-Cohesion: 0.06
-Nodes (14): {closure#7}(), EvaluationPeriod, LeaveType, Position, Vacancy, DepartmentFactory, EmployeeFactory, EvaluationPeriodFactory (+6 more)
+Cohesion: 0.07
+Nodes (9): {closure#4}(), Department, Position, Vacancy, DepartmentFactory, EmployeeFactory, PositionFactory, RoleFactory (+1 more)
 
 ### Community 73 - "Illuminate\Foundation\Http\FormRequest"
 Cohesion: 0.17
@@ -494,9 +496,9 @@ Nodes (37): compactLabels, EmployeeAttendanceCalendar(), label(), movement, subs
 Cohesion: 0.42
 Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
 
-### Community 79 - "AttendanceRecord.php"
-Cohesion: 0.11
-Nodes (8): {closure#1}(), {closure#2}(), AttendanceRecord, Payroll, PrivacyIncident, AttendanceRecordFactory, {closure#1}(), DemoDashboardSeeder
+### Community 79 - "Illuminate\Database\Eloquent\Factories\HasFactory"
+Cohesion: 0.10
+Nodes (10): {closure#1}(), {closure#2}(), {closure#7}(), AttendanceRecord, LeaveType, PrivacyIncident, AttendanceRecordFactory, LeaveApplicationFactory (+2 more)
 
 ### Community 81 - "volumes"
 Cohesion: 0.22
@@ -537,6 +539,10 @@ Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
 ### Community 91 - "config"
 Cohesion: 0.29
 Nodes (7): pestphp/pest-plugin, php-http/discovery, config, allow-plugins, optimize-autoloader, preferred-install, sort-packages
+
+### Community 92 - "AttendanceRecord"
+Cohesion: 0.11
+Nodes (5): Applicant, Payroll, {closure#6}(), ApplicantFactory, PayrollFactory
 
 ### Community 93 - "ScheduleController.php"
 Cohesion: 0.12
@@ -599,8 +605,8 @@ Cohesion: 0.20
 Nodes (10): 10. Important rules before development, 11. The complete system in one simple view, 1. Main purpose of the system, 4. Suggested dashboard and sidebar structure, 5. What should appear on each dashboard?, 6. How the modules work together, 8. Important system features, 9. Recommended development order (+2 more)
 
 ### Community 118 - "Department.php"
-Cohesion: 0.13
-Nodes (10): {closure#15}(), {closure#8}(), {closure#2}(), {closure#5}(), {closure#6}(), {closure#1}(), {closure#2}(), {closure#3}() (+2 more)
+Cohesion: 0.14
+Nodes (9): {closure#15}(), {closure#8}(), {closure#2}(), {closure#5}(), {closure#6}(), {closure#1}(), {closure#2}(), {closure#3}() (+1 more)
 
 ### Community 119 - "PasswordResetTest.php"
 Cohesion: 0.13
@@ -689,22 +695,22 @@ Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
 ## Knowledge Gaps
 - **19 isolated node(s):** `@babel/core`, `babel-plugin-react-compiler`, `concurrently`, `@laravel/multiplex`, `lightningcss-linux-x64-gnu` (+14 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1305 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **77 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **79 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `User` connect `DemoEmployeeImportDirectorySeederTest.php` to `Illuminate\Http\RedirectResponse`, `TemporaryPasswordTest.php`, `Illuminate\Database\Eloquent\Relations\HasMany`, `HrisEmployeeDirectory.php`, `Symfony\Component\HttpFoundation\Response`, `Inertia\Testing\AssertableInertia`, `PortalTest.php`, `HrisResourceController.php`, `use-appearance.tsx`, `FortifyServiceProvider.php`, `HandleInertiaRequests.php`, `2026_11_18_000005_add_biometric_attendance_imports.php`, `TestCase`, `AttendanceRecomputer.php`, `Role`, `app-sidebar-header.tsx`, `2025_01_01_000005_create_hris_system_tables.php`, `DashboardInsights.php`, `HrisResourceController`, `EmployeeAccountDeactivation`, `BiometricLinkController.php`, `two-factor-recovery-codes.tsx`, `chart.tsx`, `two-factor-setup-modal.tsx`, `User`, `ResetUserPassword.php`, `HandleInertiaRequests.php`, `BiometricLinkController.php`, `ProfileUpdateTest`, `LeaveApplication`, `Department`, `EmployeeIdentifier`, `Illuminate\Support\Str`, `LeaveApplicationOnBehalfTest.php`, `AttendanceRecomputer`, `Employee.php`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `User`, `EmployeeAccountDeactivation.php`, `AttendanceRecord.php`, `GoogleLoginTest.php`, `Illuminate\Http\RedirectResponse`, `dashboard.tsx`, `dashboard-report.ts`, `AttendanceImport`, `Department.php`, `PasswordResetTest.php`, `console.php`, `useIsMobile`?**
-  _High betweenness centrality (0.062) - this node is a cross-community bridge._
+- **Why does `User` connect `DemoEmployeeImportDirectorySeederTest.php` to `Illuminate\Http\RedirectResponse`, `TemporaryPasswordTest.php`, `Illuminate\Database\Eloquent\Relations\HasMany`, `HrisEmployeeDirectory.php`, `Symfony\Component\HttpFoundation\Response`, `Inertia\Testing\AssertableInertia`, `PortalTest.php`, `HrisResourceController.php`, `use-appearance.tsx`, `FortifyServiceProvider.php`, `HandleInertiaRequests.php`, `2026_11_18_000005_add_biometric_attendance_imports.php`, `TestCase`, `AttendanceRecomputer.php`, `Role`, `app-sidebar-header.tsx`, `2025_01_01_000005_create_hris_system_tables.php`, `DashboardInsights.php`, `HrisResourceController`, `EmployeeAccountDeactivation`, `BiometricLinkController.php`, `two-factor-recovery-codes.tsx`, `chart.tsx`, `two-factor-setup-modal.tsx`, `User`, `ResetUserPassword.php`, `HandleInertiaRequests.php`, `BiometricLinkController.php`, `ProfileUpdateTest`, `LeaveApplication`, `EmployeeOnboardingSchemaTest.php`, `EmployeeIdentifier`, `Illuminate\Support\Str`, `LeaveApplicationOnBehalfTest.php`, `UserFactory.php`, `AttendanceRecomputer`, `DemoEmployeeImportDirectorySeederTest.php`, `Employee.php`, `User`, `EmployeeAccountDeactivation.php`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `GoogleLoginTest.php`, `Illuminate\Http\RedirectResponse`, `dashboard.tsx`, `dashboard-report.ts`, `AttendanceImport`, `Department.php`, `PasswordResetTest.php`, `console.php`, `useIsMobile`?**
+  _High betweenness centrality (0.069) - this node is a cross-community bridge._
 - **What connects `@babel/core`, `babel-plugin-react-compiler`, `concurrently` to the rest of the system?**
   _19 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Illuminate\Http\RedirectResponse` be split into smaller, more focused modules?**
   _Cohesion score 0.14285714285714285 - nodes in this community are weakly interconnected._
-- **Why does `Employee` connect `Illuminate\Database\Eloquent\Relations\HasMany` to `TemporaryPasswordTest.php`, `HrisEmployeeDirectory.php`, `Symfony\Component\HttpFoundation\Response`, `Inertia\Testing\AssertableInertia`, `use-appearance.tsx`, `2026_11_18_000005_add_biometric_attendance_imports.php`, `TestCase`, `DemoEmployeeImportDirectorySeederTest.php`, `AttendanceRecomputer.php`, `Role`, `DashboardInsights.php`, `EmployeeAccountDeactivation`, `chart.tsx`, `BiometricLinkController.php`, `EmployeeProfileReviewController`, `Architecture Decision Log`, `Department`, `Illuminate\Database\Migrations\Migration`, `AttendanceRecomputer`, `Employee.php`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `EmployeeAccountDeactivation.php`, `AttendanceRecord.php`, `Illuminate\Http\RedirectResponse`, `dashboard.tsx`, `AttendanceRecord`, `ScheduleController.php`, `Department.php`, `useIsMobile`?**
-  _High betweenness centrality (0.058) - this node is a cross-community bridge._
-- **Should `TemporaryPasswordTest.php` be split into smaller, more focused modules?**
-  _Cohesion score 0.11594202898550725 - nodes in this community are weakly interconnected._
-- **Why does `Part A — Mandatory production engineering rules` connect `ScheduleController.php` to `TechText`, `Clarin Municipal HRIS — Production Implementation & Governance Guide`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+- **Why does `Employee` connect `Illuminate\Database\Eloquent\Relations\HasMany` to `TemporaryPasswordTest.php`, `HrisEmployeeDirectory.php`, `Symfony\Component\HttpFoundation\Response`, `Inertia\Testing\AssertableInertia`, `use-appearance.tsx`, `2026_11_18_000005_add_biometric_attendance_imports.php`, `TestCase`, `DemoEmployeeImportDirectorySeederTest.php`, `AttendanceRecomputer.php`, `Role`, `DashboardInsights.php`, `EmployeeAccountDeactivation`, `chart.tsx`, `BiometricLinkController.php`, `EmployeeProfileReviewController`, `Architecture Decision Log`, `EmployeeOnboardingSchemaTest.php`, `Illuminate\Database\Migrations\Migration`, `AttendanceRecomputer`, `Employee.php`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `EmployeeAccountDeactivation.php`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `Illuminate\Http\RedirectResponse`, `dashboard.tsx`, `AttendanceRecord`, `ScheduleController.php`, `Department.php`, `useIsMobile`?**
+  _High betweenness centrality (0.062) - this node is a cross-community bridge._
 - **Should `Illuminate\Database\Eloquent\Relations\HasMany` be split into smaller, more focused modules?**
   _Cohesion score 0.12183908045977011 - nodes in this community are weakly interconnected._
+- **Why does `Part A — Mandatory production engineering rules` connect `ScheduleController.php` to `TechText`, `Clarin Municipal HRIS — Production Implementation & Governance Guide`?**
+  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+- **Should `dependencies` be split into smaller, more focused modules?**
+  _Cohesion score 0.047619047619047616 - nodes in this community are weakly interconnected._
