@@ -90,10 +90,8 @@ type Props = {
 };
 
 const moduleDescriptions: Record<string, string> = {
-    employees: 'Maintain personnel records and review employee assignments.',
     departments:
         'Review municipal offices and maintain department information.',
-    attendance: 'Review and maintain employee time and attendance records.',
     'leave-applications': 'Review employee leave requests and their status.',
     positions: 'Review position assignments, salary grades, and active posts.',
 };
@@ -550,25 +548,19 @@ function ResourceRecords({
                         canManage={canManageAttendance}
                     />
                 ) : resource === 'employees' ? (
-                    <header className="space-y-2">
-                        <p className="text-sm text-muted-foreground">
-                            HRIS / {title}
-                        </p>
-                        <h1 className="text-2xl font-semibold tracking-tight">
-                            {title}
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            {copy.employee_description}
-                        </p>
-                        <div className="flex flex-wrap gap-2">
+                    <WorkspaceHeader
+                        title={title}
+                        description={copy.employee_description}
+                    >
+                        <div className="flex flex-wrap items-center gap-3">
                             {canReviewEmployeeProfiles && (
                                 <>
-                                    <Button asChild variant="outline">
+                                    <Button asChild variant="secondary">
                                         <Link href="/hris/profile-review">
                                             {copy.employee_profile_review}
                                         </Link>
                                     </Button>
-                                    <Button asChild variant="outline">
+                                    <Button asChild variant="secondary">
                                         <Link href="/hris/profile-review">
                                             {copy.employee_privacy_notice}
                                         </Link>
@@ -576,7 +568,7 @@ function ResourceRecords({
                                 </>
                             )}
                             {canImport && (
-                                <Button asChild variant="outline">
+                                <Button asChild variant="secondary">
                                     <Link href="/hris/employees/import">
                                         {copy.employee_bulk_import}
                                     </Link>
@@ -584,13 +576,16 @@ function ResourceRecords({
                             )}
                             {canManage && (
                                 <DialogTrigger asChild>
-                                    <Button type="button">
+                                    <Button
+                                        type="button"
+                                        className="dashboard-action"
+                                    >
                                         {copy.employee_create}
                                     </Button>
                                 </DialogTrigger>
                             )}
                         </div>
-                    </header>
+                    </WorkspaceHeader>
                 ) : (
                     <WorkspaceHeader
                         title={title}

@@ -1,17 +1,17 @@
 # Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-14)
 
 ## Corpus Check
-- 460 files · ~189,075 words
+- 460 files · ~189,030 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 37 file(s) not represented in the graph (top: (none) 30, .conf 2, .example 1)
 
 ## Summary
-- 3412 nodes · 8255 edges · 195 communities (118 shown, 77 thin omitted)
+- 3412 nodes · 8261 edges · 195 communities (118 shown, 77 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 117 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ee242d70`
+- Built from commit: `3b715c0b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -206,8 +206,8 @@
   HRIS_PROJECT_SCAN.md → app/Models/Employee.php
 - `CHG-0002 - Fixed offices and account setup` --references--> `DatabaseSeeder`  [INFERRED]
   HRIS_PROJECT_SCAN.md → database/seeders/DatabaseSeeder.php
-- `{closure#5}()` --calls--> `PunchClassifier`  [EXTRACTED]
-  tests/Unit/PunchClassifierTest.php → app/Attendance/Services/PunchClassifier.php
+- `leaveActor()` --references--> `User`  [EXTRACTED]
+  tests/Feature/LeaveDatesAndCreditsTest.php → app/Models/User.php
 
 ## Import Cycles
 - None detected.
@@ -244,11 +244,11 @@ Nodes (28): sonner, withApp(), AppearanceToggleTab(), Toaster(), TooltipProvider
 
 ### Community 8 - "package.json"
 Cohesion: 0.06
-Nodes (47): @radix-ui/react-slot, react, AttendanceDirectory(), AttendanceDirectoryProps, EmployeeAttendance, Filters, partialProps, Status (+39 more)
+Nodes (51): @radix-ui/react-slot, react, AttendanceDirectory(), AttendanceDirectoryProps, EmployeeAttendance, Filters, partialProps, Status (+43 more)
 
 ### Community 9 - "Role"
-Cohesion: 0.08
-Nodes (46): Choice(), creditRows, FormLine(), LeaveApplicant, LeaveDraft, LeaveFormPreview(), LeaveFormPreviewDialog(), leaveReasons (+38 more)
+Cohesion: 0.09
+Nodes (42): Choice(), creditRows, FormLine(), LeaveApplicant, LeaveDraft, LeaveFormPreview(), LeaveFormPreviewDialog(), leaveReasons (+34 more)
 
 ### Community 10 - "react"
 Cohesion: 0.10
@@ -695,16 +695,16 @@ Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `User` connect `DemoEmployeeImportDirectorySeederTest.php` to `Illuminate\Http\RedirectResponse`, `TemporaryPasswordTest.php`, `Illuminate\Database\Eloquent\Relations\HasMany`, `HrisEmployeeDirectory.php`, `Symfony\Component\HttpFoundation\Response`, `Inertia\Testing\AssertableInertia`, `PortalTest.php`, `HrisResourceController.php`, `use-appearance.tsx`, `FortifyServiceProvider.php`, `HandleInertiaRequests.php`, `2026_11_18_000005_add_biometric_attendance_imports.php`, `TestCase`, `AttendanceRecomputer.php`, `Role`, `app-sidebar-header.tsx`, `2025_01_01_000005_create_hris_system_tables.php`, `DashboardInsights.php`, `HrisResourceController`, `EmployeeAccountDeactivation`, `BiometricLinkController.php`, `two-factor-recovery-codes.tsx`, `chart.tsx`, `two-factor-setup-modal.tsx`, `User`, `ResetUserPassword.php`, `HandleInertiaRequests.php`, `BiometricLinkController.php`, `ProfileUpdateTest`, `LeaveApplication`, `Department`, `EmployeeIdentifier`, `Illuminate\Support\Str`, `LeaveApplicationOnBehalfTest.php`, `AttendanceRecomputer`, `Employee.php`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `User`, `EmployeeAccountDeactivation.php`, `AttendanceRecord.php`, `GoogleLoginTest.php`, `Illuminate\Http\RedirectResponse`, `dashboard.tsx`, `dashboard-report.ts`, `AttendanceImport`, `Department.php`, `PasswordResetTest.php`, `console.php`, `useIsMobile`?**
-  _High betweenness centrality (0.072) - this node is a cross-community bridge._
+  _High betweenness centrality (0.062) - this node is a cross-community bridge._
 - **What connects `@babel/core`, `babel-plugin-react-compiler`, `concurrently` to the rest of the system?**
   _19 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Illuminate\Http\RedirectResponse` be split into smaller, more focused modules?**
   _Cohesion score 0.14285714285714285 - nodes in this community are weakly interconnected._
 - **Why does `Employee` connect `Illuminate\Database\Eloquent\Relations\HasMany` to `TemporaryPasswordTest.php`, `HrisEmployeeDirectory.php`, `Symfony\Component\HttpFoundation\Response`, `Inertia\Testing\AssertableInertia`, `use-appearance.tsx`, `2026_11_18_000005_add_biometric_attendance_imports.php`, `TestCase`, `DemoEmployeeImportDirectorySeederTest.php`, `AttendanceRecomputer.php`, `Role`, `DashboardInsights.php`, `EmployeeAccountDeactivation`, `chart.tsx`, `BiometricLinkController.php`, `EmployeeProfileReviewController`, `Architecture Decision Log`, `Department`, `Illuminate\Database\Migrations\Migration`, `AttendanceRecomputer`, `Employee.php`, `Illuminate\Database\Eloquent\Factories\HasFactory`, `EmployeeAccountDeactivation.php`, `AttendanceRecord.php`, `Illuminate\Http\RedirectResponse`, `dashboard.tsx`, `AttendanceRecord`, `ScheduleController.php`, `Department.php`, `useIsMobile`?**
-  _High betweenness centrality (0.054) - this node is a cross-community bridge._
+  _High betweenness centrality (0.058) - this node is a cross-community bridge._
 - **Should `TemporaryPasswordTest.php` be split into smaller, more focused modules?**
   _Cohesion score 0.11594202898550725 - nodes in this community are weakly interconnected._
-- **Why does `A3. Architecture and Laravel code quality` connect `ScheduleController.php` to `Illuminate\Database\Eloquent\Relations\HasMany`?**
-  _High betweenness centrality (0.025) - this node is a cross-community bridge._
+- **Why does `Part A — Mandatory production engineering rules` connect `ScheduleController.php` to `TechText`, `Clarin Municipal HRIS — Production Implementation & Governance Guide`?**
+  _High betweenness centrality (0.024) - this node is a cross-community bridge._
 - **Should `Illuminate\Database\Eloquent\Relations\HasMany` be split into smaller, more focused modules?**
   _Cohesion score 0.12183908045977011 - nodes in this community are weakly interconnected._
