@@ -139,7 +139,9 @@ function EmployeeDtr({
                                             }
                                         >
                                             Day {Number(date.slice(-2))} ·{' '}
-                                            {attendanceStatusLabel(status)}
+                                            {status === 'leave_with_punches'
+                                                ? 'Leave with punches'
+                                                : attendanceStatusLabel(status)}
                                         </button>
                                     </li>
                                 ))}

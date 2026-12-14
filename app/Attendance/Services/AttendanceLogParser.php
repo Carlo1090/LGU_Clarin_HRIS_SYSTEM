@@ -107,14 +107,17 @@ class AttendanceLogParser
         ];
         $summary = $this->attendance->recomputeImport($parsed['rows']);
         $dates = $summary['work_dates'];
+        $punchDates = [];
         foreach ($parsed['rows'] as $row) {
             $date = substr($row['punched_at'], 0, 10);
             $dates[$date] = $date;
+            $punchDates[$date] = $date;
         }
         $batch->update($counts + [
             'recompute_summary' => [
                 'employees_affected' => count($summary['employee_ids']),
                 'unlinked_machine_ids' => $summary['unlinked_machine_ids'],
+                'coverage' => $punchDates === [] ? null : ['from' => min($punchDates), 'to' => max($punchDates)],
                 'date_range' => $dates === [] ? null : ['from' => min($dates), 'to' => max($dates)],
             ],
             'status' => 'completed',

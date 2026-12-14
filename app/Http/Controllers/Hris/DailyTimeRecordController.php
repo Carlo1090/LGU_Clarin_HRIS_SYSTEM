@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Hris;
 use App\Attendance\Models\AttendanceDaily;
 use App\Attendance\Services\AttendanceRecomputer;
 use App\Attendance\Services\DailyPunchDisplay;
+use App\Attendance\Services\DtrRemarks;
 use App\Attendance\Services\PunchClassifier;
 use App\Attendance\Services\ScheduleResolver;
 use App\Http\Controllers\Controller;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
+/** @phpstan-import-type DayApprovals from DtrRemarks */
 class DailyTimeRecordController extends Controller
 {
     private const MAYOR_NAME_SETTING = 'attendance.dtr_mayor_name';
@@ -115,24 +117,11 @@ class DailyTimeRecordController extends Controller
             ];
         }
 
-        $leaves = $employee->leaveApplications()->with('leaveType:id,code,name')
-            ->whereNull('filing_date')->where('status', 'approved')->where('start_date', '<=', $endDate)->where('end_date', '>=', $startDate)
-            ->orderBy('id')->get();
-        foreach ($leaves as $leave) {
-            $remark = $leave->leaveType?->code ?: $leave->leaveType?->name ?: 'On leave';
-            foreach (LeaveCalendar::legacyDates($leave, $startDate, $endDate) as $date) {
-                $day = (int) substr($date, 8);
-                $records[$day]['remarks'] = $remark;
-                $records[$day]['approvedRemark'] = $remark;
-            }
-        }
-
-        foreach (LeaveCalendar::approved($employee->id, $startDate, $endDate) as $date => $portion) {
-            $day = (int) substr($date, 8);
-            $remark = $records[$day]['approvedRemark'] ?? 'On Leave'.($portion === 'whole' ? '' : ' ('.strtoupper($portion).')');
-            $records[$day]['remarks'] = $remark;
-            $records[$day]['approvedRemark'] = $remark;
-        }
+        $approvalsByDate = DtrRemarks::approvals($employee, $startDate, $endDate);
+        $holidays = LeaveCalendar::holidays($startDate, $endDate);
+        $covered = DtrRemarks::coverage($startDate, $endDate);
+        $flagLeavePunches = DtrRemarks::reviewLeavePunches();
+        $summary = ['present' => 0, 'leave' => 0, 'travel' => 0, 'absent' => 0];
 
         $corrected = AttendanceDaily::where('employee_id', $employee->id)
             ->whereBetween('work_date', [$startDate, $endDate])->whereNotNull('flags->correction_slots')->get();
@@ -166,7 +155,6 @@ class DailyTimeRecordController extends Controller
                 ...array_map(fn (?string $time) => $time === null ? null : substr($time, 0, 5), $slotTimes),
                 'slotTimes' => $slotTimes,
                 'remarks' => $records[$number]['remarks'] ?? null,
-                'approvedRemark' => $records[$number]['approvedRemark'] ?? null,
                 'correctionNotes' => (object) $notes->all(),
             ];
             if ($day->am_in_at && $day->am_out_at && $day->pm_in_at && $day->pm_out_at) {
@@ -184,7 +172,7 @@ class DailyTimeRecordController extends Controller
             $schedule = $assigned[$date] ?? PunchClassifier::DAYTIME_REFERENCE;
             $slots = $classifier->classify($punchesForDay, $schedule, $date)['slots'];
             $reviewSlots[$day] = array_map(fn (?string $time) => $time === null ? null : substr($time, 11, 5), $slots);
-            if (isset($records[$day]['approvedRemark'])) {
+            if ($this->hasApprovedRemark($date, $holidays->get($date), $approvalsByDate[$date] ?? [])) {
                 foreach (['am_in' => 'amIn', 'am_out' => 'amOut', 'pm_in' => 'pmIn', 'pm_out' => 'pmOut'] as $slot => $field) {
                     if ($slots[$slot] !== null) {
                         $records[$day][$field] ??= $reviewSlots[$day][$slot];
@@ -195,7 +183,79 @@ class DailyTimeRecordController extends Controller
             }
         }
 
+        $leaveReview = [];
+        for ($day = $firstDay; $day <= $lastDay; $day++) {
+            $date = $calendar->copy()->day($day)->toDateString();
+            $approved = $approvalsByDate[$date] ?? [];
+            $remarks = DtrRemarks::labels($date, $holidays->get($date), $approved);
+            $hasPunches = $punchTimes->has($day);
+            $slots = array_filter($records[$day]['slotTimes'] ?? []);
+            $portion = $approved['leave']['portion'] ?? null;
+            $source = [];
+            if (isset($approved['leave']) && str_starts_with($remarks[0] ?? '', 'Leave')) {
+                $source[] = $approved['leave']['source'].' · approved';
+                $summary['leave']++;
+                if ($portion === 'whole' && $hasPunches && $flagLeavePunches) {
+                    $leaveReview[$date] = 'leave_with_punches';
+                    $records[$day]['leavePunchReview'] = true;
+                }
+            }
+            if (isset($approved['travel']) && in_array('Travel', $remarks, true)) {
+                array_push($source, ...$approved['travel']);
+                $summary['travel']++;
+            }
+            if ($remarks === [] && ($hasPunches || $slots !== [])) {
+                $summary['present']++;
+            } elseif ($remarks === [] && isset($covered[$date])) {
+                $remarks[] = 'Absent';
+                $summary['absent']++;
+            }
+
+            $checkPunctuality = $remarks === [] || (in_array($portion, ['am', 'pm'], true)
+                && str_starts_with($remarks[0], 'Leave'));
+            if ($checkPunctuality && ($hasPunches || $slots !== [])) {
+                $slotNames = ['amIn' => 'am_in', 'amOut' => 'am_out', 'pmIn' => 'pm_in', 'pmOut' => 'pm_out'];
+                $raw = array_map(fn (string $time) => ['punched_at' => $time], $punchesByDate[$date] ?? []);
+                $schedule = $assigned[$date] ?? PunchClassifier::DAYTIME_REFERENCE;
+                $classified = $classifier->classify($raw, $schedule, $date);
+                $recorded = [];
+                foreach ($slots as $name => $clock) {
+                    $slot = $slotNames[$name];
+                    $timestamp = $classified['slots'][$slot] ?? null;
+                    $recorded[$slot] = $timestamp !== null && substr($timestamp, 11) === $clock
+                        ? $timestamp : "$date $clock";
+                }
+                $effective = array_replace(array_filter($classified['slots']), $recorded);
+                if ($portion !== null) {
+                    $effective = array_filter($effective, fn (string $slot) => ! str_starts_with($slot, $portion), ARRAY_FILTER_USE_KEY);
+                }
+                $metrics = $classifier->classify([], $schedule, $date, recordedSlots: $effective);
+                $late = $metrics['late_minutes_am'] + $metrics['late_minutes_pm'];
+                $undertime = $metrics['undertime_minutes'];
+                if ($late > 0) {
+                    $remarks[] = 'Late';
+                    $records[$day]['lateMinutes'] = $late;
+                }
+                if ($undertime > 0) {
+                    $remarks[] = 'Undertime';
+                    $records[$day]['undertimeHours'] = intdiv($undertime, 60) ?: null;
+                    $records[$day]['undertimeMinutes'] = $undertime % 60;
+                }
+            }
+            if ($remarks === [] && ! isset($records[$day]) && ! $hasPunches) {
+                continue;
+            }
+            $records[$day]['remarks'] = $remarks === [] ? null : implode(' / ', $remarks);
+            $records[$day]['remarkLabels'] = $remarks;
+            $records[$day]['source'] = $source === [] ? null : implode(' / ', $source);
+            if ($this->hasApprovedRemark($date, $holidays->get($date), $approved)) {
+                $records[$day]['approvedRemark'] = $records[$day]['remarks'];
+            }
+        }
+
         $preview = [
+            'summary' => $summary,
+            'importedThrough' => $covered === [] ? null : max(array_keys($covered)),
             'name' => "{$employee->last_name}, {$givenNames}",
             'month' => $calendar->format('Y-m'),
             'period' => $period,
@@ -231,9 +291,9 @@ class DailyTimeRecordController extends Controller
                 'employeeNumber' => $employee->employee_number,
                 'biometricId' => $employee->biometric_id,
                 'department' => $employee->department?->name,
-                'reviewDays' => (object) collect($punchProblems)->mapWithKeys(fn (bool $problem, int $day) => [
+                'reviewDays' => (object) ($leaveReview + collect($punchProblems)->mapWithKeys(fn (bool $problem, int $day) => [
                     $calendar->copy()->day($day)->toDateString() => 'incomplete',
-                ])->all(),
+                ])->all()),
                 'importUrl' => $request->user()->can('manage-hris-resource', 'attendance')
                     ? route('hris.attendance-logs.index', ['month' => $calendar->format('Y-m')], false)
                     : null,
@@ -243,6 +303,12 @@ class DailyTimeRecordController extends Controller
         return $request->wantsJson()
             ? response()->json($preview)->header('Cache-Control', 'private, no-store')->header('Vary', 'Accept')
             : Inertia::render('hris/daily-time-record', $preview);
+    }
+
+    /** @param DayApprovals $approved */
+    private function hasApprovedRemark(string $date, ?string $holiday, array $approved): bool
+    {
+        return $approved !== [] && $holiday === null && ! Date::parse($date)->isWeekend();
     }
 
     public function updateMayor(Request $request): JsonResponse

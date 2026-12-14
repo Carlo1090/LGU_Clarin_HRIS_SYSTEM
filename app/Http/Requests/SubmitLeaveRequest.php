@@ -24,6 +24,8 @@ class SubmitLeaveRequest extends FormRequest
         $onBehalf = $this->routeIs('hris.leave-applications.on-behalf');
         $creditOnly = in_array($this->input('reason'), LeaveWorkflow::CREDIT_ONLY, true);
 
+        $plainOption = $creditOnly || in_array($this->input('reason'), LeaveWorkflow::STUDY_OPTIONS, true);
+
         return [
             'employee_id' => $onBehalf ? ['required', 'integer', 'exists:employees,id'] : ['exclude'],
             'filing_date' => $onBehalf ? ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now('Asia/Manila')->toDateString()] : ['exclude'],
@@ -32,9 +34,8 @@ class SubmitLeaveRequest extends FormRequest
             'dates.*' => ['array:date,portion'],
             'dates.*.date' => ['required', 'date_format:Y-m-d', 'distinct'],
             'dates.*.portion' => ['required', 'in:whole,am,pm'],
-            'credits_requested' => [$creditOnly ? 'required' : 'exclude', 'numeric', 'decimal:0,2', 'min:0.01', 'max:10000'],
             'reason' => ['required', 'string', 'max:100'],
-            'reason_details' => ['nullable', 'string', 'max:1900'],
+            'reason_details' => $plainOption ? ['exclude'] : ['nullable', 'string', 'max:1900'],
             'commutation' => ['sometimes', 'boolean'],
             'allow_unpaid' => ['sometimes', 'boolean'],
         ];
@@ -58,7 +59,7 @@ class SubmitLeaveRequest extends FormRequest
                 'vacation leave', 'mandatory/forced leave', 'special privilege leave' => ['Within the Philippines', 'Abroad'],
                 'sick leave' => ['In Hospital', 'Out Patient'],
                 'special leave benefits for women' => ['Specify Illness'],
-                'study leave' => ['Completion of Master’s Degree', 'BAR/Board Examination Review'],
+                'study leave' => LeaveWorkflow::STUDY_OPTIONS,
                 default => [],
             };
             $reason = $this->string('reason')->toString();

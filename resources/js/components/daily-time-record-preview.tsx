@@ -11,6 +11,13 @@ export type DailyTimeRecordData = {
     month?: string;
     period?: 'full' | 'first' | 'second';
     periodLabel: string;
+    summary?: {
+        present: number;
+        leave: number;
+        travel: number;
+        absent: number;
+    };
+    importedThrough?: string | null;
     officialHours?: string;
     mayorName?: string;
     mayorSettingsUrl?: string | null;
@@ -43,6 +50,10 @@ export type DailyTimeRecordData = {
                 undertimeHours?: number;
                 undertimeMinutes?: number;
                 remarks?: string | null;
+                remarkLabels?: string[];
+                source?: string | null;
+                leavePunchReview?: boolean;
+                lateMinutes?: number;
                 approvedRemark?: string | null;
                 correctionNotes?: Partial<
                     Record<'am_in' | 'am_out' | 'pm_in' | 'pm_out', string>
@@ -53,6 +64,32 @@ export type DailyTimeRecordData = {
     previewUrl?: string;
     backUrl: string;
 };
+
+const remarkLegend = [
+    ['Leave', 'bg-emerald-100 text-emerald-900'],
+    ['Travel', 'bg-sky-100 text-sky-900'],
+    ['Holiday/Weekend', 'bg-slate-100 text-slate-800'],
+    ['Absent', 'bg-red-100 text-red-900'],
+    ['Late/Undertime', 'bg-amber-100 text-amber-900'],
+] as const;
+
+function RemarkChip({ label }: { label: string }) {
+    const kind = label.startsWith('Leave')
+        ? 'Leave'
+        : label === 'Holiday' || label === 'Weekend'
+          ? 'Holiday/Weekend'
+          : label === 'Late' || label === 'Undertime'
+            ? 'Late/Undertime'
+            : label;
+    const color = remarkLegend.find(([name]) => name === kind)?.[1];
+    return (
+        <span
+            className={`inline-block rounded px-1.5 py-0.5 text-xs font-medium ${color ?? ''}`}
+        >
+            {label}
+        </span>
+    );
+}
 
 const timeSlots = [
     ['amIn', 'am_in'],
@@ -179,7 +216,7 @@ function PrintableDailyTimeRecord({
                                 <td>{!review && record?.undertimeHours}</td>
                                 <td>{!review && record?.undertimeMinutes}</td>
                                 <td className="break-words">
-                                    {record?.approvedRemark}
+                                    {record?.remarks ?? record?.approvedRemark}
                                     {review && <div>Needs review</div>}
                                 </td>
                             </tr>
@@ -229,6 +266,8 @@ export default function DailyTimeRecordPreview({
     month,
     period,
     periodLabel,
+    summary,
+    importedThrough,
     officialHours,
     mayorName = '',
     mayorSettingsUrl,
@@ -474,16 +513,55 @@ export default function DailyTimeRecordPreview({
                     name={name}
                 />
             )}
+            {summary && (
+                <div className="space-y-3 print:hidden">
+                    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        {(
+                            [
+                                ['Days present', summary.present],
+                                ['On leave', summary.leave],
+                                ['On travel', summary.travel],
+                                ['Absent', summary.absent],
+                            ] as const
+                        ).map(([label, count]) => (
+                            <div
+                                key={label}
+                                className="rounded-md border bg-card p-3"
+                            >
+                                <dt className="text-sm text-muted-foreground">
+                                    {label}
+                                </dt>
+                                <dd className="text-xl font-semibold">
+                                    {count}
+                                </dd>
+                            </div>
+                        ))}
+                    </dl>
+                    {importedThrough && (
+                        <p className="text-sm text-muted-foreground">
+                            Latest imported date {importedThrough}
+                        </p>
+                    )}
+                    <div
+                        aria-label="Remark legend"
+                        className="flex flex-wrap gap-2"
+                    >
+                        {remarkLegend.map(([label]) => (
+                            <RemarkChip key={label} label={label} />
+                        ))}
+                    </div>
+                </div>
+            )}
             {!workspace && search.toolbar}
             <div
                 className={
                     workspace
-                        ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] print:hidden'
+                        ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,44rem)_minmax(0,1fr)] print:hidden'
                         : 'print:hidden'
                 }
             >
                 <div className="overflow-x-auto">
-                    <article className="mx-auto max-w-xl min-w-[26rem] rounded-md border bg-white px-5 py-7 font-[Arial,sans-serif] text-sm leading-tight text-slate-900 sm:px-8">
+                    <article className="mx-auto max-w-xl min-w-[38rem] rounded-md border bg-white px-5 py-7 font-[Arial,sans-serif] text-sm leading-tight text-slate-900 sm:px-8">
                         <p className="text-right">Civil Service Form No. 48</p>
                         <h1 className="my-4 text-center text-xl font-bold">
                             DAILY TIME RECORD
@@ -516,7 +594,10 @@ export default function DailyTimeRecordPreview({
                         >
                             <thead>
                                 <tr>
-                                    {columns.map((column) => (
+                                    {(summary
+                                        ? ['Date', ...columns, 'Source']
+                                        : columns
+                                    ).map((column) => (
                                         <th
                                             key={column}
                                             scope="col"
@@ -528,10 +609,11 @@ export default function DailyTimeRecordPreview({
                                                       : undefined
                                             }
                                             className={
-                                                column === 'Day'
+                                                column === 'Day' ||
+                                                column === 'Date'
                                                     ? 'w-[7%] py-1 whitespace-nowrap'
                                                     : column === 'Remarks'
-                                                      ? 'w-[20%] py-1 whitespace-nowrap'
+                                                      ? 'w-[18%] py-1 whitespace-nowrap'
                                                       : 'py-1 whitespace-nowrap'
                                             }
                                         >
@@ -548,6 +630,10 @@ export default function DailyTimeRecordPreview({
                                         (period !== 'first' || day <= 15) &&
                                         (period !== 'second' || day >= 16);
                                     const review = punchProblems[day];
+                                    if (summary && !inPeriod) return null;
+                                    const date = month
+                                        ? `${month}-${String(day).padStart(2, '0')}`
+                                        : null;
 
                                     return (
                                         <tr
@@ -555,14 +641,28 @@ export default function DailyTimeRecordPreview({
                                             className={
                                                 workspace ||
                                                 search.rows.includes(day)
-                                                    ? `h-6 print:h-[5mm] ${review ? 'bg-amber-100 print:bg-white' : ''}`
+                                                    ? `h-6 print:h-[5mm] ${review || record?.leavePunchReview ? 'bg-amber-100 print:bg-white' : ''}`
                                                     : 'hidden print:table-row print:h-[5mm]'
                                             }
                                         >
+                                            {summary && <td>{date}</td>}
                                             <th
                                                 scope="row"
                                                 className="font-normal"
                                             >
+                                                {date && summary && (
+                                                    <span className="block text-xs">
+                                                        {new Date(
+                                                            date + 'T12:00:00',
+                                                        ).toLocaleDateString(
+                                                            'en-PH',
+                                                            {
+                                                                weekday:
+                                                                    'short',
+                                                            },
+                                                        )}
+                                                    </span>
+                                                )}
                                                 {onSelectDay && inPeriod ? (
                                                     <>
                                                         <button
@@ -637,10 +737,26 @@ export default function DailyTimeRecordPreview({
                                                     record?.undertimeMinutes}
                                             </td>
                                             <td className="break-words">
-                                                {record?.remarks && (
-                                                    <span className="print:hidden">
-                                                        {record.remarks}
-                                                    </span>
+                                                {record?.remarkLabels
+                                                    ? record.remarkLabels.map(
+                                                          (label) => (
+                                                              <RemarkChip
+                                                                  key={label}
+                                                                  label={label}
+                                                              />
+                                                          ),
+                                                      )
+                                                    : record?.remarks}
+                                                {record?.lateMinutes && (
+                                                    <div className="text-xs">
+                                                        {record.lateMinutes} min
+                                                        late
+                                                    </div>
+                                                )}
+                                                {record?.leavePunchReview && (
+                                                    <div className="text-xs font-medium">
+                                                        Check leave punches
+                                                    </div>
                                                 )}
                                                 {review && correctionsUrl && (
                                                     <Link
@@ -663,6 +779,11 @@ export default function DailyTimeRecordPreview({
                                                     </div>
                                                 ))}
                                             </td>
+                                            {summary && (
+                                                <td className="text-xs break-words">
+                                                    {record?.source}
+                                                </td>
+                                            )}
                                         </tr>
                                     );
                                 })}

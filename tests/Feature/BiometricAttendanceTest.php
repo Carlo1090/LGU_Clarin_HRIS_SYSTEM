@@ -80,7 +80,8 @@ test('attendance log uploads reject malformed rows and skip repeated punches on 
     ])->assertSessionHasNoErrors()->assertRedirect();
     $this->assertDatabaseHas('attendance_imports', ['file_name' => 'renamed.dat', 'inserted_count' => 0, 'duplicate_count' => 3]);
     expect(AttendanceImport::query()->where('file_name', 'renamed.dat')->firstOrFail()->recompute_summary)
-        ->toBe(['employees_affected' => 0, 'unlinked_machine_ids' => [15, 7], 'date_range' => ['from' => '2026-10-18', 'to' => '2026-10-19']]);
+        ->toBe(['employees_affected' => 0, 'unlinked_machine_ids' => [15, 7], 'coverage' => ['from' => '2026-10-18', 'to' => '2026-10-19'],
+            'date_range' => ['from' => '2026-10-18', 'to' => '2026-10-19']]);
     $this->assertDatabaseCount('attendance_punches', 3);
     $this->get($url)->assertInertia(fn (Assert $page) => $page
         ->where('latestImport.message', 'No new punches were added. 3 lines were already imported and 2 could not be read.')
@@ -181,7 +182,8 @@ test('an overnight out punch imported separately recomputes the shift start date
     $this->get('/hris/attendance/daily-punches?start_date=2026-11-25&end_date=2026-11-25')
         ->assertInertia(fn (Assert $page) => $page->has('rows.data', 0));
     expect(AttendanceImport::query()->where('file_name', 'night-end.dat')->firstOrFail()->recompute_summary)
-        ->toBe(['employees_affected' => 1, 'unlinked_machine_ids' => [], 'date_range' => ['from' => '2026-11-24', 'to' => '2026-11-25']]);
+        ->toBe(['employees_affected' => 1, 'unlinked_machine_ids' => [], 'coverage' => ['from' => '2026-11-25', 'to' => '2026-11-25'],
+            'date_range' => ['from' => '2026-11-24', 'to' => '2026-11-25']]);
 });
 
 test('attendance log list can filter assigned biometric IDs', function () {
@@ -417,6 +419,7 @@ test('saving or correcting an employee biometric ID links historical and future 
         ->assertJsonPath('records.19', [
             'amIn' => '07:56', 'amOut' => '12:03', 'pmIn' => '12:58', 'pmOut' => '17:10',
             'slotTimes' => ['amIn' => '07:56:00', 'amOut' => '12:03:00', 'pmIn' => '12:58:00', 'pmOut' => '17:10:00'],
+            'remarks' => null, 'remarkLabels' => [], 'source' => null,
         ]);
 
     $this->from('/hris/employees')->patch($lockUrl, ['locked' => true])
@@ -439,7 +442,7 @@ test('saving or correcting an employee biometric ID links historical and future 
         ->and($employee->biometric_verified_by)->toBe($hr->id)
         ->and($employee->biometric_note)->toBe('employee_matching_logs')
         ->and($employee->attendancePunches()->count())->toBe(5);
-    $this->getJson($dtr)->assertJsonMissingPath('records.20.remarks')
+    $this->getJson($dtr)->assertJsonPath('records.20.remarks', null)
         ->assertJsonPath('punchProblems.20', true)
         ->assertJsonPath('punchTimes.20', ['08:00:00']);
 

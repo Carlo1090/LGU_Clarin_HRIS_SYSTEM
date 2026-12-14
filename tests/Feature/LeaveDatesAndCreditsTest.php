@@ -1,5 +1,6 @@
 <?php
 
+use App\Attendance\Services\AttendanceLogParser;
 use App\Attendance\Services\AttendanceRecomputer;
 use App\Leave\LeaveLedger;
 use App\Models\Employee;
@@ -9,6 +10,7 @@ use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -138,7 +140,7 @@ test('dated leave reserves credits, finalizes each date, updates attendance and 
         ->assertJsonPath('days.0.status', 'on_leave')
         ->assertJsonPath('days.0.leave_portion', 'pm');
     $this->actingAs($head)->get('/hris/attendance/dtr/'.$employee->id.'?month=2026-12&period=full')
-        ->assertInertia(fn (Assert $page) => $page->where('records.17.approvedRemark', 'On Leave')->where('records.23.approvedRemark', 'On Leave (PM)'));
+        ->assertInertia(fn (Assert $page) => $page->where('records.17.approvedRemark', 'Leave')->where('records.23.approvedRemark', 'Leave (PM)'));
 
     $this->post("{$record}/cancel", ['date_id' => $dates[1]->id])->assertSessionHasErrors('reason');
     $this->post("{$record}/cancel", ['date_id' => $dates[1]->id, 'reason' => 'Fictional cancellation'])->assertSessionHasNoErrors();
@@ -147,10 +149,11 @@ test('dated leave reserves credits, finalizes each date, updates attendance and 
     $this->assertDatabaseHas('leave_credit_ledger', ['entry' => 'reversal', 'units' => 75, 'leave_application_date_id' => $dates[1]->id]);
     $this->post("{$record}/cancel", ['reason' => 'Fictional remainder'])->assertSessionHasNoErrors();
     expect($leave->refresh()->status)->toBe('cancelled')->and($leave->credit_snapshot)->toBe($snapshot);
-    $this->assertDatabaseCount('audit_logs', 11);
+    expect(DB::table('audit_logs')->where('action', 'like', 'leave.%')->count())->toBe(11)
+        ->and(DB::table('audit_logs')->where('action', 'attendance.dtr_remark_changed')->count())->toBe(4);
 });
 
-test('monetization and terminal leave request credits without creating date rows', function (string $reason) {
+test('monetization and terminal leave record the selection without dates or credit deductions', function (string $reason) {
     $actor = leaveEmployee();
     $officer = leaveActor('HR Office');
     $head = leaveActor('HRMO Head');
@@ -158,16 +161,18 @@ test('monetization and terminal leave request credits without creating date rows
     LeaveLedger::adjust($actor->employee, $head, 'sick', 200, 'Opening demo credits');
 
     $portal = '/hris/portal/my-leave-requests';
-    $this->actingAs($actor)->post($portal, leaveInput('Special Privilege Leave', $reason) + ['credits_requested' => 2.25])
+    $this->actingAs($actor)->post($portal, leaveInput('Special Privilege Leave', $reason))
         ->assertSessionHasNoErrors();
     $leave = LeaveApplication::query()->sole();
     expect($leave->start_date)->toBeNull()->and($leave->end_date)->toBeNull()->and($leave->credit_only)->toBe($reason)
-        ->and(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 0, 'sick' => 75]);
+        ->and($leave->reason)->toBe($reason)->and((float) $leave->days_requested)->toBe(0.0)
+        ->and(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 100, 'sick' => 200]);
     $this->assertDatabaseCount('leave_application_dates', 0);
     $record = "/hris/leave-applications/{$leave->id}";
     $this->actingAs($officer)->post("{$record}/recommend", ['recommendation' => 'approval'])->assertSessionHasNoErrors();
     $this->actingAs($head)->post("{$record}/review", ['decision' => 'approved'])->assertSessionHasNoErrors();
-    expect($leave->refresh()->final_decision['other'])->toBe($reason.' (2.25 credits)');
+    expect($leave->refresh()->final_decision['other'])->toBe($reason);
+    expect(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 100, 'sick' => 200]);
     $this->post("{$record}/cancel", ['reason' => 'Fictional withdrawal'])->assertSessionHasNoErrors();
     expect(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 100, 'sick' => 200]);
 })->with(['Monetization of Leave Credits', 'Terminal Leave']);
@@ -248,4 +253,72 @@ test('HRMO Head manages holidays and adds only reasoned adjustments', function (
     $this->post($base.'/adjustments', array_replace($adjust, ['days' => -3, 'reason' => 'Fictional subtraction']))->assertSessionHasErrors('days');
     expect(LeaveLedger::balances($actor->employee_id)['sick'])->toBe(275);
     $this->assertDatabaseHas('audit_logs', ['action' => 'leave.adjusted', 'user_id' => $head->id]);
+});
+test('DTR combines approvals and recalculates import coverage and cancellation', function () {
+    $actor = leaveEmployee();
+    $officer = leaveActor('HR Office');
+    $head = leaveActor('HRMO Head');
+    $employee = $actor->employee;
+    $employee->forceFill(['biometric_id' => 15])->save();
+    $dtr = "/hris/attendance/dtr/{$employee->id}?month=2026-11&period=full";
+    DB::table('attendance_holidays')->insert(['date' => '2026-11-06', 'name' => 'Fictional holiday']);
+    $leaveType = LeaveType::query()->where('name', 'Special Privilege Leave')->firstOrFail();
+    $application = $employee->leaveApplications()->create([
+        'leave_type_id' => $leaveType->id, 'filing_date' => '2026-12-01',
+        'start_date' => '2026-11-02', 'end_date' => '2026-11-05',
+        'days_requested' => 3.5, 'reason' => 'Within the Philippines', 'status' => 'pending',
+    ]);
+    $rows = collect(['02' => 'whole', '03' => 'whole', '04' => 'am', '05' => 'whole'])
+        ->map(fn ($portion, $day) => $application->dates()->create(['date' => '2026-11-'.$day, 'portion' => $portion, 'status' => 'pending', 'credit_source' => 'none']));
+    $travel = $employee->travelOrders()->create([
+        'travel_order_no' => 'DEMO-TO-1', 'departure_date' => '2026-11-03', 'return_date' => '2026-11-06',
+        'destination' => 'Fictional City', 'purpose' => 'Demo travel', 'status' => 'pending',
+    ]);
+
+    $this->actingAs($head)->getJson($dtr)->assertOk()
+        ->assertJsonPath('records.2.remarks', null)->assertJsonPath('records.3.remarks', null)
+        ->assertJsonPath('records.6.remarks', 'Holiday')->assertJsonPath('records.7.remarks', 'Weekend')
+        ->assertJsonPath('summary.absent', 0);
+
+    $record = "/hris/leave-applications/{$application->id}";
+    $this->actingAs($officer)->post("{$record}/recommend", ['recommendation' => 'approval'])->assertSessionHasNoErrors();
+    $this->actingAs($head)->post("{$record}/review", ['dates' => $rows->map(fn ($day) => [
+        'id' => $day->id, 'status' => $day->date === '2026-11-05' ? 'rejected' : 'approved',
+        'reason' => 'Fictional decision',
+    ])->values()->all()])->assertSessionHasNoErrors();
+    $travel->update(['status' => 'approved']);
+    $this->getJson($dtr)->assertJsonPath('records.2.remarks', 'Leave')
+        ->assertJsonPath('records.3.remarks', 'Leave / Travel')
+        ->assertJsonPath('records.4.remarks', 'Leave (AM) / Travel')
+        ->assertJsonPath('records.5.remarks', 'Travel')
+        ->assertJsonPath('records.6.remarks', 'Holiday')
+        ->assertJsonPath('summary.absent', 0);
+
+    $travel->update(['status' => 'cancelled']);
+    $this->getJson($dtr)->assertJsonPath('records.5.remarks', null);
+    $logs = [
+        "15\t2026-11-03 08:00:00\t1\t0\t1\t0",
+        "15\t2026-11-04 13:12:00\t1\t0\t1\t0",
+        "15\t2026-11-04 16:48:00\t1\t0\t1\t0",
+        "17\t2026-11-06 08:00:00\t1\t0\t1\t0",
+    ];
+    $batch = app(AttendanceLogParser::class)->import(
+        UploadedFile::fake()->createWithContent('fictional.dat', implode("\n", $logs)), $head,
+    );
+    $this->getJson($dtr)->assertJsonPath('records.2.remarks', 'Leave')
+        ->assertJsonPath('records.3.remarks', 'Leave')->assertJsonPath('records.3.leavePunchReview', true)
+        ->assertJsonPath('punchTimes.3', ['08:00:00'])
+        ->assertJsonPath('records.4.remarks', 'Leave (AM) / Late / Undertime')
+        ->assertJsonPath('records.4.lateMinutes', 12)->assertJsonPath('records.4.undertimeMinutes', 12)
+        ->assertJsonPath('records.5.remarks', 'Absent')->assertJsonPath('records.9.remarks', null)
+        ->assertJsonPath('summary.absent', 1)->assertJsonPath('importedThrough', '2026-11-06');
+    SystemSetting::query()->where('key', 'attendance.dtr_flag_leave_with_punches')->update(['value' => 'false']);
+    $this->getJson($dtr)->assertJsonMissingPath('records.3.leavePunchReview');
+    $this->post("{$record}/cancel", ['date_id' => $rows['02']->id, 'reason' => 'Fictional cancellation'])->assertSessionHasNoErrors();
+    $this->getJson($dtr)->assertJsonPath('records.2.remarks', null)->assertJsonPath('summary.absent', 1);
+    $batch->update(['recompute_summary' => ['date_range' => ['from' => '2026-11-02', 'to' => '2026-11-06']]]);
+    $this->getJson($dtr)->assertJsonPath('records.2.remarks', null)->assertJsonPath('summary.absent', 1);
+    $batch->forceFill(['excluded_at' => now()])->save();
+    $this->getJson($dtr)->assertJsonPath('records.5.remarks', null)->assertJsonPath('summary.absent', 0);
+    expect(DB::table('audit_logs')->where('action', 'attendance.dtr_remark_changed')->count())->toBe(10);
 });

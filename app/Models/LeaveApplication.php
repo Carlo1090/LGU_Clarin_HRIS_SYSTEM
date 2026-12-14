@@ -12,7 +12,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property list<string>|null $working_dates
  * @property array<string, array{total: float|int, less: float|int, balance: float|int}>|null $credit_snapshot
  * @property array{paid: float|int, unpaid: float|int, other: ?string, reasons: list<string>}|null $final_decision
- * @property array{vacation: int, sick: int}|null $credit_only_allocation
  */
 class LeaveApplication extends Model
 {
@@ -27,14 +26,14 @@ class LeaveApplication extends Model
         'employee_id', 'leave_type_id', 'start_date', 'end_date', 'days_requested', 'reason', 'commutation',
         'status', 'approved_by', 'working_dates', 'filing_date', 'late_filed', 'filed_on_behalf_by', 'recommended_by',
         'recommendation', 'recommendation_remarks', 'credit_only', 'inclusive_dates',
-        'short_dates', 'credit_snapshot', 'final_decision', 'credit_only_allocation',
+        'short_dates', 'credit_snapshot', 'final_decision',
     ];
 
     protected function casts(): array
     {
         return [
             'commutation' => 'boolean', 'late_filed' => 'boolean', 'working_dates' => 'array',
-            'credit_snapshot' => 'array', 'final_decision' => 'array', 'credit_only_allocation' => 'array',
+            'credit_snapshot' => 'array', 'final_decision' => 'array',
         ];
     }
 

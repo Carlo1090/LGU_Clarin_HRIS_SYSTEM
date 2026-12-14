@@ -140,7 +140,7 @@ class PortalController extends Controller
                 $leaveRequests?->through(fn (LeaveApplication $row) => [
                     $row->leaveType?->name,
                     $row->credit_only ?? $row->short_dates ?? implode(' – ', array_filter([$row->start_date, $row->end_date])),
-                    $row->days_requested, $row->status, $row->id,
+                    $row->credit_only ? null : $row->days_requested, $row->status, $row->id,
                 ])],
             default => abort(403),
         };

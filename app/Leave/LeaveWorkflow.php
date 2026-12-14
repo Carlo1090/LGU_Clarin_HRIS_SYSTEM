@@ -2,6 +2,7 @@
 
 namespace App\Leave;
 
+use App\Attendance\Services\DtrRemarks;
 use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\LeaveApplication;
@@ -16,6 +17,8 @@ use Illuminate\Validation\ValidationException;
 class LeaveWorkflow
 {
     public const CREDIT_ONLY = ['Monetization of Leave Credits', 'Terminal Leave'];
+
+    public const STUDY_OPTIONS = ['Completion of Master’s Degree', 'BAR/Board Examination Review'];
 
     /** @param array<string, mixed> $data */
     public function submit(Employee $employee, User $actor, array $data, bool $onBehalf): LeaveApplication
@@ -37,18 +40,8 @@ class LeaveWorkflow
             $used = ['vacation' => 0, 'sick' => 0];
             $allocation = [];
 
-            if ($creditOnly) {
-                $units = (int) round($data['credits_requested'] * 100);
-                $sources = $source === 'none' ? LeaveLedger::SOURCES : [$source];
-                $unfunded = $units;
-                foreach ($sources as $account) {
-                    $used[$account] = min(max(0, $balances[$account]), $unfunded);
-                    $unfunded -= $used[$account];
-                }
-                if ($unfunded > 0) {
-                    throw ValidationException::withMessages(['credits_requested' => 'The requested credits exceed the available balance.']);
-                }
-            } else {
+            $units = 0;
+            if ($creditOnly === null) {
                 $from = $rows[0]['date'];
                 $to = $rows[count($rows) - 1]['date'];
                 $holidays = LeaveCalendar::holidays($from, $to);
@@ -86,18 +79,13 @@ class LeaveWorkflow
                 'status' => 'pending', 'filing_date' => $filed, 'late_filed' => $filed < $today,
                 'filed_on_behalf_by' => $onBehalf ? $actor->id : null, 'credit_only' => $creditOnly,
                 'inclusive_dates' => $dates['inclusive'], 'short_dates' => $dates['short'],
-                'credit_snapshot' => self::snapshot($balances, $used), 'credit_only_allocation' => $creditOnly ? $used : null,
+                'credit_snapshot' => self::snapshot($balances, $used),
             ]);
 
             foreach ($allocation as $row) {
                 $day = $leave->dates()->create($row);
                 if ($day->held_units > 0) {
                     LeaveLedger::post($employee->id, $source, 'hold', -$day->held_units, $actor, $leave, $day);
-                }
-            }
-            if ($creditOnly) {
-                foreach (array_filter($used) as $account => $amount) {
-                    LeaveLedger::post($employee->id, $account, 'hold', -$amount, $actor, $leave);
                 }
             }
             self::audit($actor, 'submitted', $leave);
@@ -164,26 +152,24 @@ class LeaveWorkflow
                 throw ValidationException::withMessages(['decision' => 'This historical request has no verified date rows. Refile it with the confirmed dates.']);
             }
 
+            $previousRemarks = $this->dtrRemarks($entry);
             $before = LeaveLedger::balances($entry->employee_id);
             $less = ['vacation' => 0, 'sick' => 0];
             $decision = ['paid' => 0, 'unpaid' => 0, 'other' => null, 'reasons' => []];
             $approved = false;
             if ($entry->credit_only) {
                 if (! isset($data['decision'])) {
-                    throw ValidationException::withMessages(['decision' => 'Choose a decision for the credit request.']);
+                    throw ValidationException::withMessages(['decision' => 'Choose a decision for the application.']);
                 }
                 $approved = $data['decision'] === 'approved';
                 $reason = $data['reason'] ?? null;
                 $this->requireRejectionReason($approved, $reason);
-                foreach (array_filter($entry->credit_only_allocation ?? []) as $source => $units) {
+                foreach (LeaveLedger::undatedDebits($entry) as $source => $units) {
                     $before[$source] += $units;
-                    $this->resolveHold($entry, $actor, $source, $units, $approved, null, $reason);
-                    if ($approved) {
-                        $less[$source] += $units;
-                    }
+                    LeaveLedger::post($entry->employee_id, $source, 'release', $units, $actor, $entry);
                 }
                 if ($approved) {
-                    $decision['other'] = $entry->credit_only.' ('.(float) $entry->days_requested.' credits)';
+                    $decision['other'] = $entry->credit_only;
                 } else {
                     $decision['reasons'][] = $reason;
                 }
@@ -224,6 +210,7 @@ class LeaveWorkflow
                 'credit_snapshot' => self::snapshot($before, $less), 'final_decision' => $decision,
             ]);
             self::audit($actor, 'finalized', $entry, ['status' => $entry->status]);
+            DtrRemarks::auditChanges($entry, $entry->employee_id, $actor->id, $previousRemarks, $this->dtrRemarks($entry));
         }, 3);
     }
 
@@ -237,9 +224,10 @@ class LeaveWorkflow
                 throw ValidationException::withMessages(['reason' => 'This application cannot be cancelled without reconciling its historical decision.']);
             }
 
+            $previousRemarks = $this->dtrRemarks($entry);
             if ($entry->credit_only) {
                 abort_if($dateId !== null, 404);
-                foreach (array_filter($entry->credit_only_allocation ?? []) as $source => $units) {
+                foreach (LeaveLedger::undatedDebits($entry) as $source => $units) {
                     LeaveLedger::post($entry->employee_id, $source, $entry->status === 'approved' ? 'reversal' : 'release', $units, $actor, $entry, reason: $reason);
                 }
             } elseif ($entry->filing_date !== null) {
@@ -263,7 +251,18 @@ class LeaveWorkflow
                 $entry->update(['status' => 'cancelled']);
             }
             self::audit($actor, 'cancelled', $entry, ['date_id' => $dateId, 'reason' => $reason]);
+            DtrRemarks::auditChanges($entry, $entry->employee_id, $actor->id, $previousRemarks, $this->dtrRemarks($entry));
         }, 3);
+    }
+
+    /** @return array<string, list<string>> */
+    private function dtrRemarks(LeaveApplication $leave): array
+    {
+        if ($leave->start_date === null || $leave->end_date === null) {
+            return [];
+        }
+
+        return DtrRemarks::approvedLabels($leave->employee, $leave->start_date, $leave->end_date);
     }
 
     private function lock(LeaveApplication $leave, User $actor): LeaveApplication

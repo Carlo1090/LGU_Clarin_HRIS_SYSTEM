@@ -361,7 +361,8 @@ function LeaveFormPreview({
                                                             detail.toLowerCase() +
                                                             ')'}
                                                     {draft?.reason === label &&
-                                                        draft.reasonDetails && (
+                                                        draft.reasonDetails &&
+                                                        detail && (
                                                             <strong className="ml-1 wrap-anywhere whitespace-pre-wrap">
                                                                 {
                                                                     draft.reasonDetails
@@ -386,10 +387,7 @@ function LeaveFormPreview({
                     <div className="grid grid-cols-2 divide-x divide-black border-t border-black">
                         <section className="space-y-2 p-2">
                             <h5 className="font-bold">
-                                6.C{' '}
-                                {draft?.creditOnly
-                                    ? 'NUMBER OF CREDITS APPLIED FOR'
-                                    : 'NUMBER OF WORKING DAYS APPLIED FOR'}
+                                6.C NUMBER OF WORKING DAYS APPLIED FOR
                             </h5>
                             <p className="border-b border-black px-1 font-semibold">
                                 {draft ? draft.daysRequested : '3 days'}

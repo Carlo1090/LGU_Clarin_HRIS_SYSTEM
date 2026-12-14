@@ -165,6 +165,7 @@ test('August Form 48 flags irregular punch days outside approved leave', functio
         ->where('hasSchedule', false)
         ->has('punchTimes', 9)
         ->where('workspace.reviewDays', [
+            '2026-08-17' => 'leave_with_punches',
             '2026-08-19' => 'incomplete',
             '2026-08-24' => 'incomplete',
             '2026-08-26' => 'incomplete',
@@ -177,8 +178,8 @@ test('August Form 48 flags irregular punch days outside approved leave', functio
         ->missing('reviewSlots.18')
         ->where('records.17.amIn', '07:32')
         ->missing('punchProblems.17')
-        ->where('records.17.approvedRemark', 'VL')
-        ->missing('records.19.remarks')
+        ->where('records.17.approvedRemark', 'Leave')
+        ->where('records.19.remarks', null)
         ->missing('records.26.approvedRemark')
         ->where('records.18.slotTimes.amIn', '07:32:10')
         ->where('records.18.pmOut', '16:23'));

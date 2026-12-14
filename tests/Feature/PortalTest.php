@@ -207,14 +207,15 @@ test('DTR preview returns the selected cutoff and respects attendance access', f
         ->assertInertia(fn (Assert $page) => $page
             ->component('hris/daily-time-record')
             ->where('periodLabel', 'October 16–31, 2026')
-            ->has('records', 1)
+            ->missing('records.15')
+            ->where('records.17.remarks', 'Weekend')
             ->where('records.16.amIn', '07:35')
             ->where('records.16.pmOut', null)
-            ->where('records.16.remarks', 'On leave'));
+            ->where('records.16.remarks', null));
     $this->getJson($url)
         ->assertOk()
         ->assertJsonPath('period', 'second')
-        ->assertJsonCount(1, 'records')
+        ->assertJsonMissingPath('records.15')
         ->assertJsonPath('records.16.amIn', '07:35');
     $this->getJson("/hris/attendance/dtr/{$employee->id}?period=invalid")
         ->assertUnprocessable()
@@ -237,7 +238,8 @@ test('DTR preview returns the selected cutoff and respects attendance access', f
             ->where('period', 'second')
             ->where('workspace.employeeNumber', $employee->employee_number)
             ->has('workspace.reviewDays', 0)
-            ->has('records', 1));
+            ->where('records.17.remarks', 'Weekend')
+            ->missing('records.15'));
 });
 
 test('the DTR demo route is absent', function () {

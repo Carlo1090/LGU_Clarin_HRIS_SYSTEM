@@ -23,6 +23,15 @@ class LeaveLedger
         return ['vacation' => (int) $balances->get('vacation'), 'sick' => (int) $balances->get('sick')];
     }
 
+    /** @return array<string, int> */
+    public static function undatedDebits(LeaveApplication $leave): array
+    {
+        return DB::table('leave_credit_ledger')->where('leave_application_id', $leave->id)
+            ->whereNull('leave_application_date_id')->groupBy('source')->havingRaw('SUM(units) < 0')
+            ->selectRaw('source, -SUM(units) as debit')->pluck('debit', 'source')
+            ->map(fn ($units) => (int) $units)->all();
+    }
+
     /** @return Paginator<array-key, array{string, string, string, ?string, float|int, float|int}> */
     public static function history(int $employee): Paginator
     {

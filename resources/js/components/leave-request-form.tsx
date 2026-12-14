@@ -119,7 +119,6 @@ export default function LeaveRequestForm({
         reason: '',
         reason_details: '',
         filing_date: filingDate,
-        credits_requested: '',
         dates: [] as LeaveDate[],
         allow_unpaid: false,
         commutation: false,
@@ -137,26 +136,13 @@ export default function LeaveRequestForm({
     const type = types.find(({ id }) => String(id) === form.data.leave_type_id);
     const creditOnly = creditOnlyReasons.includes(form.data.reason);
     const source = type?.credit_source ?? 'none';
-    const requested = creditOnly
-        ? Math.round(Number(form.data.credits_requested) * 100)
-        : Math.round(quote.days * 100);
+    const requested = creditOnly ? 0 : Math.round(quote.days * 100);
     const charged: Balances = { vacation: 0, sick: 0 };
     if (source !== 'none')
         charged[source] = Math.min(
             Math.max(0, quote.balances[source]),
             Math.max(0, requested),
         );
-    if (creditOnly && source === 'none') {
-        charged.vacation = Math.min(
-            Math.max(0, quote.balances.vacation),
-            Math.max(0, requested),
-        );
-        charged.sick = Math.min(
-            Math.max(0, quote.balances.sick),
-            Math.max(0, requested - charged.vacation),
-        );
-    }
-
     useEffect(() => {
         if (!employeeId) return;
         const controller = new AbortController();
@@ -224,9 +210,7 @@ export default function LeaveRequestForm({
               ),
               leaveType: type?.name ?? '',
               inclusiveDates: creditOnly ? '' : quote.inclusive,
-              daysRequested: creditOnly
-                  ? form.data.credits_requested
-                  : String(quote.days),
+              daysRequested: creditOnly ? '' : String(quote.days),
               reason: form.data.reason,
               reasonDetails: form.data.reason_details,
               commutation: form.data.commutation,
@@ -433,32 +417,31 @@ export default function LeaveRequestForm({
                                                 />
                                                 {label}
                                             </label>
-                                            <Input
-                                                aria-label={
-                                                    label +
-                                                    ' ' +
-                                                    (detail || 'details')
-                                                }
-                                                placeholder={
-                                                    detail ||
-                                                    'Details (optional)'
-                                                }
-                                                className="ml-6 w-[calc(100%-1.5rem)]"
-                                                disabled={!selected}
-                                                maxLength={1900}
-                                                value={
-                                                    selected
-                                                        ? form.data
-                                                              .reason_details
-                                                        : ''
-                                                }
-                                                onChange={(event) =>
-                                                    form.setData(
-                                                        'reason_details',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                            />
+                                            {detail && (
+                                                <Input
+                                                    aria-label={
+                                                        label +
+                                                        ' ' +
+                                                        (detail || 'details')
+                                                    }
+                                                    placeholder={detail}
+                                                    className="ml-6 w-[calc(100%-1.5rem)]"
+                                                    disabled={!selected}
+                                                    maxLength={1900}
+                                                    value={
+                                                        selected
+                                                            ? form.data
+                                                                  .reason_details
+                                                            : ''
+                                                    }
+                                                    onChange={(event) =>
+                                                        form.setData(
+                                                            'reason_details',
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                />
+                                            )}
                                         </div>
                                     );
                                 })}
@@ -469,235 +452,209 @@ export default function LeaveRequestForm({
             </fieldset>
 
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
-                <fieldset
-                    className="space-y-3 rounded-lg border p-4"
-                    disabled={!applicant}
-                    id="leave-dates"
-                    tabIndex={-1}
-                >
-                    <legend className="px-1 text-sm font-semibold">
-                        {creditOnly ? 'Credits requested' : 'Leave dates'}
-                    </legend>
-                    {creditOnly ? (
-                        <>
-                            <label className="grid gap-1 text-sm">
-                                Number of credits
-                                <Input
-                                    type="number"
-                                    min="0.01"
-                                    max="10000"
-                                    step="0.01"
-                                    required
-                                    value={form.data.credits_requested}
-                                    onChange={(event) =>
-                                        form.setData(
-                                            'credits_requested',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                            </label>
-                            <p className="text-sm text-muted-foreground">
-                                HR review is required for this credit request.
-                            </p>
-                        </>
-                    ) : (
-                        <>
-                            <div className="flex flex-wrap gap-2">
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => {
-                                        setEditor('range');
-                                        setFrom('');
-                                        setTo('');
-                                    }}
-                                >
-                                    Add date range
-                                </Button>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => {
-                                        setEditor('single');
-                                        setFrom('');
-                                        setTo('');
-                                    }}
-                                >
-                                    Add single day
-                                </Button>
-                            </div>
-                            {editor && (
-                                <div className="flex flex-wrap items-end gap-2 rounded-lg bg-muted/60 p-3">
+                {!creditOnly && (
+                    <fieldset
+                        className="space-y-3 rounded-lg border p-4"
+                        disabled={!applicant}
+                        id="leave-dates"
+                        tabIndex={-1}
+                    >
+                        <legend className="px-1 text-sm font-semibold">
+                            Leave dates
+                        </legend>
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                    setEditor('range');
+                                    setFrom('');
+                                    setTo('');
+                                }}
+                            >
+                                Add date range
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                    setEditor('single');
+                                    setFrom('');
+                                    setTo('');
+                                }}
+                            >
+                                Add single day
+                            </Button>
+                        </div>
+                        {editor && (
+                            <div className="flex flex-wrap items-end gap-2 rounded-lg bg-muted/60 p-3">
+                                <label className="grid gap-1 text-sm">
+                                    {editor === 'range' ? 'From' : 'Date'}
+                                    <Input
+                                        type="date"
+                                        value={from}
+                                        onChange={(event) =>
+                                            setFrom(event.target.value)
+                                        }
+                                    />
+                                </label>
+                                {editor === 'range' && (
                                     <label className="grid gap-1 text-sm">
-                                        {editor === 'range' ? 'From' : 'Date'}
+                                        To
                                         <Input
                                             type="date"
-                                            value={from}
+                                            min={from}
+                                            value={to}
                                             onChange={(event) =>
-                                                setFrom(event.target.value)
+                                                setTo(event.target.value)
                                             }
                                         />
                                     </label>
-                                    {editor === 'range' && (
-                                        <label className="grid gap-1 text-sm">
-                                            To
-                                            <Input
-                                                type="date"
-                                                min={from}
-                                                value={to}
-                                                onChange={(event) =>
-                                                    setTo(event.target.value)
-                                                }
-                                            />
-                                        </label>
-                                    )}
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        disabled={
-                                            checking ||
-                                            !from ||
-                                            (editor === 'range' &&
-                                                (!to || to < from))
-                                        }
-                                        onClick={() =>
-                                            void checkDates(quote.dates, {
-                                                from,
-                                                to:
-                                                    editor === 'range'
-                                                        ? to
-                                                        : from,
-                                            })
-                                        }
-                                    >
-                                        Add dates
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="ghost"
-                                        onClick={() => setEditor(null)}
-                                    >
-                                        Close
-                                    </Button>
-                                </div>
-                            )}
-                            {Object.keys(quote.skipped).length > 0 && (
-                                <details
-                                    open
-                                    className="rounded-lg border p-3 text-sm"
-                                >
-                                    <summary>
-                                        Skipped dates (
-                                        {Object.keys(quote.skipped).length})
-                                    </summary>
-                                    <ul className="mt-2 max-h-40 space-y-1 overflow-auto">
-                                        {Object.entries(quote.skipped).map(
-                                            ([date, why]) => (
-                                                <li key={date}>
-                                                    {date} · {why}
-                                                </li>
-                                            ),
-                                        )}
-                                    </ul>
-                                </details>
-                            )}
-                            {quote.dates.map((day) => (
-                                <div
-                                    key={day.date}
-                                    className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 text-sm"
-                                >
-                                    <time dateTime={day.date}>{day.date}</time>
-                                    <select
-                                        className={fieldClass}
-                                        aria-label={day.date + ' portion'}
-                                        value={day.portion}
-                                        disabled={checking}
-                                        onChange={(event) => {
-                                            const portion = event.target
-                                                .value as LeaveDate['portion'];
-                                            void checkDates(
-                                                quote.dates.map((row) =>
-                                                    row.date === day.date
-                                                        ? { ...row, portion }
-                                                        : row,
-                                                ),
-                                            );
-                                        }}
-                                    >
-                                        <option value="whole">Whole day</option>
-                                        <option value="am">AM</option>
-                                        <option value="pm">PM</option>
-                                    </select>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        disabled={checking}
-                                        aria-label={'Remove ' + day.date}
-                                        onClick={() =>
-                                            void checkDates(
-                                                quote.dates.filter(
-                                                    ({ date }) =>
-                                                        date !== day.date,
-                                                ),
-                                            )
-                                        }
-                                    >
-                                        Remove
-                                    </Button>
-                                </div>
-                            ))}
-                            <div className="grid gap-1 text-sm">
-                                <span>Working days requested</span>
-                                <output
-                                    aria-label="Working days requested"
-                                    className="font-semibold"
-                                >
-                                    {quote.days}
-                                </output>
-                                <p>
-                                    <span className="text-muted-foreground">
-                                        Inclusive dates
-                                    </span>{' '}
-                                    {quote.inclusive || '—'}
-                                </p>
-                                {quote.dates.length === 0 && !dateError && (
-                                    <p className="text-muted-foreground">
-                                        {applicant
-                                            ? 'Add at least one leave date before submitting.'
-                                            : 'Select an employee to add leave dates.'}
-                                    </p>
                                 )}
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={
+                                        checking ||
+                                        !from ||
+                                        (editor === 'range' &&
+                                            (!to || to < from))
+                                    }
+                                    onClick={() =>
+                                        void checkDates(quote.dates, {
+                                            from,
+                                            to: editor === 'range' ? to : from,
+                                        })
+                                    }
+                                >
+                                    Add dates
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setEditor(null)}
+                                >
+                                    Close
+                                </Button>
                             </div>
-                            {source !== 'none' && (
-                                <label className="flex items-start gap-2 text-sm">
-                                    <input
-                                        type="checkbox"
-                                        className="mt-0.5 size-4 accent-primary"
-                                        checked={form.data.allow_unpaid}
-                                        onChange={(event) =>
-                                            form.setData(
-                                                'allow_unpaid',
-                                                event.target.checked,
-                                            )
-                                        }
-                                    />
-                                    Allow Leave Without Pay for days or portions
-                                    beyond my available credits
-                                </label>
+                        )}
+                        {Object.keys(quote.skipped).length > 0 && (
+                            <details
+                                open
+                                className="rounded-lg border p-3 text-sm"
+                            >
+                                <summary>
+                                    Skipped dates (
+                                    {Object.keys(quote.skipped).length})
+                                </summary>
+                                <ul className="mt-2 max-h-40 space-y-1 overflow-auto">
+                                    {Object.entries(quote.skipped).map(
+                                        ([date, why]) => (
+                                            <li key={date}>
+                                                {date} · {why}
+                                            </li>
+                                        ),
+                                    )}
+                                </ul>
+                            </details>
+                        )}
+                        {quote.dates.map((day) => (
+                            <div
+                                key={day.date}
+                                className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 text-sm"
+                            >
+                                <time dateTime={day.date}>{day.date}</time>
+                                <select
+                                    className={fieldClass}
+                                    aria-label={day.date + ' portion'}
+                                    value={day.portion}
+                                    disabled={checking}
+                                    onChange={(event) => {
+                                        const portion = event.target
+                                            .value as LeaveDate['portion'];
+                                        void checkDates(
+                                            quote.dates.map((row) =>
+                                                row.date === day.date
+                                                    ? { ...row, portion }
+                                                    : row,
+                                            ),
+                                        );
+                                    }}
+                                >
+                                    <option value="whole">Whole day</option>
+                                    <option value="am">AM</option>
+                                    <option value="pm">PM</option>
+                                </select>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={checking}
+                                    aria-label={'Remove ' + day.date}
+                                    onClick={() =>
+                                        void checkDates(
+                                            quote.dates.filter(
+                                                ({ date }) => date !== day.date,
+                                            ),
+                                        )
+                                    }
+                                >
+                                    Remove
+                                </Button>
+                            </div>
+                        ))}
+                        <div className="grid gap-1 text-sm">
+                            <span>Working days requested</span>
+                            <output
+                                aria-label="Working days requested"
+                                className="font-semibold"
+                            >
+                                {quote.days}
+                            </output>
+                            <p>
+                                <span className="text-muted-foreground">
+                                    Inclusive dates
+                                </span>{' '}
+                                {quote.inclusive || '—'}
+                            </p>
+                            {quote.dates.length === 0 && !dateError && (
+                                <p className="text-muted-foreground">
+                                    {applicant
+                                        ? 'Add at least one leave date before submitting.'
+                                        : 'Select an employee to add leave dates.'}
+                                </p>
                             )}
-                        </>
-                    )}
-                    {dateError && (
-                        <p role="alert" className="text-sm text-destructive">
-                            {dateError}
-                        </p>
-                    )}
-                </fieldset>
+                        </div>
+                        {source !== 'none' && (
+                            <label className="flex items-start gap-2 text-sm">
+                                <input
+                                    type="checkbox"
+                                    className="mt-0.5 size-4 accent-primary"
+                                    checked={form.data.allow_unpaid}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'allow_unpaid',
+                                            event.target.checked,
+                                        )
+                                    }
+                                />
+                                Allow Leave Without Pay for days or portions
+                                beyond my available credits
+                            </label>
+                        )}
+                        {dateError && (
+                            <p
+                                role="alert"
+                                className="text-sm text-destructive"
+                            >
+                                {dateError}
+                            </p>
+                        )}
+                    </fieldset>
+                )}
 
                 {applicant && (
                     <aside className="rounded-lg border bg-muted/30 p-4">

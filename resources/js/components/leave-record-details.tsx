@@ -203,7 +203,7 @@ export default function LeaveRecordDetails({
                                 </h3>
                                 {record.creditOnly ? (
                                     <Decision
-                                        label="Credit request decision"
+                                        label="Application decision"
                                         value={finalize.data.decision}
                                         reason={finalize.data.reason}
                                         setValue={(value) =>

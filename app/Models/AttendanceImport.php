@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * @property array{employees_affected?: int, unlinked_machine_ids?: list<int>, date_range?: array{from: string, to: string}|null}|null $recompute_summary
+ * @property array{employees_affected?: int, unlinked_machine_ids?: list<int>, coverage?: array{from: string, to: string}|null, date_range?: array{from: string, to: string}|null}|null $recompute_summary
  */
 class AttendanceImport extends Model
 {

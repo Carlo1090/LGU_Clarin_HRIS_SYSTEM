@@ -666,6 +666,7 @@ class HrisResourceController extends Controller
                 + ($resource === 'employees' ? ['work_schedule' => $scheduleLabels->get($record->getKey())] : [])
                 + ($record instanceof LeaveApplication ? [
                     'short_dates' => $record->credit_only ?? $record->short_dates ?? implode(' – ', array_filter([$record->start_date, $record->end_date])),
+                    'days_requested' => $record->credit_only ? null : $record->days_requested,
                     'recommendation_remarks' => ! empty($record->final_decision['reasons'])
                         ? implode(' / ', $record->final_decision['reasons'])
                         : ($record->recommendation_remarks ?? ($record->recommendation ? 'For '.$record->recommendation : null)),

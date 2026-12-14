@@ -48,14 +48,16 @@ class LeaveForm
                 : ($leave->created_at?->copy()->setTimezone('Asia/Manila')->format('F j, Y') ?? ''),
             'leaveType' => $leave->leaveType->name,
             'inclusiveDates' => $leave->inclusive_dates ?? implode(' – ', array_filter([$leave->start_date, $leave->end_date])),
-            'daysRequested' => (string) (float) $leave->days_requested,
-            'reason' => $leave->reason,
+            'daysRequested' => $leave->credit_only ? '' : (string) (float) $leave->days_requested,
+            'reason' => self::displayReason($leave->reason),
             'commutation' => (bool) $leave->commutation,
             'dates' => $leave->dates->map(fn ($date) => $date->only('id', 'date', 'portion', 'status', 'reason', 'cancellation_reason', 'paid_units'))->values(),
             'credits' => $leave->credit_snapshot,
             'recommendation' => $leave->recommendation,
             'recommendationRemarks' => $leave->recommendation_remarks,
-            'decision' => $leave->final_decision,
+            'decision' => $leave->credit_only && isset($leave->final_decision['other'])
+                ? array_replace($leave->final_decision, ['other' => $leave->credit_only])
+                : $leave->final_decision,
             'creditOnly' => (bool) $leave->credit_only,
             'filedOnBehalf' => $leave->filed_on_behalf_by !== null,
             'lateFiled' => $leave->late_filed,
@@ -64,5 +66,16 @@ class LeaveForm
             'canFinalize' => $head && ! $isFiler && $pending && $leave->recommended_by !== null && $leave->recommended_by !== $actor->id && $leave->filing_date !== null,
             'canCancel' => $head && ($pending || ($leave->status === 'approved' && $leave->filing_date !== null)),
         ];
+    }
+
+    private static function displayReason(?string $reason): ?string
+    {
+        foreach ([...LeaveWorkflow::CREDIT_ONLY, ...LeaveWorkflow::STUDY_OPTIONS] as $option) {
+            if (str_starts_with($reason ?? '', $option.' - ')) {
+                return $option;
+            }
+        }
+
+        return $reason;
     }
 }
