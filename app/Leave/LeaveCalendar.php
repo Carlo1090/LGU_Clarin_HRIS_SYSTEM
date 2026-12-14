@@ -33,7 +33,9 @@ class LeaveCalendar
             ->where('status', 'approved')->whereBetween('date', [$from, $to])
             ->whereHas('application', fn ($query) => $query->whereIn('employee_id', $employees))->get();
         foreach ($rows as $row) {
-            $dates[$row->application->employee_id][$row->date] = $row->portion;
+            $employeeId = $row->application->employee_id;
+            $previous = $dates[$employeeId][$row->date] ?? $row->portion;
+            $dates[$employeeId][$row->date] = $previous === $row->portion ? $row->portion : 'whole';
         }
 
         foreach (LeaveApplication::query()->whereIn('employee_id', $employees)->whereNull('filing_date')
@@ -83,13 +85,14 @@ class LeaveCalendar
         }
 
         $holidays = $bridge ? self::holidays($rows[0]['date'], $rows[array_key_last($rows)]['date']) : collect();
+        $workingWeekdays = $bridge ? LeaveSettings::workingWeekdays() : [];
         $runs = [];
         foreach ($rows as $row) {
             $date = Carbon::parse($row['date']);
             $key = array_key_last($runs);
             $run = $key === null ? null : $runs[$key];
             if ($row['portion'] === 'whole' && $run !== null && $run['portion'] === 'whole'
-                && self::nextDay($run['end'], $holidays, $bridge)->eq($date)) {
+                && self::nextDay($run['end'], $holidays, $workingWeekdays)->eq($date)) {
                 $runs[$key]['end'] = $date;
 
                 continue;
@@ -128,11 +131,13 @@ class LeaveCalendar
         ];
     }
 
-    /** @param Collection<string, string> $holidays */
-    private static function nextDay(Carbon $day, Collection $holidays, bool $bridge): Carbon
+    /** @param Collection<string, string> $holidays
+     * @param  list<int>  $workingWeekdays
+     */
+    private static function nextDay(Carbon $day, Collection $holidays, array $workingWeekdays): Carbon
     {
         $next = $day->copy()->addDay();
-        while ($bridge && ($next->isWeekend() || $holidays->has($next->toDateString()))) {
+        while ($workingWeekdays !== [] && (! in_array($next->dayOfWeekIso, $workingWeekdays, true) || $holidays->has($next->toDateString()))) {
             $next->addDay();
         }
 

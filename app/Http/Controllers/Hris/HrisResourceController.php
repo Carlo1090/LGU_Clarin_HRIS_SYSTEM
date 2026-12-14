@@ -12,6 +12,7 @@ use App\Http\Responses\EmployeePasswordSlips;
 use App\Leave\LeaveForm;
 use App\Leave\LeaveWorkflow;
 use App\Leave\TravelForm;
+use App\Leave\TravelWorkflow;
 use App\Models\Announcement;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
@@ -283,9 +284,16 @@ class HrisResourceController extends Controller
             if (Gate::allows('view-hris-resource', $key)) {
                 $items[] = ['title' => $key === 'attendance' ? __('attendance_workspace.records') : $config['title'], 'href' => '/hris/'.$key];
                 if ($key === 'leave-applications') {
-                    $items[] = ['title' => 'Travel requests', 'href' => '/hris/travel-requests'];
+                    $items[] = ['title' => 'Leave credits', 'href' => '/hris/leave/credits'];
+                    if (auth()->user() instanceof User && TravelWorkflow::canCreate(auth()->user())) {
+                        $items[] = ['title' => 'Travel requests', 'href' => '/hris/travel-requests'];
+                    }
                 }
             }
+        }
+
+        if (auth()->user()?->role?->name === 'HRMO Head') {
+            $items[] = ['title' => 'Roles and permissions', 'href' => '/hris/roles'];
         }
 
         return $items;
@@ -601,6 +609,7 @@ class HrisResourceController extends Controller
         $leaveDate = null;
         $leaveSummary = [];
         $requestType = 'all';
+        $travelAllowed = $resource === 'leave-applications' && TravelWorkflow::canCreate($request->user());
         $travelQuery = null;
         if ($resource === 'leave-applications') {
             $filters = $request->validate([
@@ -608,7 +617,8 @@ class HrisResourceController extends Controller
                 'request_type' => ['nullable', 'in:all,leave,travel'],
             ]);
             $leaveDate = $filters['date'] ?? null;
-            $requestType = $filters['request_type'] ?? 'all';
+            abort_if(($filters['request_type'] ?? null) === 'travel' && ! $travelAllowed, 403);
+            $requestType = $travelAllowed ? ($filters['request_type'] ?? 'all') : 'leave';
             if ($leaveDate) {
                 $query->where(fn ($match) => $match->whereHas('dates', fn ($dates) => $dates->where('date', $leaveDate))
                     ->orWhere(fn ($legacy) => $legacy->whereNull('filing_date')->where('start_date', '<=', $leaveDate)->where('end_date', '>=', $leaveDate)
@@ -684,8 +694,9 @@ class HrisResourceController extends Controller
                 'leaveForms' => $records->getCollection()->whereInstanceOf(LeaveApplication::class)
                     ->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => LeaveForm::submitted($leave, $request->user())]),
             ] : []),
-            'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',
-            'canFileTravelOnBehalf' => $resource === 'leave-applications' && LeaveWorkflow::canReview($request->user()),
+            'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && LeaveWorkflow::canReview($request->user()),
+            'canManageLeaveSettings' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',
+            'canFileTravelOnBehalf' => $travelAllowed,
             'canImport' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
             'canManageAttendance' => $canManageAttendance,
             'canManageSchedules' => $resource === 'employees' && Gate::allows('manage-attendance-schedules'),
@@ -716,9 +727,13 @@ class HrisResourceController extends Controller
                 ] : [])
                 + ($resource === 'employees' ? ['work_schedule' => $scheduleLabels->get($record->getKey())] : [])
                 + ($record instanceof LeaveApplication ? [
-                    'request_type' => 'Leave',
+                    'request_type' => $travelAllowed ? 'Leave' : null,
                     'short_dates' => $record->credit_only ?? $record->short_dates ?? implode(' – ', array_filter([$record->start_date, $record->end_date])),
                     'days_requested' => $record->credit_only ? null : $record->days_requested,
+                    'day_type_summary' => $record->dates->map(fn ($day) => $day->date.' · '
+                        .(str_starts_with($day->day_type, 'four_day_week') ? '4-day week' : 'Regular')
+                        .($day->portion === 'whole' ? '' : ' '.strtoupper($day->portion))
+                        .' ('.(float) $day->credit_value.')')->implode("\n"),
                     'recommendation_remarks' => ! empty($record->final_decision['reasons'])
                         ? implode(' / ', $record->final_decision['reasons'])
                         : ($record->recommendation_remarks ?? ($record->recommendation ? 'For '.$record->recommendation : null)),
@@ -783,7 +798,7 @@ class HrisResourceController extends Controller
             ->orderByDesc('created_at')->orderByDesc('id')->orderBy('request_kind')->paginate(20)->withQueryString();
         $leaveRows = (clone $leaves)->whereKey($page->getCollection()->where('request_kind', 'leave')->pluck('id')->all())->get()->keyBy('id');
         $travelRows = $travel->whereKey($page->getCollection()->where('request_kind', 'travel')->pluck('id')->all())
-            ->with(['dates', 'employee', 'filedBy:id,name'])->get()->keyBy('id');
+            ->with(['dates', 'employee', 'filedBy:id,name,role_id', 'filedBy.role:id,name'])->get()->keyBy('id');
         $rows = $page->getCollection()->map(fn ($key) => $key->request_kind === 'travel'
             ? $travelRows->get($key->id) : $leaveRows->get($key->id))->filter()->values();
 

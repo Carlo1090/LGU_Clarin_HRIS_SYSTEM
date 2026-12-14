@@ -5,6 +5,7 @@ import RequestDatesCard, {
     quoteRequest,
     type RequestDate,
     type RequestDateQuote,
+    type RequestRange,
 } from '@/components/request-dates-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,13 +20,9 @@ const emptyQuote: RequestDateQuote = {
 export default function TravelRequestForm({
     applicant,
     employeeId,
-    onBehalf,
-    independentReview,
 }: {
     applicant: LeaveApplicant | null;
     employeeId?: number;
-    onBehalf: boolean;
-    independentReview: boolean;
 }) {
     const form = useForm({
         employee_id: employeeId,
@@ -39,10 +36,7 @@ export default function TravelRequestForm({
     const request = useRef<AbortController | null>(null);
     useEffect(() => () => request.current?.abort(), []);
 
-    async function checkDates(
-        dates: RequestDate[],
-        range?: { from: string; to: string },
-    ) {
+    async function checkDates(dates: RequestDate[], range?: RequestRange) {
         request.current?.abort();
         const controller = new AbortController();
         request.current = controller;
@@ -96,48 +90,15 @@ export default function TravelRequestForm({
                     document.getElementById('travel-dates')?.focus();
                     return;
                 }
-                form.post(
-                    onBehalf
-                        ? '/hris/travel-requests/on-behalf'
-                        : '/hris/portal/my-travel-requests',
-                    {
-                        preserveScroll: true,
-                        onSuccess: reset,
-                    },
-                );
+                form.post('/hris/travel-requests/on-behalf', {
+                    preserveScroll: true,
+                    onSuccess: reset,
+                });
             }}
         >
-            {onBehalf ? (
-                <>
-                    <span className="inline-block rounded-full bg-muted px-3 py-1 text-sm font-medium">
-                        Filed by: You, on behalf of the employee
-                    </span>
-                    {independentReview && (
-                        <p className="text-sm text-muted-foreground">
-                            Another reviewer must make the final decision.
-                        </p>
-                    )}
-                </>
-            ) : (
-                <label className="grid gap-1 text-sm font-medium">
-                    Employee
-                    <Input
-                        readOnly
-                        value={
-                            applicant
-                                ? [
-                                      applicant.firstName,
-                                      applicant.middleName,
-                                      applicant.lastName,
-                                      applicant.suffix,
-                                  ]
-                                      .filter(Boolean)
-                                      .join(' ')
-                                : ''
-                        }
-                    />
-                </label>
-            )}
+            <p className="text-sm text-muted-foreground">
+                Another authorized approver must decide this request.
+            </p>
             <fieldset
                 disabled={!applicant}
                 className="grid gap-4 rounded-lg border p-4"
@@ -187,7 +148,7 @@ export default function TravelRequestForm({
                     type="submit"
                     disabled={!applicant || checking || form.processing}
                 >
-                    {onBehalf ? 'Submit travel form' : 'Submit travel request'}
+                    Submit travel form
                 </Button>
                 <Button
                     type="button"

@@ -13,9 +13,10 @@ class SubmitLeaveRequest extends FormRequest
     public function authorize(): bool
     {
         $user = $this->user();
-        $role = $this->routeIs('hris.leave-applications.on-behalf') ? 'HRMO Head' : 'Employee';
 
-        return $user !== null && $user->is_active && $user->role?->name === $role;
+        return $user !== null && ($this->routeIs('hris.leave-applications.on-behalf')
+            ? LeaveWorkflow::canReview($user)
+            : $user->is_active && $user->role?->name === 'Employee');
     }
 
     /** @return array<string, mixed> */
@@ -31,9 +32,10 @@ class SubmitLeaveRequest extends FormRequest
             'filing_date' => $onBehalf ? ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now('Asia/Manila')->toDateString()] : ['exclude'],
             'leave_type_id' => ['required', 'integer', Rule::exists('leave_types', 'id')->where('is_active', true)],
             'dates' => [$creditOnly ? 'exclude' : 'required', 'array', 'list', 'min:1', 'max:366'],
-            'dates.*' => ['array:date,portion'],
+            'dates.*' => ['array:date,portion,day_type'],
             'dates.*.date' => ['required', 'date_format:Y-m-d', 'distinct'],
             'dates.*.portion' => ['required', 'in:whole,am,pm'],
+            'dates.*.day_type' => ['sometimes', 'required', 'string', 'max:32'],
             'reason' => ['required', 'string', 'max:100'],
             'reason_details' => $plainOption ? ['exclude'] : ['nullable', 'string', 'max:1900'],
             'commutation' => ['sometimes', 'boolean'],

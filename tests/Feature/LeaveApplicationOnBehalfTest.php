@@ -36,7 +36,7 @@ test('HRMO Head can open the leave form with only employees without linked accou
             ->component('hris/leave-applications/create')
             ->has('employees', 1)
             ->where('employees.0.id', $employee->id)
-            ->has('leaveTypes', 14)
+            ->has('leaveTypes', 15)
             ->where('leaveTypes.1.id', $type->id)
             ->where('leaveTypes.1.description', $type->description)
             ->where('leaveTypes.2.name', 'Adoption Leave')
@@ -46,15 +46,15 @@ test('HRMO Head can open the leave form with only employees without linked accou
         'role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id,
     ]);
     $this->actingAs($officer)->get('/hris/leave-applications/create')
-        ->assertInertia(fn (Assert $page) => $page->where('leaveAllowed', false));
-    $this->post('/hris/leave-applications/on-behalf')->assertForbidden();
+        ->assertInertia(fn (Assert $page) => $page->where('leaveAllowed', true));
+    $this->post('/hris/leave-applications/on-behalf')->assertSessionHasErrors('employee_id');
 });
 
 test('HRMO Head can create an on-behalf leave request for an unlinked employee', function () {
     $hrmo = User::factory()->create([
         'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
     ]);
-    $employee = Employee::factory()->create();
+    $employee = Employee::factory()->create(['employment_status' => 'active', 'appointment_status' => 'P']);
     config(['leave.hrmo_can_file_for_any_employee' => false]);
     $linkedEmployee = Employee::factory()->create([
         'user_id' => User::factory()->create()->id,

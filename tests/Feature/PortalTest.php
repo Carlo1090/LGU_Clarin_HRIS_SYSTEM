@@ -338,7 +338,7 @@ test('employees can submit pending leave for themselves and cannot submit overla
     $this->get($url)->assertInertia(fn (Assert $page) => $page
         ->where('leaveApplicant.firstName', $employee->first_name)
         ->where('leaveApplicant.lastName', $employee->last_name)
-        ->has('leaveTypes', 14)
+        ->has('leaveTypes', 15)
         ->where('leaveTypes.1.id', $type->id)
         ->where('leaveTypes.1.description', $type->description)
         ->where('leaveTypes.2.name', 'Adoption Leave')

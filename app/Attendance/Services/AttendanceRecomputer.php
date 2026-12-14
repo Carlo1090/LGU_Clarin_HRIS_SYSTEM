@@ -6,6 +6,7 @@ use App\Attendance\Contracts\EmployeeDirectory;
 use App\Attendance\Models\AttendanceDaily;
 use App\Attendance\Models\BiometricLink;
 use App\Leave\LeaveCalendar;
+use App\Leave\LeavePunctualityCredits;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
@@ -112,10 +113,32 @@ class AttendanceRecomputer
     {
         $day = $this->employeeDay($employeeId, $workDate);
 
-        return AttendanceDaily::query()->updateOrCreate(
+        $record = AttendanceDaily::query()->updateOrCreate(
             ['employee_id' => $employeeId, 'work_date' => $workDate],
             collect($day)->except(['punches', 'slots'])->all(),
         );
+        if (LeavePunctualityCredits::enabled()) {
+            $employee = Employee::query()->findOrFail($employeeId);
+            $approvals = DtrRemarks::approvals($employee, $workDate, $workDate)[$workDate] ?? [];
+            $portion = DtrRemarks::approvedPortion($approvals);
+            $manual = AttendanceRecord::query()->where('employee_id', $employeeId)->where('attendance_date', $workDate)->latest('id')->first();
+            $manualSlots = array_filter([
+                'am_in' => $manual?->time_in, 'am_out' => $manual?->am_out,
+                'pm_in' => $manual?->pm_in, 'pm_out' => $manual?->time_out,
+            ]);
+            $corrected = $day['flags']['correction_slots'] ?? [];
+            foreach ($manualSlots as $slot => $value) {
+                if (! in_array($slot, $corrected, true)) {
+                    $day['slots'][$slot] = $workDate.' '.Carbon::parse($value)->format('H:i:s');
+                }
+            }
+            $slots = array_filter($day['slots'], fn (string $slot) => $portion === null || ! str_starts_with($slot, $portion), ARRAY_FILTER_USE_KEY);
+            $schedule = $this->resolver->resolve($employeeId, $workDate) ?? PunchClassifier::DAYTIME_REFERENCE;
+            $metrics = $this->classifier->classify([], $schedule, $workDate, recordedSlots: $portion === 'whole' ? [] : $slots);
+            LeavePunctualityCredits::reconcile($employeeId, $workDate, $metrics['late_minutes_am'] + $metrics['late_minutes_pm'], $metrics['undertime_minutes']);
+        }
+
+        return $record;
     }
 
     /**

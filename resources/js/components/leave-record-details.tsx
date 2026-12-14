@@ -10,6 +10,8 @@ type RecordDate = {
     id: number;
     date: string;
     portion: 'whole' | 'am' | 'pm';
+    day_type?: string;
+    credit_value?: string | number;
     status: 'pending' | 'approved' | 'rejected' | 'cancelled';
     reason: string | null;
     cancellation_reason: string | null;
@@ -26,8 +28,18 @@ export type LeaveRecord = Omit<LeaveDraft, 'reasonDetails'> & {
     canCancel: boolean;
 };
 
-const dayLabel = ({ date, portion }: RecordDate) =>
-    date + (portion === 'whole' ? '' : ' (' + portion.toUpperCase() + ')');
+const dayLabel = ({ date, portion, day_type, credit_value }: RecordDate) => {
+    if (day_type && credit_value != null) {
+        const schedule = day_type.startsWith('four_day_week')
+            ? '4-day week'
+            : 'Regular';
+        const half = portion === 'whole' ? '' : ' ' + portion.toUpperCase();
+        return `${date} · ${schedule}${half} (${Number(credit_value)})`;
+    }
+    return (
+        date + (portion === 'whole' ? '' : ' (' + portion.toUpperCase() + ')')
+    );
+};
 
 export function LeaveRecordTags({ record }: { record: LeaveRecord }) {
     return (
@@ -133,7 +145,7 @@ export default function LeaveRecordDetails({
                                                         (day.status ===
                                                         'approved'
                                                             ? day.paid_units /
-                                                                  100 +
+                                                                  1000 +
                                                               ' days with pay'
                                                             : '—')}
                                                 </td>

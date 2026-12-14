@@ -44,7 +44,7 @@ class LeaveLedger
         return $page->through(fn ($row) => [
             (string) $row->effective_date, ucfirst($row->source), ucfirst($row->entry),
             $row->leave_application_id ? 'LR-'.str_pad((string) $row->leave_application_id, 4, '0', STR_PAD_LEFT) : null,
-            $row->units / 100, $row->running_balance / 100,
+            $row->units / LeaveDayTypes::UNITS_PER_CREDIT, $row->running_balance / LeaveDayTypes::UNITS_PER_CREDIT,
         ]);
     }
 
@@ -78,7 +78,7 @@ class LeaveLedger
     {
         return DB::transaction(function () use ($employee, $month, $rates): int {
             $locked = Employee::query()->lockForUpdate()->findOrFail($employee->id);
-            if (! in_array(strtolower($locked->employment_status), ['active', 'on leave'], true)) {
+            if (! LeaveAccrual::regularEmployees()->whereKey($locked->id)->exists()) {
                 return 0;
             }
             $count = 0;

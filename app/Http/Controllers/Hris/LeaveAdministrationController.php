@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Hris;
 
 use App\Http\Controllers\Controller;
 use App\Leave\LeaveLedger;
+use App\Leave\LeaveSettings;
 use App\Models\Employee;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
@@ -26,7 +27,62 @@ class LeaveAdministrationController extends Controller
                 ->get(['id', 'first_name', 'last_name', 'employee_number']),
             'employee' => $employee?->id,
             'balances' => $employee ? LeaveLedger::balances($employee->id) : null,
+            'dayTypes' => DB::table('leave_day_types')->get(['code', 'label', 'credit_value']),
+            'entitlements' => DB::table('leave_credit_entitlements')->orderBy('sort_order')->get(['code', 'label', 'entitlement']),
+            'workweek' => [
+                'weekdays' => LeaveSettings::workingWeekdays(),
+                'hours' => (float) (LeaveSettings::value('hours_per_workday') ?? '8'),
+                'charge_late' => LeaveSettings::value('charge_late_and_undertime') === 'true',
+                'low_vacation' => (float) (LeaveSettings::value('low_vacation_balance') ?? '2'),
+            ],
         ]);
+    }
+
+    public function saveDayType(Request $request, string $code): RedirectResponse
+    {
+        $this->authorizeHead($request);
+        $data = $request->validate(['credit_value' => ['required', 'numeric', 'decimal:0,3', 'between:0.001,999.999']]);
+        $dayType = DB::table('leave_day_types')->where('code', $code);
+        abort_unless($dayType->exists(), 404);
+        $dayType->update($data);
+
+        return back();
+    }
+
+    public function saveWorkweek(Request $request): RedirectResponse
+    {
+        $this->authorizeHead($request);
+        $data = $request->validate([
+            'weekdays' => ['required', 'array', 'list', 'min:1', 'max:7'],
+            'weekdays.*' => ['required', 'integer', 'distinct', 'between:1,7'],
+            'hours' => ['required', 'numeric', 'decimal:0,2', 'between:1,24'],
+            'charge_late' => ['required', 'boolean'],
+            'low_vacation' => ['required', 'numeric', 'decimal:0,3', 'between:0,999.999'],
+        ]);
+        $values = [
+            'working_weekdays' => json_encode(array_map('intval', $data['weekdays']), JSON_THROW_ON_ERROR),
+            'hours_per_workday' => (string) $data['hours'],
+            'charge_late_and_undertime' => $data['charge_late'] ? 'true' : 'false',
+            'low_vacation_balance' => (string) $data['low_vacation'],
+        ];
+        DB::transaction(function () use ($values): void {
+            foreach ($values as $key => $value) {
+                DB::table('system_settings')->where('key', 'leave.'.$key)->update(['value' => $value, 'updated_at' => now()]);
+            }
+        });
+
+        return back();
+    }
+
+    public function saveEntitlement(Request $request, string $code): RedirectResponse
+    {
+        $this->authorizeHead($request);
+        $data = $request->validate(['entitlement' => ['required', 'numeric', 'decimal:0,3', 'between:0,9999.999']]);
+        $entitlement = DB::table('leave_credit_entitlements')->where('code', $code);
+        abort_unless($entitlement->exists(), 404);
+        $entitlement->update($data);
+
+        return back();
     }
 
     public function saveHoliday(Request $request): RedirectResponse
@@ -66,10 +122,10 @@ class LeaveAdministrationController extends Controller
         $data = $request->validate([
             'employee_id' => ['required', 'integer', 'exists:employees,id'],
             'source' => ['required', 'in:vacation,sick'],
-            'days' => ['required', 'numeric', 'decimal:0,2', 'between:-10000,10000', 'not_in:0,0.0,0.00,-0,-0.0,-0.00'],
+            'days' => ['required', 'numeric', 'decimal:0,3', 'between:-10000,10000', 'not_in:0,0.0,0.00,-0,-0.0,-0.00'],
             'reason' => ['required', 'string', 'max:1000'],
         ]);
-        LeaveLedger::adjust(Employee::query()->findOrFail((int) $data['employee_id']), $request->user(), $data['source'], (int) round($data['days'] * 100), $data['reason']);
+        LeaveLedger::adjust(Employee::query()->findOrFail((int) $data['employee_id']), $request->user(), $data['source'], (int) round($data['days'] * 1000), $data['reason']);
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Leave credit adjustment posted.']);
 
         return back();

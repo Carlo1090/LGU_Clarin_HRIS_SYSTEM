@@ -2,7 +2,10 @@
 
 use App\Attendance\Services\AttendanceLogParser;
 use App\Attendance\Services\AttendanceRecomputer;
+use App\Leave\LeaveCreditConversion;
 use App\Leave\LeaveLedger;
+use App\Leave\LeavePunctualityCredits;
+use App\Models\AttendanceRecord;
 use App\Models\Employee;
 use App\Models\LeaveApplication;
 use App\Models\LeaveType;
@@ -30,6 +33,7 @@ function leaveEmployee(): User
     $actor = leaveActor('Employee');
     $owner = Employee::factory()->create([
         'user_id' => $actor->id, 'profile_review_status' => 'approved', 'date_hired' => '2020-01-01',
+        'employment_status' => 'active', 'appointment_status' => 'P',
     ]);
     $actor->forceFill(['employee_id' => $owner->id])->save();
 
@@ -69,14 +73,84 @@ test('range quote skips weekends, holidays, duplicates and overlaps with separat
         ->assertJsonPath('inclusive', 'December 23 (AM), January 5, 2027');
 });
 
+test('CSC conversion uses the seeded service and time tables including half-down ties', function () {
+    foreach ([1 => 42, 11 => 458, 23 => 958, 30 => 1250] as $days => $units) {
+        expect(LeaveCreditConversion::serviceDays($days, 1250))->toBe($units);
+    }
+    foreach ([1 => 2, 6 => 12, 18 => 37, 30 => 62, 45 => 94, 60 => 125] as $minutes => $units) {
+        expect(LeaveCreditConversion::time(0, $minutes, 480))->toBe($units);
+    }
+    foreach (range(1, 8) as $hours) {
+        expect(LeaveCreditConversion::time($hours, 0, 480))->toBe($hours * 125);
+    }
+    expect(LeaveCreditConversion::time(2, 15, 480))->toBe(281)
+        ->and(LeaveCreditConversion::time(2, 15, 450))->toBe(300);
+});
+
+test('configured workdays change skipped dates without changing the selected credit values', function () {
+    $head = leaveActor('HRMO Head');
+    $owner = leaveEmployee();
+    $this->actingAs($head)->patch('/hris/leave-administration/workweek', [
+        'weekdays' => [1, 2, 3, 4, 6], 'hours' => 7.5, 'charge_late' => false, 'low_vacation' => 2,
+    ])->assertSessionHasNoErrors();
+    $this->actingAs($owner)->postJson('/hris/leave-applications/quote', [
+        'from' => '2026-12-18', 'to' => '2026-12-19', 'range_day_type' => 'four_day_week_am',
+    ])->assertJsonPath('skipped.2026-12-18', 'Nonworking day')
+        ->assertJsonPath('dates.0.date', '2026-12-19')->assertJsonPath('days', 0.625);
+});
+
+test('DTR charges are off by default and append only when punctuality changes', function () {
+    $employee = leaveEmployee()->employee;
+    $date = '2026-12-14';
+    LeavePunctualityCredits::reconcile($employee->id, $date, 135, 0);
+    $this->assertDatabaseCount('leave_credit_ledger', 0);
+
+    SystemSetting::query()->where('key', 'leave.charge_late_and_undertime')->update(['value' => 'true']);
+    LeavePunctualityCredits::reconcile($employee->id, $date, 135, 0);
+    LeavePunctualityCredits::reconcile($employee->id, $date, 135, 0);
+    $this->assertDatabaseCount('leave_credit_ledger', 1);
+    LeavePunctualityCredits::reconcile($employee->id, $date, 30, 0);
+    expect(DB::table('leave_credit_ledger')->orderBy('id')->pluck('units')->all())->toBe([-281, 281, -62]);
+    LeavePunctualityCredits::reconcile($employee->id, $date, 0, 0);
+    expect(LeaveLedger::balances($employee->id)['vacation'])->toBe(0);
+});
+
+test('editing manual DTR times reverses the corresponding punctuality deduction', function () {
+    $employee = leaveEmployee()->employee;
+    SystemSetting::query()->where('key', 'leave.charge_late_and_undertime')->update(['value' => 'true']);
+    $record = AttendanceRecord::factory()->create([
+        'employee_id' => $employee->id, 'attendance_date' => '2026-12-14',
+        'time_in' => '2026-12-14 08:30:00', 'am_out' => '2026-12-14 12:00:00',
+        'pm_in' => '2026-12-14 13:00:00', 'time_out' => '2026-12-14 17:00:00',
+    ]);
+    $this->assertDatabaseHas('leave_credit_ledger', ['employee_id' => $employee->id, 'entry' => 'deduction', 'units' => -62]);
+    $record->update(['time_in' => '2026-12-14 08:00:00']);
+    $this->assertDatabaseHas('leave_credit_ledger', ['employee_id' => $employee->id, 'entry' => 'reversal', 'units' => 62]);
+    expect(LeaveLedger::balances($employee->id)['vacation'])->toBe(0);
+});
+
+test('accrual uses partial service days for permanent employees and skips active temporary employees', function () {
+    $this->travelTo(Carbon::parse('2026-12-14', 'Asia/Manila'));
+    $regular = Employee::factory()->create([
+        'employment_status' => 'active', 'appointment_status' => 'P', 'date_hired' => '2026-11-20',
+    ]);
+    $temporary = Employee::factory()->create([
+        'employment_status' => 'active', 'appointment_status' => 'T', 'date_hired' => '2026-11-20',
+    ]);
+    $this->artisan('leave:accrue', ['month' => '2026-11'])->expectsOutput('Posted 2 credit entries for 2026-11.')->assertSuccessful();
+    $this->artisan('leave:accrue', ['month' => '2026-11'])->expectsOutput('Posted 0 credit entries for 2026-11.')->assertSuccessful();
+    expect(LeaveLedger::balances($regular->id))->toBe(['vacation' => 458, 'sick' => 458])
+        ->and(LeaveLedger::balances($temporary->id))->toBe(['vacation' => 0, 'sick' => 0]);
+});
+
 test('dated leave reserves credits, finalizes each date, updates attendance and reverses on cancellation', function () {
     $this->travelTo(Carbon::parse('2026-12-13 10:00:00', 'Asia/Manila'));
     $actor = leaveEmployee();
     $officer = leaveActor('HR Office');
     $head = leaveActor('HRMO Head');
     $employee = $actor->employee;
-    LeaveLedger::adjust($employee, $head, 'vacation', 125, 'Fictional opening balance');
-    LeaveLedger::adjust($employee, $head, 'sick', 275, 'Fictional opening balance');
+    LeaveLedger::adjust($employee, $head, 'vacation', 1250, 'Fictional opening balance');
+    LeaveLedger::adjust($employee, $head, 'sick', 2750, 'Fictional opening balance');
 
     $portal = '/hris/portal/my-leave-requests';
     $payload = leaveInput('Mandatory/Forced Leave') + ['dates' => [
@@ -90,8 +164,8 @@ test('dated leave reserves credits, finalizes each date, updates attendance and 
     $dates = $leave->dates()->get();
     expect((float) $leave->days_requested)->toBe(2.0)
         ->and($leave->credit_snapshot['vacation'])->toEqual(['total' => 1.25, 'less' => 1.25, 'balance' => 0])
-        ->and(LeaveLedger::balances($employee->id))->toBe(['vacation' => 0, 'sick' => 275]);
-    $this->post($portal, leaveInput('Special Privilege Leave') + ['dates' => [['date' => '2026-12-15', 'portion' => 'pm']]])
+        ->and(LeaveLedger::balances($employee->id))->toBe(['vacation' => 0, 'sick' => 2750]);
+    $this->post($portal, leaveInput('Special Privilege Leave') + ['dates' => [['date' => '2026-12-15', 'portion' => 'whole']]])
         ->assertSessionHasErrors('dates');
     $this->get('/hris/portal/my-leave-credits')->assertInertia(fn (Assert $page) => $page
         ->where('balances.vacation', 0)->where('records.data.0.2', 'Hold')->where('records.data.0.5', 0));
@@ -114,7 +188,7 @@ test('dated leave reserves credits, finalizes each date, updates attendance and 
     $this->post("{$record}/review", ['dates' => $choices])->assertSessionHasErrors('decision');
     expect($leave->dates()->pluck('status')->unique()->all())->toBe(['pending']);
     $choices[0]['reason'] = 'Fictional rejection';
-    LeaveLedger::adjust($employee, $head, 'vacation', 100, 'Fictional adjustment before final review');
+    LeaveLedger::adjust($employee, $head, 'vacation', 1000, 'Fictional adjustment before final review');
     $this->post("{$record}/review", ['dates' => $choices])->assertSessionHasNoErrors();
     $this->post("{$record}/review", ['dates' => $choices])->assertSessionHasErrors('decision');
 
@@ -145,20 +219,83 @@ test('dated leave reserves credits, finalizes each date, updates attendance and 
     $this->post("{$record}/cancel", ['date_id' => $dates[1]->id])->assertSessionHasErrors('reason');
     $this->post("{$record}/cancel", ['date_id' => $dates[1]->id, 'reason' => 'Fictional cancellation'])->assertSessionHasNoErrors();
     $this->post("{$record}/cancel", ['date_id' => $dates[1]->id, 'reason' => 'Duplicate'])->assertSessionHasErrors('reason');
-    expect(LeaveLedger::balances($employee->id)['vacation'])->toBe(350);
-    $this->assertDatabaseHas('leave_credit_ledger', ['entry' => 'reversal', 'units' => 75, 'leave_application_date_id' => $dates[1]->id]);
+    expect(LeaveLedger::balances($employee->id)['vacation'])->toBe(3500);
+    $this->assertDatabaseHas('leave_credit_ledger', ['entry' => 'reversal', 'units' => 750, 'leave_application_date_id' => $dates[1]->id]);
     $this->post("{$record}/cancel", ['reason' => 'Fictional remainder'])->assertSessionHasNoErrors();
     expect($leave->refresh()->status)->toBe('cancelled')->and($leave->credit_snapshot)->toBe($snapshot);
     expect(DB::table('audit_logs')->where('action', 'like', 'leave.%')->count())->toBe(11)
         ->and(DB::table('audit_logs')->where('action', 'attendance.dtr_remark_changed')->count())->toBe(4);
 });
 
+test('leave day type settings quote a range and persist exact credit snapshots', function () {
+    $actor = leaveEmployee();
+    $head = leaveActor('HRMO Head');
+    LeaveLedger::adjust($actor->employee, $head, 'vacation', 2500, 'Fictional opening balance');
+    $url = '/hris/leave-applications/quote';
+    $portal = '/hris/portal/my-leave-requests';
+    $rows = [
+        ['date' => '2026-12-14', 'portion' => 'whole', 'day_type' => 'regular'],
+        ['date' => '2026-12-15', 'portion' => 'whole', 'day_type' => 'four_day_week_am'],
+    ];
+
+    $this->actingAs($actor)->postJson($url, [
+        'from' => '2026-12-15', 'to' => '2026-12-15', 'range_day_type' => 'four_day_week_am',
+        'dates' => [$rows[0]],
+    ])->assertJsonPath('days', 1.625)->assertJsonPath('dates.1.portion', 'am')
+        ->assertJsonPath('dates.1.credit_value', 0.625);
+    $this->post($portal, leaveInput('Vacation Leave') + ['dates' => $rows])->assertSessionHasNoErrors();
+    $leave = LeaveApplication::query()->sole();
+    $day = $leave->dates()->where('date', '2026-12-15')->sole();
+    expect((float) $leave->days_requested)->toBe(1.625)
+        ->and($day->units())->toBe(625)
+        ->and($day->held_units)->toBe(625);
+
+    $this->actingAs($head)->patch('/hris/leave-administration/day-types/four_day_week_am', ['credit_value' => '0.750'])
+        ->assertSessionHasNoErrors();
+    expect($day->refresh()->units())->toBe(625);
+    $this->actingAs($actor)->postJson($url, ['dates' => $rows])->assertJsonPath('days', 1.75);
+});
+
+test('the day type migration preserves existing whole and half day credits and ledger balances', function () {
+    $employee = leaveEmployee()->employee;
+    $migration = require database_path('migrations/2026_12_14_000001_add_leave_day_types.php');
+    $migration->down();
+    $leave = $employee->leaveApplications()->create([
+        'leave_type_id' => LeaveType::where('name', 'Vacation Leave')->value('id'),
+        'start_date' => '2026-12-14', 'end_date' => '2026-12-16', 'days_requested' => 2,
+        'reason' => 'Fictional legacy leave', 'status' => 'pending', 'filing_date' => '2026-12-11',
+    ]);
+    foreach (['whole' => 100, 'am' => 50, 'pm' => 50] as $portion => $units) {
+        $leave->dates()->create([
+            'date' => '2026-12-'.(14 + $leave->dates()->count()),
+            'portion' => $portion, 'credit_source' => 'vacation', 'held_units' => $units, 'paid_units' => $units,
+        ]);
+    }
+    DB::table('leave_credit_ledger')->insert([
+        'employee_id' => $employee->id, 'source' => 'vacation', 'entry' => 'adjustment', 'units' => 200,
+        'effective_date' => '2026-12-11', 'created_at' => now(),
+    ]);
+
+    // SQLite cannot disable foreign keys while RefreshDatabase has an open transaction.
+    if (DB::getDriverName() === 'sqlite') {
+        DB::statement('PRAGMA defer_foreign_keys = ON');
+    }
+    $migration->up();
+
+    $dates = $leave->dates()->orderBy('date')->get();
+    expect($dates->pluck('day_type')->all())->toBe(['regular', 'regular_am', 'regular_pm'])
+        ->and($dates->map->units()->all())->toBe([1000, 500, 500])
+        ->and($dates->pluck('held_units')->all())->toBe([1000, 500, 500])
+        ->and((float) $leave->refresh()->days_requested)->toBe(2.0)
+        ->and(LeaveLedger::balances($employee->id)['vacation'])->toBe(2000);
+});
+
 test('monetization and terminal leave record the selection without dates or credit deductions', function (string $reason) {
     $actor = leaveEmployee();
     $officer = leaveActor('HR Office');
     $head = leaveActor('HRMO Head');
-    LeaveLedger::adjust($actor->employee, $head, 'vacation', 100, 'Opening demo credits');
-    LeaveLedger::adjust($actor->employee, $head, 'sick', 200, 'Opening demo credits');
+    LeaveLedger::adjust($actor->employee, $head, 'vacation', 1000, 'Opening demo credits');
+    LeaveLedger::adjust($actor->employee, $head, 'sick', 2000, 'Opening demo credits');
 
     $portal = '/hris/portal/my-leave-requests';
     $this->actingAs($actor)->post($portal, leaveInput('Special Privilege Leave', $reason))
@@ -166,15 +303,15 @@ test('monetization and terminal leave record the selection without dates or cred
     $leave = LeaveApplication::query()->sole();
     expect($leave->start_date)->toBeNull()->and($leave->end_date)->toBeNull()->and($leave->credit_only)->toBe($reason)
         ->and($leave->reason)->toBe($reason)->and((float) $leave->days_requested)->toBe(0.0)
-        ->and(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 100, 'sick' => 200]);
+        ->and(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 1000, 'sick' => 2000]);
     $this->assertDatabaseCount('leave_application_dates', 0);
     $record = "/hris/leave-applications/{$leave->id}";
     $this->actingAs($officer)->post("{$record}/recommend", ['recommendation' => 'approval'])->assertSessionHasNoErrors();
     $this->actingAs($head)->post("{$record}/review", ['decision' => 'approved'])->assertSessionHasNoErrors();
     expect($leave->refresh()->final_decision['other'])->toBe($reason);
-    expect(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 100, 'sick' => 200]);
+    expect(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 1000, 'sick' => 2000]);
     $this->post("{$record}/cancel", ['reason' => 'Fictional withdrawal'])->assertSessionHasNoErrors();
-    expect(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 100, 'sick' => 200]);
+    expect(LeaveLedger::balances($actor->employee_id))->toBe(['vacation' => 1000, 'sick' => 2000]);
 })->with(['Monetization of Leave Credits', 'Terminal Leave']);
 
 test('on behalf requires independent review and preserves filing date', function () {
@@ -184,7 +321,7 @@ test('on behalf requires independent review and preserves filing date', function
     $head = leaveActor('HRMO Head');
     $officer = leaveActor('HR Office');
     $linked = leaveEmployee();
-    $employee = Employee::factory()->create();
+    $employee = Employee::factory()->create(['employment_status' => 'active', 'appointment_status' => 'P']);
     $url = '/hris/leave-applications/on-behalf';
     $payload = leaveInput('Special Privilege Leave') + [
         'filing_date' => '2026-12-10', 'employee_id' => $employee->id,
@@ -237,6 +374,40 @@ test('on behalf requires independent review and preserves filing date', function
     ])->assertSessionHasNoErrors();
 });
 
+test('leave credits lists regular employees and posts audited adjustments for HR reviewers only', function () {
+    $employee = Employee::factory()->create(['employment_status' => 'active', 'appointment_status' => 'P']);
+    $temporary = Employee::factory()->create(['employment_status' => 'active', 'appointment_status' => 'T']);
+    $officer = leaveActor('HR Office');
+    $head = leaveActor('HRMO Head');
+    $owner = leaveEmployee();
+    $url = '/hris/leave/credits';
+
+    $this->actingAs($owner)->get($url)->assertForbidden();
+    $this->get($url.'/'.$employee->id)->assertForbidden();
+    $this->post($url.'/accrual', ['month' => '2026-11'])->assertForbidden();
+    foreach ([$officer, $head] as $reviewer) {
+        $this->actingAs($reviewer)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('hris/leave-credits/index')
+            ->where('employees.data', fn ($rows) => $rows->pluck('id')->contains($employee->id)
+                && ! $rows->pluck('id')->contains($temporary->id)));
+        $this->get($url.'/'.$employee->id)->assertOk();
+    }
+    $adjustment = ['source' => 'vacation', 'days' => '1.625', 'year' => 2026];
+    $this->post($url.'/'.$employee->id.'/adjustments', $adjustment)->assertSessionHasErrors('reason');
+    $this->post($url.'/'.$employee->id.'/adjustments', $adjustment + ['reason' => 'Fictional reconciliation'])->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('leave_credit_ledger', [
+        'employee_id' => $employee->id, 'entry' => 'adjustment', 'units' => 1625, 'reason' => 'Fictional reconciliation',
+    ]);
+
+    $payload = leaveInput('Solo Parent Leave') + ['dates' => [['date' => '2026-12-15', 'portion' => 'whole']]];
+    $portal = '/hris/portal/my-leave-requests';
+    $this->actingAs($owner)->post($portal, $payload)->assertSessionHasErrors('leave_type_id');
+    $this->actingAs($head)->patch($url.'/'.$owner->employee_id.'/eligibility', [
+        'regular' => true, 'soloParent' => true, 'maternity' => false,
+    ])->assertSessionHasNoErrors();
+    $this->actingAs($owner)->post($portal, $payload)->assertSessionHasNoErrors();
+});
+
 test('HRMO Head manages holidays and adds only reasoned adjustments', function () {
     $head = leaveActor('HRMO Head');
     $actor = leaveEmployee();
@@ -258,7 +429,7 @@ test('HRMO Head manages holidays and adds only reasoned adjustments', function (
     $this->post($base.'/adjustments', $adjust)->assertSessionHasErrors('reason');
     $this->post($base.'/adjustments', $adjust + ['reason' => 'Fictional reconciliation'])->assertSessionHasNoErrors();
     $this->post($base.'/adjustments', array_replace($adjust, ['days' => -3, 'reason' => 'Fictional subtraction']))->assertSessionHasErrors('days');
-    expect(LeaveLedger::balances($actor->employee_id)['sick'])->toBe(275);
+    expect(LeaveLedger::balances($actor->employee_id)['sick'])->toBe(2750);
     $this->assertDatabaseHas('audit_logs', ['action' => 'leave.adjusted', 'user_id' => $head->id]);
 });
 test('DTR combines approvals and recalculates import coverage and cancellation', function () {

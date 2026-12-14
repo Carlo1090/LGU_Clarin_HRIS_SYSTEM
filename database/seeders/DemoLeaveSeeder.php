@@ -38,12 +38,12 @@ class DemoLeaveSeeder extends Seeder
                     'first_name' => $name, 'last_name' => 'Fictional', 'department_id' => $office->id,
                     'position_id' => $position->id, 'employment_status' => 'active', 'date_hired' => '2020-01-01',
                 ]);
-                $employee->forceFill(['profile_review_status' => 'approved', 'user_id' => $account?->id])->save();
+                $employee->forceFill(['profile_review_status' => 'approved', 'user_id' => $account?->id, 'appointment_status' => 'P'])->save();
                 $account?->forceFill(['employee_id' => $employee->id])->save();
 
                 foreach ([3, 2, 1] as $offset) {
                     $month = now('Asia/Manila')->subMonthsNoOverflow($offset)->format('Y-m');
-                    LeaveLedger::accrue($employee, $month, ['vacation' => 125, 'sick' => 125]);
+                    LeaveLedger::accrue($employee, $month, ['vacation' => 1250, 'sick' => 1250]);
                 }
             }
 

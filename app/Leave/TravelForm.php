@@ -11,12 +11,12 @@ class TravelForm
     public static function record(TravelOrder $travel, User $actor): array
     {
         $own = $travel->employee->user_id === $actor->id || $actor->employee_id === $travel->employee_id;
-        $filer = LeaveSettings::enabled('on_behalf_independent_review') && $travel->filed_on_behalf_by === $actor->id;
+        $filer = $travel->filed_on_behalf_by === $actor->id;
         $modern = $travel->filing_date !== null;
-        $reviewer = LeaveWorkflow::canReview($actor);
+        $reviewer = TravelWorkflow::canCreate($actor);
         $head = $reviewer && ! $own && $actor->role?->name === 'HRMO Head';
         $pending = in_array($travel->status, TravelOrder::PENDING_STATUSES, true);
-        $canReview = $reviewer && $pending && $modern && ! $own && ! $filer;
+        $canReview = $pending && $modern && TravelWorkflow::canApprove($travel, $actor);
         $portions = $modern ? $travel->dates->pluck('portion', 'date')->all()
             : $travel->portionsBetween($travel->departure_date, $travel->return_date);
         $labels = LeaveCalendar::format(array_map(
@@ -36,16 +36,15 @@ class TravelForm
             'dates' => $travel->dates->map(fn ($date) => $date->only('id', 'date', 'portion', 'status', 'reason', 'cancellation_reason'))->values(),
             'filedOnBehalf' => $travel->filed_on_behalf_by !== null,
             'filedBy' => $travel->filedBy?->name,
-            'recommendation' => $travel->recommendation,
-            'recommendationRemarks' => $travel->recommendation_remarks,
-            'canRecommend' => $canReview && $travel->status === 'pending',
+            'filedByRole' => $travel->filed_by_role ?? $travel->filedBy?->role?->name,
             'canReview' => $canReview,
             'canCancel' => $modern && $head && $travel->status === 'approved',
             'reviewNotice' => $pending && $reviewer
                 ? match (true) {
                     $own => 'Another reviewer must decide your own travel request.',
                     ! $modern => 'Refile this historical travel order with confirmed dates before making a decision.',
-                    $filer => 'Another reviewer must act because you filed this request on behalf of the employee.',
+                    $filer => 'Waiting for an authorized approver. The filer cannot decide this request.',
+                    ! $canReview => 'Waiting for an authorized approver.',
                     default => null,
                 } : null,
         ];

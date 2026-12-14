@@ -1,19 +1,38 @@
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 
-export type RequestDate = { date: string; portion: 'whole' | 'am' | 'pm' };
+export type RequestDate = {
+    date: string;
+    portion: 'whole' | 'am' | 'pm';
+    day_type?: string;
+    credit_value?: number;
+};
+export type RequestRange = {
+    from: string;
+    to: string;
+    range_day_type?: string;
+    range_portion?: RequestDate['portion'];
+};
 export type RequestDateQuote = {
     dates: RequestDate[];
     skipped: Record<string, string>;
     days: number;
     inclusive: string;
+    dayTypes?: { code: string; label: string; credit_value: string | number }[];
 };
 
 export async function quoteRequest<T extends RequestDateQuote>(
     dates: RequestDate[],
     employeeId: number | undefined,
-    range: { from: string; to: string } | undefined,
+    range: RequestRange | undefined,
     signal: AbortSignal,
     kind: 'leave' | 'travel' = 'leave',
 ): Promise<T> {
@@ -31,7 +50,11 @@ export async function quoteRequest<T extends RequestDateQuote>(
         },
         body: JSON.stringify({
             employee_id: employeeId,
-            dates,
+            dates: dates.map(({ date, portion, day_type }) => ({
+                date,
+                portion,
+                day_type,
+            })),
             ...range,
             request_type: kind,
         }),
@@ -46,6 +69,43 @@ export async function quoteRequest<T extends RequestDateQuote>(
 
 const fieldClass =
     'w-full rounded-xl border border-input bg-background px-3 py-2';
+
+function DayTypeSelect({
+    options,
+    value,
+    label,
+    disabled,
+    onChange,
+}: {
+    options: NonNullable<RequestDateQuote['dayTypes']>;
+    value: string;
+    label: string;
+    disabled: boolean;
+    onChange: (code: string) => void;
+}) {
+    return (
+        <Select value={value} disabled={disabled} onValueChange={onChange}>
+            <SelectTrigger
+                aria-label={label}
+                className="w-full min-w-0 bg-background text-foreground"
+            >
+                <SelectValue placeholder="Day type" />
+            </SelectTrigger>
+            <SelectContent className="bg-background text-foreground">
+                {options.map(({ code, label, credit_value }) => (
+                    <SelectItem
+                        key={code}
+                        value={code}
+                        className="focus:bg-lime-300 focus:text-black"
+                    >
+                        {label} ({Number(credit_value)}{' '}
+                        {Number(credit_value) === 1 ? 'credit' : 'credits'})
+                    </SelectItem>
+                ))}
+            </SelectContent>
+        </Select>
+    );
+}
 
 export default function RequestDatesCard({
     kind,
@@ -62,7 +122,7 @@ export default function RequestDatesCard({
     checking: boolean;
     checkDates: (
         dates: RequestDate[],
-        range?: { from: string; to: string },
+        range?: RequestRange,
     ) => Promise<boolean>;
     dateError: string;
     children?: ReactNode;
@@ -70,6 +130,9 @@ export default function RequestDatesCard({
     const [editor, setEditor] = useState<'range' | 'single' | null>(null);
     const [from, setFrom] = useState('');
     const [to, setTo] = useState('');
+    const [rangeType, setRangeType] = useState('regular');
+    const [rangePortion, setRangePortion] =
+        useState<RequestDate['portion']>('whole');
 
     return (
         <fieldset
@@ -90,6 +153,8 @@ export default function RequestDatesCard({
                         setEditor('range');
                         setFrom('');
                         setTo('');
+                        setRangeType('regular');
+                        setRangePortion('whole');
                     }}
                 >
                     Add date range
@@ -102,6 +167,8 @@ export default function RequestDatesCard({
                         setEditor('single');
                         setFrom('');
                         setTo('');
+                        setRangeType('regular');
+                        setRangePortion('whole');
                     }}
                 >
                     Add single day
@@ -128,6 +195,36 @@ export default function RequestDatesCard({
                             />
                         </label>
                     )}
+                    {kind === 'leave' && quote.dayTypes && (
+                        <div className="w-full sm:w-56">
+                            <DayTypeSelect
+                                options={quote.dayTypes}
+                                value={rangeType}
+                                label="Day type for added dates"
+                                disabled={checking}
+                                onChange={setRangeType}
+                            />
+                        </div>
+                    )}
+                    {kind === 'travel' && (
+                        <label className="grid gap-1 text-sm">
+                            Portion for added dates
+                            <select
+                                className={fieldClass}
+                                value={rangePortion}
+                                onChange={(event) =>
+                                    setRangePortion(
+                                        event.target
+                                            .value as RequestDate['portion'],
+                                    )
+                                }
+                            >
+                                <option value="whole">Whole day</option>
+                                <option value="am">AM</option>
+                                <option value="pm">PM</option>
+                            </select>
+                        </label>
+                    )}
                     <Button
                         type="button"
                         size="sm"
@@ -140,6 +237,12 @@ export default function RequestDatesCard({
                             void checkDates(quote.dates, {
                                 from,
                                 to: editor === 'range' ? to : from,
+                                range_day_type:
+                                    kind === 'leave' ? rangeType : undefined,
+                                range_portion:
+                                    kind === 'travel'
+                                        ? rangePortion
+                                        : undefined,
                             }).then((saved) => {
                                 if (saved) setEditor(null);
                             })
@@ -177,27 +280,45 @@ export default function RequestDatesCard({
                     className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 text-sm"
                 >
                     <time dateTime={day.date}>{day.date}</time>
-                    <select
-                        className={fieldClass}
-                        aria-label={day.date + ' portion'}
-                        value={day.portion}
-                        disabled={checking}
-                        onChange={(event) => {
-                            const portion = event.target
-                                .value as RequestDate['portion'];
-                            void checkDates(
-                                quote.dates.map((row) =>
-                                    row.date === day.date
-                                        ? { ...row, portion }
-                                        : row,
-                                ),
-                            );
-                        }}
-                    >
-                        <option value="whole">Whole day</option>
-                        <option value="am">AM</option>
-                        <option value="pm">PM</option>
-                    </select>
+                    {kind === 'leave' && quote.dayTypes ? (
+                        <DayTypeSelect
+                            options={quote.dayTypes}
+                            value={day.day_type ?? 'regular'}
+                            label={day.date + ' day type'}
+                            disabled={checking}
+                            onChange={(day_type) =>
+                                void checkDates(
+                                    quote.dates.map((row) =>
+                                        row.date === day.date
+                                            ? { ...row, day_type }
+                                            : row,
+                                    ),
+                                )
+                            }
+                        />
+                    ) : (
+                        <select
+                            className={fieldClass}
+                            aria-label={day.date + ' portion'}
+                            value={day.portion}
+                            disabled={checking}
+                            onChange={(event) => {
+                                const portion = event.target
+                                    .value as RequestDate['portion'];
+                                void checkDates(
+                                    quote.dates.map((row) =>
+                                        row.date === day.date
+                                            ? { ...row, portion }
+                                            : row,
+                                    ),
+                                );
+                            }}
+                        >
+                            <option value="whole">Whole day</option>
+                            <option value="am">AM</option>
+                            <option value="pm">PM</option>
+                        </select>
+                    )}
                     <Button
                         type="button"
                         variant="ghost"

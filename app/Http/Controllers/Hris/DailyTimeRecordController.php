@@ -10,6 +10,7 @@ use App\Attendance\Services\PunchClassifier;
 use App\Attendance\Services\ScheduleResolver;
 use App\Http\Controllers\Controller;
 use App\Leave\LeaveCalendar;
+use App\Leave\LeaveSettings;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
@@ -184,36 +185,39 @@ class DailyTimeRecordController extends Controller
         }
 
         $leaveReview = [];
+        $workingWeekdays = LeaveSettings::workingWeekdays();
         for ($day = $firstDay; $day <= $lastDay; $day++) {
             $calendarDay = $calendar->copy()->day($day);
             $date = $calendarDay->toDateString();
-            $weekend = $calendarDay->isWeekend();
+            $weekend = ! in_array($calendarDay->dayOfWeekIso, $workingWeekdays, true);
             $approved = $approvalsByDate[$date] ?? [];
-            $remarks = DtrRemarks::labels($date, $holidays->get($date), $approved);
+            $remarks = DtrRemarks::labels($date, $holidays->get($date), $approved, ! $weekend);
             $hasPunches = $punchTimes->has($day);
             $slots = array_filter($records[$day]['slotTimes'] ?? []);
-            $portion = $approved['leave']['portion'] ?? $approved['travel'][0]['portion'] ?? null;
+            $portion = DtrRemarks::approvedPortion($approved);
             $source = [];
             if (isset($approved['leave']) && str_starts_with($remarks[0] ?? '', 'Leave')) {
                 $source[] = $approved['leave']['source'].' · approved';
                 $summary['leave']++;
-                if ($portion === 'whole' && $hasPunches && $flagLeavePunches) {
+                if ($approved['leave']['portion'] === 'whole' && $hasPunches && $flagLeavePunches) {
                     $leaveReview[$date] = 'leave_with_punches';
                     $records[$day]['leavePunchReview'] = true;
                 }
-                if (isset($approved['travel'])) {
+                if (! $selfService && DtrRemarks::hasApprovalConflict($approved)) {
                     $leaveReview[$date] = 'leave_travel_conflict';
                     $records[$day]['approvalConflict'] = true;
                 }
             }
-            if (isset($approved['travel']) && str_starts_with($remarks[0] ?? '', 'Travel')) {
-                foreach ($approved['travel'] as $travel) {
-                    $source[] = $travel['source'].' · approved';
-                }
+            if (isset($approved['travel']) && array_filter($remarks, fn (string $remark) => str_starts_with($remark, 'Travel'))) {
                 $summary['travel']++;
-                if ($portion === 'whole' && $hasPunches && $flagLeavePunches) {
-                    $leaveReview[$date] = 'travel_with_punches';
-                    $records[$day]['travelPunchReview'] = true;
+                if (! $selfService) {
+                    foreach ($approved['travel'] as $travel) {
+                        $source[] = $travel['source'].' · approved';
+                    }
+                    if (array_filter($approved['travel'], fn (array $travel) => $travel['portion'] === 'whole') && $hasPunches && $flagLeavePunches) {
+                        $leaveReview[$date] = 'travel_with_punches';
+                        $records[$day]['travelPunchReview'] = true;
+                    }
                 }
             }
             if (! $weekend && $remarks === [] && ($hasPunches || $slots !== [])) {
@@ -320,7 +324,7 @@ class DailyTimeRecordController extends Controller
     /** @param DayApprovals $approved */
     private function hasApprovedRemark(string $date, ?string $holiday, array $approved): bool
     {
-        return $approved !== [] && $holiday === null && ! Date::parse($date)->isWeekend();
+        return $approved !== [] && $holiday === null && LeaveSettings::isWorkingDay(Date::parse($date));
     }
 
     public function updateMayor(Request $request): JsonResponse

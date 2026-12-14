@@ -11,12 +11,81 @@ import RecordPagination, {
 } from '@/components/record-pagination';
 
 type Holiday = { id: number; date: string; name: string };
+type DayType = { code: string; label: string; credit_value: number | string };
+type Entitlement = {
+    code: string;
+    label: string;
+    entitlement: number | string;
+};
+type Workweek = {
+    weekdays: number[];
+    hours: number;
+    charge_late: boolean;
+    low_vacation: number;
+};
+
+function CreditSetting({
+    code,
+    label,
+    value,
+    field,
+}: {
+    code: string;
+    label: string;
+    value: number | string;
+    field: 'credit_value' | 'entitlement';
+}) {
+    const form = useForm({
+        credit_value: String(value),
+        entitlement: String(value),
+    });
+    const isDayType = field === 'credit_value';
+
+    return (
+        <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(event) => {
+                event.preventDefault();
+                form.patch(
+                    '/hris/leave-administration/' +
+                        (isDayType ? 'day-types/' : 'entitlements/') +
+                        code,
+                    { preserveScroll: true },
+                );
+            }}
+        >
+            <label className="grid flex-1 gap-1 text-sm">
+                {label}
+                <Input
+                    type="number"
+                    min={isDayType ? '0.001' : '0'}
+                    max={isDayType ? '999.999' : '9999.999'}
+                    step="0.001"
+                    required
+                    value={form.data[field]}
+                    onChange={(event) =>
+                        form.setData(field, event.target.value)
+                    }
+                />
+            </label>
+            <Button disabled={form.processing}>Save</Button>
+            {form.errors[field] && (
+                <p role="alert" className="w-full text-sm text-destructive">
+                    {form.errors[field]}
+                </p>
+            )}
+        </form>
+    );
+}
 
 export default function LeaveAdministration({
     holidays,
     employees,
     employee,
     balances,
+    dayTypes,
+    workweek,
+    entitlements,
 }: {
     holidays: { data: Holiday[]; links: RecordPageLink[] };
     employees: {
@@ -27,6 +96,9 @@ export default function LeaveAdministration({
     }[];
     employee: number | null;
     balances: Balances | null;
+    dayTypes: DayType[];
+    workweek: Workweek;
+    entitlements: Entitlement[];
 }) {
     const holiday = useForm({ id: null as number | null, date: '', name: '' });
     const adjustment = useForm({
@@ -36,6 +108,7 @@ export default function LeaveAdministration({
         reason: '',
     });
     const base = '/hris/leave-administration';
+    const week = useForm(workweek);
 
     return (
         <div className="workspace-page">
@@ -50,6 +123,136 @@ export default function LeaveAdministration({
                     </Link>
                 </Button>
             </WorkspaceHeader>
+            <section className="workspace-panel grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+                <h2 className="text-lg font-semibold sm:col-span-2 lg:col-span-3">
+                    Leave day type credits
+                </h2>
+                {dayTypes.map((dayType) => (
+                    <CreditSetting
+                        key={dayType.code}
+                        code={dayType.code}
+                        label={dayType.label}
+                        value={dayType.credit_value}
+                        field="credit_value"
+                    />
+                ))}
+            </section>
+            <section className="workspace-panel grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+                <h2 className="text-lg font-semibold sm:col-span-2 lg:col-span-3">
+                    Leave credit entitlements
+                </h2>
+                {entitlements.map((item) => (
+                    <CreditSetting
+                        key={item.code}
+                        code={item.code}
+                        label={item.label}
+                        value={item.entitlement}
+                        field="entitlement"
+                    />
+                ))}
+            </section>
+            <form
+                className="workspace-panel space-y-4 p-5"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    week.patch(base + '/workweek', { preserveScroll: true });
+                }}
+            >
+                <h2 className="text-lg font-semibold">Workweek settings</h2>
+                <fieldset className="flex flex-wrap gap-3">
+                    <legend className="mb-2 text-sm font-medium">
+                        Working weekdays
+                    </legend>
+                    {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(
+                        (day, index) => (
+                            <label
+                                key={day}
+                                className="flex items-center gap-1 text-sm"
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={week.data.weekdays.includes(
+                                        index + 1,
+                                    )}
+                                    onChange={(event) =>
+                                        week.setData(
+                                            'weekdays',
+                                            event.target.checked
+                                                ? [
+                                                      ...week.data.weekdays,
+                                                      index + 1,
+                                                  ]
+                                                : week.data.weekdays.filter(
+                                                      (value) =>
+                                                          value !== index + 1,
+                                                  ),
+                                        )
+                                    }
+                                />
+                                {day}
+                            </label>
+                        ),
+                    )}
+                </fieldset>
+                <label className="grid max-w-xs gap-1 text-sm">
+                    Hours per workday
+                    <Input
+                        type="number"
+                        min={1}
+                        max={24}
+                        step={0.01}
+                        required
+                        value={week.data.hours}
+                        onChange={(event) =>
+                            week.setData('hours', Number(event.target.value))
+                        }
+                    />
+                </label>
+                {week.data.hours !== 8 && (
+                    <p className="text-sm text-amber-500">
+                        CSC conversion tables assume an 8-hour workday. The
+                        configured hours will be used to convert late and
+                        undertime.
+                    </p>
+                )}
+                <label className="grid max-w-xs gap-1 text-sm">
+                    Low Vacation balance threshold
+                    <Input
+                        type="number"
+                        min={0}
+                        max={999.999}
+                        step={0.001}
+                        required
+                        value={week.data.low_vacation}
+                        onChange={(event) =>
+                            week.setData(
+                                'low_vacation',
+                                Number(event.target.value),
+                            )
+                        }
+                    />
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                    <input
+                        type="checkbox"
+                        checked={week.data.charge_late}
+                        onChange={(event) =>
+                            week.setData('charge_late', event.target.checked)
+                        }
+                    />
+                    Charge late and undertime to Vacation credits
+                </label>
+                {Object.values(week.errors).map((error) => (
+                    <p
+                        key={error}
+                        role="alert"
+                        className="text-sm text-destructive"
+                    >
+                        {error}
+                    </p>
+                ))}
+                <Button disabled={week.processing}>Save workweek</Button>
+            </form>
             <div className="grid items-start gap-4 lg:grid-cols-2">
                 <section className="workspace-panel space-y-4 p-5">
                     <h2 className="text-lg font-semibold">Holidays</h2>

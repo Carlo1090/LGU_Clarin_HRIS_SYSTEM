@@ -9,6 +9,8 @@ type EmployeeOption = LeaveApplicant & { id: number; employeeNumber: string };
 
 export default function CreateLeaveApplication({
     employees,
+    travelEmployees = [],
+    travelAllowed = false,
     leaveTypes,
     filingDate,
     independentReview,
@@ -18,6 +20,8 @@ export default function CreateLeaveApplication({
     initialRequestType = 'leave',
 }: {
     employees: EmployeeOption[];
+    travelEmployees?: EmployeeOption[];
+    travelAllowed?: boolean;
     leaveTypes: LeaveType[];
     filingDate: string;
     independentReview: boolean;
@@ -27,6 +31,8 @@ export default function CreateLeaveApplication({
     initialRequestType?: 'leave' | 'travel';
 }) {
     const [id, setId] = useState('');
+    const [travelId, setTravelId] = useState('');
+    const [travelSearch, setTravelSearch] = useState('');
     const [requestType, setRequestType] = useState(initialRequestType);
     const employeeLabel = (employee: EmployeeOption) =>
         [
@@ -46,6 +52,19 @@ export default function CreateLeaveApplication({
             .join(' — ');
     const applicant =
         employees.find((employee) => String(employee.id) === id) ?? null;
+    const travelApplicant =
+        travelEmployees.find((employee) => String(employee.id) === travelId) ??
+        null;
+    const visibleEmployees =
+        requestType === 'travel'
+            ? travelEmployees.filter(
+                  (employee) =>
+                      employee.id === travelApplicant?.id ||
+                      employeeLabel(employee)
+                          .toLowerCase()
+                          .includes(travelSearch.trim().toLowerCase()),
+              )
+            : employees;
 
     return (
         <>
@@ -84,6 +103,9 @@ export default function CreateLeaveApplication({
                 <div className="workspace-panel space-y-6 rounded-2xl border bg-card p-5 sm:p-7">
                     <LeaveTravelRequestForm
                         leaveAllowed={leaveAllowed}
+                        travelAllowed={travelAllowed}
+                        travelApplicant={travelApplicant}
+                        travelEmployeeId={travelApplicant?.id}
                         initialRequestType={initialRequestType}
                         onRequestTypeChange={setRequestType}
                         employeePicker={
@@ -92,27 +114,50 @@ export default function CreateLeaveApplication({
                                     <h2 className="text-lg font-semibold">
                                         Applicant information
                                     </h2>
-                                    {unlinkedOnly && (
-                                        <p className="text-sm text-muted-foreground">
-                                            Only employee records without a
-                                            linked login account are available.
-                                        </p>
-                                    )}
+                                    {unlinkedOnly &&
+                                        requestType === 'leave' && (
+                                            <p className="text-sm text-muted-foreground">
+                                                Only employee records without a
+                                                linked login account are
+                                                available.
+                                            </p>
+                                        )}
                                 </div>
+                                {requestType === 'travel' && (
+                                    <label className="grid gap-1 text-sm font-medium">
+                                        Search employees
+                                        <input
+                                            className="rounded-xl border border-input bg-background px-3 py-2"
+                                            value={travelSearch}
+                                            onChange={(event) =>
+                                                setTravelSearch(
+                                                    event.target.value,
+                                                )
+                                            }
+                                            placeholder="Name, position, or office"
+                                        />
+                                    </label>
+                                )}
                                 <label className="grid gap-1 text-sm font-medium">
                                     Employee
                                     <select
                                         aria-label="Employee"
-                                        value={id}
+                                        value={
+                                            requestType === 'travel'
+                                                ? travelId
+                                                : id
+                                        }
                                         onChange={(event) =>
-                                            setId(event.target.value)
+                                            (requestType === 'travel'
+                                                ? setTravelId
+                                                : setId)(event.target.value)
                                         }
                                         className="w-full rounded-xl border border-input bg-background px-3 py-2"
                                     >
                                         <option value="">
                                             Select an employee…
                                         </option>
-                                        {employees.map((employee) => (
+                                        {visibleEmployees.map((employee) => (
                                             <option
                                                 key={employee.id}
                                                 value={employee.id}
@@ -122,7 +167,7 @@ export default function CreateLeaveApplication({
                                         ))}
                                     </select>
                                 </label>
-                                {employees.length === 0 && (
+                                {visibleEmployees.length === 0 && (
                                     <p
                                         role="status"
                                         className="text-sm text-muted-foreground"

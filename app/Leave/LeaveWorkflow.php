@@ -36,13 +36,23 @@ class LeaveWorkflow
             abort_unless($onBehalf || $employee->user_id === $actor->id, 403);
 
             $type = LeaveType::query()->where('is_active', true)->findOrFail((int) $data['leave_type_id']);
-            $source = $type->credit_source;
+            $code = LeaveEntitlements::code($type->name);
+            if ($code !== null && ! LeaveEntitlements::isEligible($employee, $code)) {
+                throw ValidationException::withMessages(['leave_type_id' => 'The employee is not eligible for this leave type.']);
+            }
+            $source = match ($code) {
+                'vacation', 'forced' => 'vacation',
+                'sick' => 'sick',
+                'wellness', 'special_privilege', 'solo_parent', 'maternity' => $code,
+                default => $type->credit_source,
+            };
             $creditOnly = in_array($data['reason'], self::CREDIT_ONLY, true) ? $data['reason'] : null;
-            $rows = $creditOnly === null ? LeaveCalendar::ordered($data['dates'] ?? []) : [];
+            $rows = $creditOnly === null ? LeaveDayTypes::snapshot(LeaveCalendar::ordered($data['dates'] ?? [])) : [];
             $today = now('Asia/Manila')->toDateString();
             $filed = $onBehalf ? ($data['filing_date'] ?? $today) : $today;
             $balances = LeaveLedger::balances($employee->id);
             $used = ['vacation' => 0, 'sick' => 0];
+            $annualRemaining = [];
             $allocation = [];
 
             $units = 0;
@@ -50,29 +60,41 @@ class LeaveWorkflow
                 $from = $rows[0]['date'];
                 $to = $rows[count($rows) - 1]['date'];
                 $holidays = LeaveCalendar::holidays($from, $to);
-                $blocked = self::blockedDates($employee, $from, $to);
+                $workingWeekdays = LeaveSettings::workingWeekdays();
+                $blocked = [];
                 foreach ($rows as $row) {
                     $date = $row['date'];
-                    if ($holidays->has($date) || Carbon::parse($date)->isWeekend()) {
-                        throw ValidationException::withMessages(['dates' => $date.' is '.($holidays->get($date) ?? 'a weekend').'. Remove it and retry.']);
+                    $portion = $row['portion'];
+                    $blocked[$portion] ??= self::blockedDates($employee, $from, $to, $portion);
+                    if ($holidays->has($date) || ! in_array(Carbon::parse($date)->dayOfWeekIso, $workingWeekdays, true)) {
+                        throw ValidationException::withMessages(['dates' => $date.' is '.($holidays->get($date) ?? 'a nonworking day').'. Remove it and retry.']);
                     }
-                    if (isset($blocked[$date])) {
-                        throw ValidationException::withMessages(['dates' => $date.' overlaps '.$blocked[$date].'.']);
+                    if (isset($blocked[$portion][$date])) {
+                        throw ValidationException::withMessages(['dates' => $date.' overlaps '.$blocked[$portion][$date].'.']);
                     }
-                    $length = $row['portion'] === 'whole' ? 100 : 50;
+                    $length = (int) round($row['credit_value'] * LeaveDayTypes::UNITS_PER_CREDIT);
+                    $units += $length;
                     $paid = $type->is_paid ? $length : 0;
                     $hold = 0;
-                    if ($source !== 'none') {
+                    if (array_key_exists($source, $balances)) {
                         $hold = min($length, max(0, $balances[$source] - $used[$source]));
                         $paid = $hold;
                         $used[$source] += $hold;
+                    } elseif ($source !== 'none') {
+                        $year = $source === 'maternity' ? (int) substr($filed, 0, 4) : (int) substr($date, 0, 4);
+                        if (! isset($annualRemaining[$year])) {
+                            $entitlement = collect(LeaveEntitlements::rows($employee, $year))->firstWhere('code', $source);
+                            $annualRemaining[$year] = (int) round(($entitlement['balance'] ?? 0) * LeaveDayTypes::UNITS_PER_CREDIT);
+                        }
+                        $hold = min($length, max(0, $annualRemaining[$year]));
+                        $paid = $hold;
+                        $annualRemaining[$year] -= $hold;
                     }
                     if ($source !== 'none' && $paid < $length && ! ($data['allow_unpaid'] ?? false)) {
                         throw ValidationException::withMessages(['allow_unpaid' => 'Available credits are insufficient. Allow Leave Without Pay for the shortfall or change your dates.']);
                     }
                     $allocation[] = $row + ['credit_source' => $source, 'held_units' => $hold, 'paid_units' => $paid];
                 }
-                $units = array_sum(array_map(fn (array $row) => $row['portion'] === 'whole' ? 100 : 50, $rows));
             }
 
             $dates = LeaveCalendar::format($rows, LeaveSettings::enabled('bridge_nonworking_days'));
@@ -80,7 +102,7 @@ class LeaveWorkflow
             $leave = $employee->leaveApplications()->create([
                 'leave_type_id' => $type->id, 'start_date' => $rows[0]['date'] ?? null,
                 'end_date' => $rows === [] ? null : $rows[array_key_last($rows)]['date'],
-                'days_requested' => $units / 100, 'reason' => $reason, 'commutation' => $data['commutation'] ?? false,
+                'days_requested' => $units / LeaveDayTypes::UNITS_PER_CREDIT, 'reason' => $reason, 'commutation' => $data['commutation'] ?? false,
                 'status' => 'pending', 'filing_date' => $filed, 'late_filed' => $filed < $today,
                 'filed_on_behalf_by' => $onBehalf ? $actor->id : null, 'credit_only' => $creditOnly,
                 'inclusive_dates' => $dates['inclusive'], 'short_dates' => $dates['short'],
@@ -103,9 +125,10 @@ class LeaveWorkflow
     }
 
     /** @return array<string, string> */
-    public static function blockedDates(Employee $employee, string $from, string $to): array
+    public static function blockedDates(Employee $employee, string $from, string $to, string $portion = 'whole'): array
     {
         $dates = LeaveApplicationDate::query()->whereIn('status', ['pending', 'approved'])->whereBetween('date', [$from, $to])
+            ->when($portion !== 'whole', fn ($query) => $query->whereIn('portion', ['whole', $portion]))
             ->whereHas('application', fn ($query) => $query->where('employee_id', $employee->id))
             ->with('application:id,filed_on_behalf_by')->get()
             ->mapWithKeys(fn (LeaveApplicationDate $day) => [$day->date => self::conflictLabel($day->application)])->all();
@@ -117,7 +140,7 @@ class LeaveWorkflow
             }
         }
 
-        return $dates + TravelWorkflow::blockedDates($employee, $from, $to);
+        return $dates + TravelWorkflow::blockedDates($employee, $from, $to, $portion);
     }
 
     private static function conflictLabel(LeaveApplication $leave): string
@@ -193,16 +216,18 @@ class LeaveWorkflow
                     $day->update(['status' => $choice['status'], 'reason' => $accept ? null : $reason]);
                     if ($day->held_units > 0 && $day->credit_source !== 'none') {
                         $source = $day->credit_source;
-                        $before[$source] += $day->held_units;
+                        if (array_key_exists($source, $before)) {
+                            $before[$source] += $day->held_units;
+                        }
                         $this->resolveHold($entry, $actor, $source, $day->held_units, $accept, $day, $reason);
-                        if ($accept) {
+                        if ($accept && array_key_exists($source, $less)) {
                             $less[$source] += $day->held_units;
                         }
                     }
                     if ($accept) {
                         $approved = true;
-                        $decision['paid'] += $day->paid_units / 100;
-                        $decision['unpaid'] += ($day->units() - $day->paid_units) / 100;
+                        $decision['paid'] += $day->paid_units / LeaveDayTypes::UNITS_PER_CREDIT;
+                        $decision['unpaid'] += ($day->units() - $day->paid_units) / LeaveDayTypes::UNITS_PER_CREDIT;
                     } else {
                         $decision['reasons'][] = $day->date.($day->portion === 'whole' ? '' : ' ('.strtoupper($day->portion).')').': '.$reason;
                     }
@@ -303,9 +328,9 @@ class LeaveWorkflow
         $snapshot = [];
         foreach (LeaveLedger::SOURCES as $source) {
             $snapshot[$source] = [
-                'total' => $before[$source] / 100,
-                'less' => $less[$source] / 100,
-                'balance' => ($before[$source] - $less[$source]) / 100,
+                'total' => $before[$source] / LeaveDayTypes::UNITS_PER_CREDIT,
+                'less' => $less[$source] / LeaveDayTypes::UNITS_PER_CREDIT,
+                'balance' => ($before[$source] - $less[$source]) / LeaveDayTypes::UNITS_PER_CREDIT,
             ];
         }
 

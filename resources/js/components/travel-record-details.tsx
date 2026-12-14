@@ -31,9 +31,7 @@ export type TravelRecord = {
     dates: TravelDate[];
     filedOnBehalf: boolean;
     filedBy: string | null;
-    recommendation: string | null;
-    recommendationRemarks: string | null;
-    canRecommend: boolean;
+    filedByRole: string | null;
     canReview: boolean;
     canCancel: boolean;
     reviewNotice: string | null;
@@ -43,7 +41,7 @@ const label = (day: TravelDate) =>
     day.date +
     (day.portion === 'whole' ? '' : ' (' + day.portion.toUpperCase() + ')');
 const status = (value: string) =>
-    value === 'hr_validated' ? 'Recommended' : value.replaceAll('_', ' ');
+    value === 'hr_validated' ? 'Pending' : value.replaceAll('_', ' ');
 
 export default function TravelRecordDetails({
     record,
@@ -51,7 +49,6 @@ export default function TravelRecordDetails({
     record: TravelRecord;
 }) {
     const pending = record.dates.filter((date) => date.status === 'pending');
-    const recommendation = useForm({ recommendation: 'approval', remarks: '' });
     const review = useForm({
         dates: pending.map(({ id }) => ({ id, status: '', reason: '' })),
     });
@@ -87,17 +84,6 @@ export default function TravelRecordDetails({
                     </dd>
                     <dt>Days</dt>
                     <dd>{record.days}</dd>
-                    {record.recommendation && (
-                        <>
-                            <dt>Recommendation</dt>
-                            <dd>
-                                For {record.recommendation}
-                                {record.recommendationRemarks && (
-                                    <p>{record.recommendationRemarks}</p>
-                                )}
-                            </dd>
-                        </>
-                    )}
                 </dl>
                 {record.reviewNotice && (
                     <p
@@ -134,62 +120,6 @@ export default function TravelRecordDetails({
                     </table>
                 ) : (
                     <p className="text-sm">{record.dateLabel}</p>
-                )}
-                {record.canRecommend && (
-                    <form
-                        className="grid gap-3"
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            recommendation.post(base + '/recommend', {
-                                preserveScroll: true,
-                            });
-                        }}
-                    >
-                        <label className="grid gap-1 text-sm">
-                            Recommendation (optional)
-                            <select
-                                aria-label="Recommendation"
-                                className="rounded-lg border bg-background p-2"
-                                value={recommendation.data.recommendation}
-                                onChange={(event) =>
-                                    recommendation.setData(
-                                        'recommendation',
-                                        event.target.value,
-                                    )
-                                }
-                            >
-                                <option value="approval">For approval</option>
-                                <option value="disapproval">
-                                    For disapproval
-                                </option>
-                            </select>
-                        </label>
-                        <label className="grid gap-1 text-sm">
-                            Recommendation remarks
-                            <Input
-                                maxLength={1000}
-                                value={recommendation.data.remarks}
-                                required={
-                                    recommendation.data.recommendation ===
-                                    'disapproval'
-                                }
-                                onChange={(event) =>
-                                    recommendation.setData(
-                                        'remarks',
-                                        event.target.value,
-                                    )
-                                }
-                            />
-                        </label>
-                        <FormErrors errors={recommendation.errors} />
-                        <Button
-                            className="w-fit"
-                            size="sm"
-                            disabled={recommendation.processing}
-                        >
-                            Save recommendation
-                        </Button>
-                    </form>
                 )}
                 {record.canReview && (
                     <form

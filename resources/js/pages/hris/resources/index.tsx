@@ -72,6 +72,7 @@ type Props = {
     leaveDate?: string | null;
     leaveSummary?: Record<'pending' | 'approved' | 'rejected', number>;
     canCreateLeaveOnBehalf?: boolean;
+    canManageLeaveSettings?: boolean;
     canImport?: boolean;
     canReviewEmployeeProfiles?: boolean;
     officeDirectory?: boolean;
@@ -230,6 +231,7 @@ function ResourceRecords({
     leaveDate,
     leaveSummary,
     canCreateLeaveOnBehalf = false,
+    canManageLeaveSettings = false,
     canImport = false,
     canReviewEmployeeProfiles = false,
     officeDirectory = false,
@@ -616,9 +618,16 @@ function ResourceRecords({
                             <div className="flex flex-wrap items-center gap-3">
                                 {canCreateLeaveOnBehalf && (
                                     <>
+                                        {canManageLeaveSettings && (
+                                            <Button asChild variant="secondary">
+                                                <Link href="/hris/leave-administration">
+                                                    Leave settings
+                                                </Link>
+                                            </Button>
+                                        )}
                                         <Button asChild variant="secondary">
-                                            <Link href="/hris/leave-administration">
-                                                Credits and holidays
+                                            <Link href="/hris/leave/credits">
+                                                Leave credits
                                             </Link>
                                         </Button>
                                         <Button
@@ -632,18 +641,6 @@ function ResourceRecords({
                                         </Button>
                                     </>
                                 )}
-                                {canFileTravelOnBehalf &&
-                                    !canCreateLeaveOnBehalf && (
-                                        <Button
-                                            asChild
-                                            className="dashboard-action"
-                                        >
-                                            <Link href="/hris/leave-applications/create">
-                                                <Plus aria-hidden="true" />
-                                                Create leave form
-                                            </Link>
-                                        </Button>
-                                    )}
                                 {canFileTravelOnBehalf && (
                                     <Button asChild variant="outline">
                                         <Link href="/hris/travel-requests/create">
@@ -1234,32 +1231,34 @@ function ResourceRecords({
                             aria-label="Leave application status"
                             className="flex flex-wrap gap-2 border-t px-5 py-3"
                         >
-                            <label className="mr-2 flex items-center gap-2 text-sm">
-                                Request type
-                                <select
-                                    className="rounded-md border bg-background px-2 py-1"
-                                    value={requestType}
-                                    onChange={(event) => {
-                                        const query = new URLSearchParams(
-                                            search,
-                                        );
-                                        query.set(
-                                            'request_type',
-                                            event.target.value,
-                                        );
-                                        query.delete('page');
-                                        router.get(
-                                            '/hris/leave-applications',
-                                            Object.fromEntries(query),
-                                            { preserveScroll: true },
-                                        );
-                                    }}
-                                >
-                                    <option value="all">All</option>
-                                    <option value="leave">Leave</option>
-                                    <option value="travel">Travel</option>
-                                </select>
-                            </label>
+                            {canFileTravelOnBehalf && (
+                                <label className="mr-2 flex items-center gap-2 text-sm">
+                                    Request type
+                                    <select
+                                        className="rounded-md border bg-background px-2 py-1"
+                                        value={requestType}
+                                        onChange={(event) => {
+                                            const query = new URLSearchParams(
+                                                search,
+                                            );
+                                            query.set(
+                                                'request_type',
+                                                event.target.value,
+                                            );
+                                            query.delete('page');
+                                            router.get(
+                                                '/hris/leave-applications',
+                                                Object.fromEntries(query),
+                                                { preserveScroll: true },
+                                            );
+                                        }}
+                                    >
+                                        <option value="all">All</option>
+                                        <option value="leave">Leave</option>
+                                        <option value="travel">Travel</option>
+                                    </select>
+                                </label>
+                            )}
                             {(['pending', 'approved', 'rejected'] as const).map(
                                 (status) => (
                                     <Button

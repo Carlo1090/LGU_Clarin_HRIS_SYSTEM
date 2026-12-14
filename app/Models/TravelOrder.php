@@ -16,7 +16,7 @@ class TravelOrder extends Model
 
     protected $fillable = [
         'employee_id', 'travel_order_no', 'destination', 'departure_date', 'return_date', 'purpose', 'status',
-        'filing_date', 'filed_on_behalf_by', 'recommended_by', 'recommendation', 'recommendation_remarks', 'decided_by',
+        'filing_date', 'filed_on_behalf_by', 'filed_by_role', 'recommended_by', 'recommendation', 'recommendation_remarks', 'decided_by',
     ];
 
     public function save(array $options = [])

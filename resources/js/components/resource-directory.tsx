@@ -325,6 +325,31 @@ export function ResourceDirectory({
                                                     row[field.name],
                                                 )}
                                         </span>
+                                    ) : field.name === 'days_requested' &&
+                                      typeof row.day_type_summary ===
+                                          'string' &&
+                                      row.day_type_summary ? (
+                                        <details>
+                                            <summary
+                                                className="cursor-pointer"
+                                                aria-label={
+                                                    'Day type breakdown for ' +
+                                                    name
+                                                }
+                                            >
+                                                {renderValue(
+                                                    field,
+                                                    row[field.name],
+                                                )}
+                                            </summary>
+                                            <ul className="mt-1 space-y-1 text-xs whitespace-nowrap text-muted-foreground">
+                                                {row.day_type_summary
+                                                    .split('\n')
+                                                    .map((day) => (
+                                                        <li key={day}>{day}</li>
+                                                    ))}
+                                            </ul>
+                                        </details>
                                     ) : field.name === 'work_schedule' &&
                                       !row.work_schedule ? (
                                         <Badge variant="secondary">

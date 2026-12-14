@@ -19,7 +19,7 @@ function travelActor(string $role): User
 {
     $user = User::factory()->create(['role_id' => Role::firstOrCreate(['name' => $role, 'guard_name' => 'web'])->id]);
     if ($role === 'Employee') {
-        $employee = Employee::factory()->create(['user_id' => $user->id, 'profile_review_status' => 'approved']);
+        $employee = Employee::factory()->create(['user_id' => $user->id, 'profile_review_status' => 'approved', 'employment_status' => 'active', 'appointment_status' => 'P']);
         $user->forceFill(['employee_id' => $employee->id])->save();
     }
 
@@ -39,13 +39,14 @@ test('travel filing, per-date decisions, overlap checks and cancellation update 
     $head = travelActor('HRMO Head');
     $employee = $actor->employee;
     $employee->forceFill(['biometric_id' => 115])->save();
-    LeaveLedger::adjust($employee, $head, 'vacation', 300, 'Fictional opening balance');
+    LeaveLedger::adjust($employee, $head, 'vacation', 3000, 'Fictional opening balance');
     DB::table('attendance_holidays')->insert(['date' => '2026-11-06', 'name' => 'Fictional holiday']);
-    $portal = '/hris/portal/my-travel-requests';
+    $portal = '/hris/travel-requests/on-behalf';
     $dtr = "/hris/attendance/dtr/{$employee->id}?month=2026-11&period=full";
     $quote = '/hris/leave-applications/quote';
-    $this->actingAs($actor)->post($portal, travelInput([]))->assertSessionHasErrors('dates');
-    $this->postJson($quote, ['request_type' => 'travel', 'from' => '2026-11-06', 'to' => '2026-11-09'])
+    $this->actingAs($actor)->post($portal)->assertForbidden();
+    $this->actingAs($officer)->post($portal, travelInput([]) + ['employee_id' => $employee->id])->assertSessionHasErrors('dates');
+    $this->postJson($quote, ['request_type' => 'travel', 'employee_id' => $employee->id, 'from' => '2026-11-06', 'to' => '2026-11-09'])
         ->assertJsonPath('days', 1)->assertJsonPath('dates.0.date', '2026-11-09')
         ->assertJsonPath('skipped.2026-11-06', 'Fictional holiday')->assertJsonPath('skipped.2026-11-07', 'Weekend')
         ->assertJsonMissingPath('balances');
@@ -55,18 +56,18 @@ test('travel filing, per-date decisions, overlap checks and cancellation update 
         ['date' => '2026-11-03', 'portion' => 'am'],
         ['date' => '2026-11-05', 'portion' => 'whole'],
         ['date' => '2026-11-09', 'portion' => 'whole'],
-    ]) + ['employee_id' => $other->employee_id])->assertSessionHasNoErrors();
+    ]) + ['employee_id' => $employee->id])->assertSessionHasNoErrors();
     $travel = TravelOrder::query()->sole();
     expect($travel->employee_id)->toBe($employee->id)->and($travel->travel_order_no)->toBe('TO-0001');
     $this->assertDatabaseCount('leave_applications', 0);
-    $this->post($portal, travelInput([['date' => '2026-11-03', 'portion' => 'pm']]))
+    $this->post($portal, travelInput([['date' => '2026-11-03', 'portion' => 'am']]) + ['employee_id' => $employee->id])
         ->assertSessionHasErrors(['dates' => '2026-11-03: Overlaps travel request TO-0001.']);
-    $this->post('/hris/portal/my-leave-requests', [
+    $this->actingAs($actor)->post('/hris/portal/my-leave-requests', [
         'leave_type_id' => LeaveType::where('name', 'Special Privilege Leave')->value('id'),
-        'reason' => 'Within the Philippines', 'dates' => [['date' => '2026-11-03', 'portion' => 'pm']],
+        'reason' => 'Within the Philippines', 'dates' => [['date' => '2026-11-03', 'portion' => 'am']],
     ])->assertSessionHasErrors(['dates' => '2026-11-03 overlaps travel request TO-0001.']);
-    $this->get($portal)->assertInertia(fn (Assert $page) => $page->has('records.data', 1));
-    $this->actingAs($other)->get($portal)->assertInertia(fn (Assert $page) => $page->has('records.data', 0));
+    $this->get('/hris/portal/my-travel-requests')->assertForbidden();
+    $this->actingAs($other)->get('/hris/travel-requests')->assertForbidden();
     $this->post("/hris/travel-requests/{$travel->id}/review", [])->assertForbidden();
     $this->post('/hris/portal/my-leave-requests', [
         'leave_type_id' => LeaveType::where('name', 'Special Privilege Leave')->value('id'),
@@ -75,7 +76,7 @@ test('travel filing, per-date decisions, overlap checks and cancellation update 
 
     $this->actingAs($head)->getJson($dtr)->assertJsonMissingPath('records.2')->assertJsonPath('summary.absent', 0);
     $record = "/hris/travel-requests/{$travel->id}";
-    $this->actingAs($officer)->post("$record/recommend", ['recommendation' => 'approval'])->assertSessionHasNoErrors();
+    $this->actingAs($officer)->post("$record/recommend", ['recommendation' => 'approval'])->assertForbidden();
     $this->get('/hris/leave-applications?request_type=travel')->assertInertia(fn (Assert $page) => $page
         ->where('requestType', 'travel')->where('records.data.0.request_type', 'Travel')->where('records.data.0.days_requested', 3.5)
         ->where("travelForms.{$travel->id}.location", 'Fictional Cedar Hall'));
@@ -96,6 +97,9 @@ test('travel filing, per-date decisions, overlap checks and cancellation update 
         ->assertJsonMissingPath('records.4')->assertJsonMissingPath('records.5')
         ->assertJsonPath('records.6.remarks', 'Holiday')->assertJsonMissingPath('records.7')
         ->assertJsonPath('records.9.remarks', 'Travel')->assertJsonPath('summary.travel', 3);
+    $this->actingAs($actor)->getJson($dtr)->assertOk()
+        ->assertJsonPath('records.2.remarks', 'Travel')->assertJsonPath('records.2.source', null);
+    $this->actingAs($head);
     $logs = "115\t2026-11-02 08:00:00\t1\t0\t1\t0\n115\t2026-11-03 13:10:00\t1\t0\t1\t0\n115\t2026-11-03 16:45:00\t1\t0\t1\t0\n116\t2026-11-06 08:00:00\t1\t0\t1\t0\n";
     app(AttendanceLogParser::class)->import(UploadedFile::fake()->createWithContent('fictional-travel.dat', $logs), $head);
     $this->getJson($dtr)->assertJsonPath('records.2.travelPunchReview', true)->assertJsonPath('punchTimes.2', ['08:00:00'])
@@ -107,8 +111,8 @@ test('travel filing, per-date decisions, overlap checks and cancellation update 
     $this->post("$record/cancel", ['reason' => 'Fictional trip cancelled'])->assertSessionHasNoErrors();
     $this->getJson($dtr)->assertJsonPath('summary.travel', 0);
     expect($travel->refresh()->status)->toBe('cancelled')
-        ->and(LeaveLedger::balances($employee->id)['vacation'])->toBe(300);
-    $this->assertDatabaseCount('leave_credit_ledger', 1);
+        ->and(LeaveLedger::balances($employee->id)['vacation'])->toBe(3000);
+    expect(DB::table('leave_credit_ledger')->where('employee_id', $employee->id)->count())->toBe(1);
     expect(DB::table('audit_logs')->where('action', 'attendance.dtr_remark_changed')->count())->toBe(6);
 });
 
@@ -126,42 +130,58 @@ test('both HR roles can file travel on behalf and cannot review their own filing
         ->where("travelForms.{$travel->id}.filedOnBehalf", true)->where("travelForms.{$travel->id}.filedBy", $filer->name));
     $record = "/hris/travel-requests/{$travel->id}";
     $this->post("$record/recommend", ['recommendation' => 'approval'])->assertForbidden();
-    $this->actingAs($officer)->post("$record/recommend", ['recommendation' => 'approval'])->assertSessionHasNoErrors();
+    $this->actingAs($officer)->post("$record/recommend", ['recommendation' => 'approval'])->assertForbidden();
     $payload = ['dates' => [['id' => $travel->dates()->sole()->id, 'status' => 'approved']]];
     $this->actingAs($filer)->post("$record/review", $payload)->assertForbidden();
     $this->actingAs($head)->post("$record/review", $payload)->assertSessionHasNoErrors();
 })->with(['HR Office', 'HRMO Head']);
 
-test('pending leave blocks travel for the same date even on the opposite half', function () {
+test('travel blocks overlapping portions and accepts an opposite half', function () {
     $actor = travelActor('Employee');
+    $head = travelActor('HRMO Head');
     $date = '2026-12-23';
     $this->actingAs($actor)->post('/hris/portal/my-leave-requests', [
         'leave_type_id' => LeaveType::where('name', 'Special Privilege Leave')->value('id'),
         'reason' => 'Within the Philippines', 'dates' => [['date' => $date, 'portion' => 'am']],
     ])->assertSessionHasNoErrors();
-    $this->post('/hris/portal/my-travel-requests', travelInput([['date' => $date, 'portion' => 'pm']]))
+    $path = '/hris/travel-requests/on-behalf';
+    $employee = ['employee_id' => $actor->employee_id];
+    $this->actingAs($head)->post($path, travelInput([['date' => $date, 'portion' => 'am']]) + $employee)
         ->assertSessionHasErrors(['dates' => $date.': Overlaps employee-filed application LR-0001.']);
+    $this->post($path, travelInput([['date' => $date, 'portion' => 'pm']]) + $employee)->assertSessionHasNoErrors();
 });
 
-test('either HR reviewer can decide travel before a recommendation', function (string $role) {
-    $actor = travelActor('Employee');
-    $reviewer = travelActor($role);
+test('Head-filed travel waits for authorized independent approval and role permissions can be revoked', function () {
+    $owner = travelActor('Employee');
+    $head = travelActor('HRMO Head');
+    $officer = travelActor('HR Office');
     $date = '2026-12-23';
-    $this->actingAs($actor)->post('/hris/portal/my-travel-requests', travelInput([
-        ['date' => $date, 'portion' => 'whole'],
-    ]))->assertSessionHasNoErrors();
-    $travel = TravelOrder::query()->sole();
-    $path = "/hris/travel-requests/{$travel->id}/review";
-    $payload = ['dates' => [['id' => $travel->dates()->sole()->id, 'status' => 'approved']]];
+    $portal = '/hris/portal/my-travel-requests';
+    $path = '/hris/travel-requests/on-behalf';
+    $payload = travelInput([['date' => $date, 'portion' => 'whole']]) + ['employee_id' => $owner->employee_id];
 
-    $this->actingAs($reviewer)->get('/hris/leave-applications?request_type=travel')
+    $this->actingAs($owner)->post($portal, $payload)->assertForbidden();
+    $this->get($portal)->assertForbidden();
+    $this->get('/hris/travel-requests/create')->assertForbidden();
+    $this->postJson('/hris/leave-applications/quote', ['request_type' => 'travel'])->assertForbidden();
+    $this->actingAs($head)->post($path, $payload)->assertSessionHasNoErrors();
+    $travel = TravelOrder::query()->sole();
+    $review = "/hris/travel-requests/{$travel->id}/review";
+    $decision = ['dates' => [['id' => $travel->dates()->sole()->id, 'status' => 'approved']]];
+    $this->post($review, $decision)->assertForbidden();
+    $this->actingAs($officer)->get('/hris/leave-applications?request_type=travel')
         ->assertInertia(fn (Assert $page) => $page
-            ->where("travelForms.{$travel->id}.canReview", true)
-            ->where("travelForms.{$travel->id}.canRecommend", true)
-            ->where("travelForms.{$travel->id}.reviewNotice", null));
-    $this->post($path, $payload)->assertSessionHasNoErrors();
-    expect($travel->refresh()->status)->toBe('approved')
-        ->and($travel->decided_by)->toBe($reviewer->id)
-        ->and($travel->recommended_by)->toBeNull();
-    $this->post($path, $payload)->assertSessionHasErrors('dates');
-})->with(['HR Office', 'HRMO Head']);
+            ->where("travelForms.{$travel->id}.canReview", false)
+            ->where("travelForms.{$travel->id}.reviewNotice", 'Waiting for an authorized approver.'));
+    $this->post($review, $decision)->assertForbidden();
+    $permissions = '/hris/roles/'.$officer->role_id.'/permissions';
+    $this->actingAs($head)->patch($permissions, ['create' => true, 'approve' => true])->assertSessionHasNoErrors();
+    $this->actingAs($officer->fresh())->post($review, $decision)->assertSessionHasNoErrors();
+    $this->post($review, $decision)->assertSessionHasErrors('dates');
+    $this->actingAs($head)->patch($permissions, ['create' => false, 'approve' => true])->assertSessionHasNoErrors();
+    $this->actingAs($officer->fresh())->get('/hris/travel-requests')->assertForbidden();
+    $this->post($path, $payload)->assertForbidden();
+    $this->get('/hris/leave-applications?request_type=travel')->assertForbidden();
+    $this->get('/hris/leave-applications/create')->assertInertia(fn (Assert $page) => $page->where('travelAllowed', false));
+    expect($travel->refresh()->decided_by)->toBe($officer->id);
+});

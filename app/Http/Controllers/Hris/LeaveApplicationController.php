@@ -5,15 +5,19 @@ namespace App\Http\Controllers\Hris;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SubmitLeaveRequest;
 use App\Leave\LeaveCalendar;
+use App\Leave\LeaveDayTypes;
+use App\Leave\LeaveEntitlements;
 use App\Leave\LeaveForm;
 use App\Leave\LeaveLedger;
 use App\Leave\LeaveSettings;
 use App\Leave\LeaveWorkflow;
+use App\Leave\TravelWorkflow;
 use App\Models\Employee;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -23,13 +27,15 @@ class LeaveApplicationController extends Controller
     public function create(Request $request): Response
     {
         abort_unless(LeaveWorkflow::canReview($request->user()), 403);
+        $travelAllowed = TravelWorkflow::canCreate($request->user());
+        $initialTravel = $request->routeIs('hris.travel-requests.create') || $request->query('request_type') === 'travel';
+        abort_if($initialTravel && ! $travelAllowed, 403);
 
-        $employees = LeaveSettings::onBehalfEmployees()
-            ->with([
-                'department:id,name',
-                'position:id,title',
-                'plantillaItem:employee_id,department_name,position_title',
-            ])
+        $employeeOptions = fn ($query) => $query->with([
+            'department:id,name',
+            'position:id,title',
+            'plantillaItem:employee_id,department_name,position_title',
+        ])
             ->orderBy('last_name')->orderBy('first_name')->orderBy('id')
             ->get()
             ->map(fn (Employee $employee): array => LeaveForm::applicant($employee, includeSalary: false) + [
@@ -37,20 +43,21 @@ class LeaveApplicationController extends Controller
             ])->values();
 
         return Inertia::render('hris/leave-applications/create', [
-            'employees' => $employees,
+            'employees' => $employeeOptions(LeaveSettings::onBehalfEmployees()),
+            'travelEmployees' => $travelAllowed ? $employeeOptions(TravelWorkflow::eligibleEmployees()) : [],
             'leaveTypes' => LeaveForm::types(),
             'filingDate' => now('Asia/Manila')->toDateString(),
             'independentReview' => LeaveSettings::enabled('on_behalf_independent_review'),
             'unlinkedOnly' => ! config('leave.hrmo_can_file_for_any_employee'),
             'demo' => config('leave.demo'),
-            'leaveAllowed' => $request->user()->role?->name === 'HRMO Head',
-            'initialRequestType' => $request->routeIs('hris.travel-requests.create') || $request->query('request_type') === 'travel' ? 'travel' : 'leave',
+            'leaveAllowed' => true,
+            'travelAllowed' => $travelAllowed,
+            'initialRequestType' => $initialTravel ? 'travel' : 'leave',
         ]);
     }
 
     public function store(SubmitLeaveRequest $request, LeaveWorkflow $workflow): RedirectResponse
     {
-        $this->authorizeHead($request);
         $user = $request->user();
         $data = $request->validated();
         $employee = Employee::query()->findOrFail((int) $data['employee_id']);
@@ -70,14 +77,18 @@ class LeaveApplicationController extends Controller
             'from' => ['nullable', 'required_with:to', 'date_format:Y-m-d'],
             'to' => ['nullable', 'required_with:from', 'date_format:Y-m-d', 'after_or_equal:from'],
             'dates' => ['nullable', 'array', 'list', 'max:366'],
-            'dates.*' => ['array:date,portion'],
+            'range_day_type' => ['sometimes', 'required', 'string', 'max:32'],
+            'range_portion' => ['sometimes', 'required', 'in:whole,am,pm'],
+            'dates.*' => ['array:date,portion,day_type'],
             'dates.*.date' => ['required', 'date_format:Y-m-d', 'distinct'],
             'dates.*.portion' => ['required', 'in:whole,am,pm'],
+            'dates.*.day_type' => ['sometimes', 'required', 'string', 'max:32'],
         ]);
         $travel = ($data['request_type'] ?? 'leave') === 'travel';
-        $onBehalf = $user->role?->name === 'HRMO Head' || ($travel && $user->role?->name === 'HR Office');
+        abort_if($travel && ! TravelWorkflow::canCreate($user), 403);
+        $onBehalf = LeaveWorkflow::canReview($user);
         abort_unless($user->is_active && ($onBehalf || $user->role?->name === 'Employee'), 403);
-        $employee = $onBehalf ? LeaveSettings::onBehalfEmployees()
+        $employee = $onBehalf ? ($travel ? TravelWorkflow::eligibleEmployees() : LeaveSettings::onBehalfEmployees())
             ->findOrFail((int) ($data['employee_id'] ?? 0)) : $user->employee;
         abort_unless($employee && ($onBehalf || $employee->user_id === $user->id), 403);
 
@@ -90,12 +101,19 @@ class LeaveApplicationController extends Controller
                 throw ValidationException::withMessages(['dates' => 'Choose a range of up to 366 calendar days.']);
             }
             $holidays = LeaveCalendar::holidays($data['from'], $data['to']);
-            $blocked = LeaveWorkflow::blockedDates($employee, $data['from'], $data['to']);
+            $workingWeekdays = LeaveSettings::workingWeekdays();
+            $rangeRow = ['date' => $data['from'], 'portion' => $travel ? ($data['range_portion'] ?? 'whole') : 'whole'];
+            if (! $travel) {
+                $rangeRow = LeaveDayTypes::snapshot([
+                    $rangeRow + ['day_type' => $data['range_day_type'] ?? 'regular'],
+                ])[0];
+            }
+            $blocked = LeaveWorkflow::blockedDates($employee, $data['from'], $data['to'], $rangeRow['portion']);
             $selected = array_column($rows, 'portion', 'date');
             foreach ($start->daysUntil($data['to']) as $day) {
                 $date = $day->toDateString();
                 $reason = $holidays->get($date) ?? match (true) {
-                    $day->isWeekend() => 'Weekend',
+                    ! in_array($day->dayOfWeekIso, $workingWeekdays, true) => $day->isWeekend() ? 'Weekend' : 'Nonworking day',
                     isset($blocked[$date]) => 'Overlaps '.$blocked[$date],
                     isset($selected[$date]) => 'Already added',
                     default => null,
@@ -103,7 +121,8 @@ class LeaveApplicationController extends Controller
                 if ($reason !== null) {
                     $skipped[$date] = $reason;
                 } else {
-                    $added[] = ['date' => $date, 'portion' => 'whole'];
+                    $added[] = ['date' => $date, 'portion' => $rangeRow['portion']]
+                        + ($travel ? [] : ['day_type' => $rangeRow['day_type']]);
                 }
             }
         }
@@ -112,18 +131,32 @@ class LeaveApplicationController extends Controller
         if (count($rows) > 366) {
             throw ValidationException::withMessages(['dates' => 'An application can contain up to 366 dates.']);
         }
+        if (! $travel) {
+            $rows = LeaveDayTypes::snapshot($rows);
+        }
         $labels = LeaveCalendar::format($rows, LeaveSettings::enabled('bridge_nonworking_days'));
+        $days = $travel
+            ? array_sum(array_map(fn (array $day) => $day['portion'] === 'whole' ? 1 : 0.5, $rows))
+            : round(array_sum(array_column($rows, 'credit_value')), 3);
+        $balances = $travel ? [] : LeaveLedger::balances($employee->id);
+        $creditQuote = [];
+        foreach ($balances as $source => $balance) {
+            $charge = min(max(0, $balance), (int) round($days * LeaveDayTypes::UNITS_PER_CREDIT));
+            $creditQuote[$source] = ['thisApplication' => $charge, 'remaining' => $balance - $charge];
+        }
 
         return response()->json([
             'dates' => $rows, 'skipped' => (object) $skipped,
-            'days' => array_sum(array_map(fn (array $day) => $day['portion'] === 'whole' ? 1 : 0.5, $rows)),
+            'days' => $days,
             'inclusive' => $labels['inclusive'],
-            ...($travel ? [] : ['balances' => LeaveLedger::balances($employee->id)]),
+            ...($travel ? [] : [
+                'balances' => $balances,
+                'creditQuote' => $creditQuote,
+                'unavailableLeaveTypes' => LeaveEntitlements::unavailableLeaveTypes($employee),
+                'dayTypes' => DB::table('leave_day_types')->where('is_active', true)
+                    ->orderBy('schedule', 'desc')->orderByRaw("CASE portion WHEN 'whole' THEN 0 WHEN 'am' THEN 1 ELSE 2 END")
+                    ->get(['code', 'label', 'credit_value']),
+            ]),
         ])->header('Cache-Control', 'private, no-store');
-    }
-
-    private function authorizeHead(Request $request): void
-    {
-        abort_unless($request->user()->is_active && $request->user()->role?->name === 'HRMO Head', 403);
     }
 }

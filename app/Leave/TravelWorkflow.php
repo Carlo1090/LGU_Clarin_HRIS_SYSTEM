@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\TravelOrder;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -14,8 +15,29 @@ use Illuminate\Validation\ValidationException;
 
 class TravelWorkflow
 {
+    public static function canCreate(User $actor): bool
+    {
+        return $actor->is_active && ($actor->role?->canCreateTravel() ?? false);
+    }
+
+    public static function canApprove(TravelOrder $order, User $actor): bool
+    {
+        return $actor->is_active
+            && ($actor->role?->canApproveTravel() ?? false)
+            && $order->filed_on_behalf_by !== $actor->id
+            && $order->employee->user_id !== $actor->id
+            && $actor->employee_id !== $order->employee_id
+            && (($order->filed_by_role ?? $order->filedBy?->role?->name) !== 'HR Office' || $actor->role->name === 'HRMO Head');
+    }
+
+    /** @return Builder<Employee> */
+    public static function eligibleEmployees(): Builder
+    {
+        return Employee::query()->whereRaw('LOWER(TRIM(employment_status)) IN (?, ?)', ['active', 'regular']);
+    }
+
     /** @return array<string, string> */
-    public static function blockedDates(Employee $employee, string $from, string $to): array
+    public static function blockedDates(Employee $employee, string $from, string $to, string $portion = 'whole'): array
     {
         $blocked = [];
         $orders = $employee->travelOrders()->with('dates')
@@ -23,7 +45,10 @@ class TravelWorkflow
             ->where('departure_date', '<=', $to)->where('return_date', '>=', $from)
             ->orderBy('id')->get();
         foreach ($orders as $order) {
-            foreach (array_keys($order->portionsBetween($from, $to, approvedOnly: false)) as $day) {
+            foreach ($order->portionsBetween($from, $to, approvedOnly: false) as $day => $reserved) {
+                if ($portion !== 'whole' && $reserved !== 'whole' && $reserved !== $portion) {
+                    continue;
+                }
                 $blocked[$day] ??= 'travel request '.$order->travel_order_no;
             }
         }
@@ -32,16 +57,15 @@ class TravelWorkflow
     }
 
     /** @param array{location: string, purpose: string, dates: list<array{date: string, portion: string}>} $data */
-    public function submit(Employee $employee, User $actor, array $data, bool $onBehalf): TravelOrder
+    public function submit(Employee $employee, User $actor, array $data): TravelOrder
     {
-        abort_unless($actor->is_active && ($onBehalf ? LeaveWorkflow::canReview($actor) : $actor->role?->name === 'Employee'), 403);
+        abort_unless(self::canCreate($actor), 403);
 
-        return DB::transaction(function () use ($employee, $actor, $data, $onBehalf) {
+        return DB::transaction(function () use ($employee, $actor, $data) {
             $employee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
-            if ($onBehalf && ! LeaveSettings::onBehalfEmployees()->whereKey($employee->id)->exists()) {
-                throw ValidationException::withMessages(['employee_id' => LeaveSettings::onBehalfEmployeeMessage()]);
+            if (! self::eligibleEmployees()->whereKey($employee->id)->exists()) {
+                throw ValidationException::withMessages(['employee_id' => 'Choose an active employee.']);
             }
-            abort_unless($onBehalf || ($employee->user_id === $actor->id && $actor->employee_id === $employee->id), 403);
             $rows = LeaveCalendar::ordered($data['dates']);
             if ($rows === []) {
                 throw ValidationException::withMessages(['dates' => 'Add at least one travel date before submitting.']);
@@ -49,12 +73,15 @@ class TravelWorkflow
             $from = $rows[0]['date'];
             $to = $rows[count($rows) - 1]['date'];
             $holidays = LeaveCalendar::holidays($from, $to);
-            $blocked = LeaveWorkflow::blockedDates($employee, $from, $to);
+            $workingWeekdays = LeaveSettings::workingWeekdays();
+            $blocked = [];
             foreach ($rows as $row) {
                 $date = $row['date'];
+                $portion = $row['portion'];
+                $blocked[$portion] ??= LeaveWorkflow::blockedDates($employee, $from, $to, $portion);
                 $reason = $holidays->get($date) ?? match (true) {
-                    Carbon::parse($date)->isWeekend() => 'Weekend',
-                    isset($blocked[$date]) => 'Overlaps '.$blocked[$date],
+                    ! in_array(Carbon::parse($date)->dayOfWeekIso, $workingWeekdays, true) => 'Nonworking day',
+                    isset($blocked[$portion][$date]) => 'Overlaps '.$blocked[$portion][$date],
                     default => null,
                 };
                 if ($reason !== null) {
@@ -67,7 +94,8 @@ class TravelWorkflow
                 'destination' => $data['location'], 'purpose' => $data['purpose'],
                 'departure_date' => $from, 'return_date' => $to,
                 'status' => 'pending', 'filing_date' => now('Asia/Manila')->toDateString(),
-                'filed_on_behalf_by' => $onBehalf ? $actor->id : null,
+                'filed_on_behalf_by' => $actor->id,
+                'filed_by_role' => $actor->role?->name,
             ]);
             $number = sprintf('TO-%04d', $order->id);
             for ($suffix = 1; TravelOrder::query()->where('travel_order_no', $number)->exists(); $suffix++) {
@@ -75,24 +103,9 @@ class TravelWorkflow
             }
             $order->update(['travel_order_no' => $number]);
             $order->dates()->createMany($rows);
-            self::audit($actor, $order, 'submitted', ['on_behalf' => $onBehalf]);
+            self::audit($actor, $order, 'submitted', ['on_behalf' => true, 'filed_by_role' => $actor->role?->name]);
 
             return $order;
-        }, 3);
-    }
-
-    public function recommend(TravelOrder $travel, User $actor, string $recommendation, ?string $remarks): void
-    {
-        DB::transaction(function () use ($travel, $actor, $recommendation, $remarks): void {
-            [$order] = $this->lock($travel, $actor);
-            if ($order->status !== 'pending') {
-                throw ValidationException::withMessages(['recommendation' => 'This travel request is no longer awaiting recommendation.']);
-            }
-            $order->update([
-                'status' => 'hr_validated', 'recommended_by' => $actor->id,
-                'recommendation' => $recommendation, 'recommendation_remarks' => $remarks,
-            ]);
-            self::audit($actor, $order, 'recommended', ['recommendation' => $recommendation, 'remarks' => $remarks]);
         }, 3);
     }
 
@@ -157,11 +170,11 @@ class TravelWorkflow
     /** @return array{TravelOrder, Employee} */
     private function lock(TravelOrder $travel, User $actor, bool $independent = true): array
     {
-        abort_unless(LeaveWorkflow::canReview($actor), 403);
+        abort_unless(self::canCreate($actor), 403);
         $employee = $travel->employee()->lockForUpdate()->firstOrFail();
         abort_if($employee->user_id === $actor->id || $actor->employee_id === $employee->id, 403);
         $order = TravelOrder::query()->lockForUpdate()->findOrFail($travel->id);
-        abort_if($independent && LeaveSettings::enabled('on_behalf_independent_review') && $order->filed_on_behalf_by === $actor->id, 403);
+        abort_if($independent && ! self::canApprove($order, $actor), 403);
         if ($order->filing_date === null) {
             throw ValidationException::withMessages(['dates' => 'Refile this historical travel order with confirmed dates.']);
         }

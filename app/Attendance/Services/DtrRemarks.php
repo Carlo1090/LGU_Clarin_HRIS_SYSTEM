@@ -3,6 +3,8 @@
 namespace App\Attendance\Services;
 
 use App\Leave\LeaveCalendar;
+use App\Leave\LeavePunctualityCredits;
+use App\Leave\LeaveSettings;
 use App\Models\AttendanceImport;
 use App\Models\AttendancePunch;
 use App\Models\AuditLog;
@@ -23,9 +25,11 @@ class DtrRemarks
             ->whereHas('application', fn ($query) => $query->where('employee_id', $employee->id)->where('status', 'approved'))
             ->orderBy('id')->get();
         foreach ($dates as $date) {
+            $previous = $remarks[$date->date]['leave'] ?? null;
+            $source = sprintf('LR-%04d', $date->leave_application_id);
             $remarks[$date->date]['leave'] = [
-                'portion' => $date->portion,
-                'source' => sprintf('LR-%04d', $date->leave_application_id),
+                'portion' => $previous && $previous['portion'] !== $date->portion ? 'whole' : $date->portion,
+                'source' => $previous ? $previous['source'].' / '.$source : $source,
             ];
         }
         $historical = $employee->leaveApplications()->whereNull('filing_date')->where('status', 'approved')
@@ -94,12 +98,12 @@ class DtrRemarks
      * @param  DayApprovals  $approvals
      * @return list<string>
      */
-    public static function labels(string $date, ?string $holiday, array $approvals): array
+    public static function labels(string $date, ?string $holiday, array $approvals, ?bool $workingDay = null): array
     {
         if ($holiday !== null) {
             return ['Holiday'];
         }
-        if (Carbon::parse($date)->isWeekend()) {
+        if (! ($workingDay ?? LeaveSettings::isWorkingDay(Carbon::parse($date)))) {
             return [];
         }
         $labels = [];
@@ -107,12 +111,40 @@ class DtrRemarks
             $portion = $approvals['leave']['portion'];
             $labels[] = $portion === 'whole' ? 'Leave' : 'Leave ('.strtoupper($portion).')';
         }
-        if ($labels === [] && isset($approvals['travel'][0])) {
-            $portion = $approvals['travel'][0]['portion'];
+        if (isset($approvals['travel'][0]) && ! self::hasApprovalConflict($approvals)) {
+            $travelPortions = array_unique(array_column($approvals['travel'], 'portion'));
+            $portion = count($travelPortions) > 1 ? 'whole' : $approvals['travel'][0]['portion'];
             $labels[] = $portion === 'whole' ? 'Travel' : 'Travel ('.strtoupper($portion).')';
         }
 
         return $labels;
+    }
+
+    /** @param DayApprovals $approvals */
+    public static function hasApprovalConflict(array $approvals): bool
+    {
+        $leave = $approvals['leave']['portion'] ?? null;
+        foreach ($approvals['travel'] ?? [] as $travel) {
+            if ($leave !== null && ($leave === 'whole' || $travel['portion'] === 'whole' || $leave === $travel['portion'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param DayApprovals $approvals */
+    public static function approvedPortion(array $approvals): ?string
+    {
+        $portions = array_column($approvals['travel'] ?? [], 'portion');
+        if (isset($approvals['leave'])) {
+            if (self::hasApprovalConflict($approvals)) {
+                return $approvals['leave']['portion'];
+            }
+            $portions[] = $approvals['leave']['portion'];
+        }
+
+        return count(array_unique($portions)) > 1 ? 'whole' : ($portions[0] ?? null);
     }
 
     /** @return array<string, list<string>> */
@@ -154,6 +186,9 @@ class DtrRemarks
                     'approved_remarks' => $current,
                 ], JSON_THROW_ON_ERROR),
             ]);
+            if (LeavePunctualityCredits::enabled()) {
+                app(AttendanceRecomputer::class)->recomputeEmployeeDay($employee, $date);
+            }
         }
     }
 }

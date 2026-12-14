@@ -8,6 +8,7 @@ import LeaveFormPreviewDialog, {
 import RequestDatesCard, {
     type RequestDate as LeaveDate,
     type RequestDateQuote,
+    type RequestRange,
     quoteRequest,
 } from '@/components/request-dates-card';
 import { Button } from '@/components/ui/button';
@@ -21,7 +22,14 @@ export type LeaveType = {
     description: string | null;
     credit_source: CreditSource | 'none';
 };
-type Quote = RequestDateQuote & { balances: Balances };
+type Quote = RequestDateQuote & {
+    balances: Balances;
+    creditQuote?: Record<
+        CreditSource,
+        { thisApplication: number; remaining: number }
+    >;
+    unavailableLeaveTypes?: number[];
+};
 
 const emptyQuote: Quote = {
     dates: [],
@@ -38,7 +46,7 @@ const applicable = [
 ];
 const creditOnlyReasons = ['Monetization of Leave Credits', 'Terminal Leave'];
 const creditSources = ['vacation', 'sick'] as const;
-const days = (units: number) => (units / 100).toFixed(2);
+const days = (units: number) => (units / 1000).toFixed(3);
 
 export function LeaveBalanceCards({ balances }: { balances: Balances }) {
     return (
@@ -99,21 +107,23 @@ export default function LeaveRequestForm({
     const type = types.find(({ id }) => String(id) === form.data.leave_type_id);
     const creditOnly = creditOnlyReasons.includes(form.data.reason);
     const source = type?.credit_source ?? 'none';
-    const requested = creditOnly ? 0 : Math.round(quote.days * 100);
+    const requested = creditOnly ? 0 : Math.round(quote.days * 1000);
     const charged: Balances = { vacation: 0, sick: 0 };
-    if (source !== 'none')
-        charged[source] = Math.min(
-            Math.max(0, quote.balances[source]),
-            Math.max(0, requested),
-        );
+    const remaining = { ...quote.balances };
+    if (source !== 'none' && !creditOnly && quote.creditQuote) {
+        charged[source] = quote.creditQuote[source].thisApplication;
+        remaining[source] = quote.creditQuote[source].remaining;
+    }
     useEffect(() => {
-        if (!employeeId) return;
+        if (!applicant) return;
         const controller = new AbortController();
         quoteRequest<Quote>([], employeeId, undefined, controller.signal)
             .then((result) =>
                 setQuote((current) => ({
                     ...current,
                     balances: result.balances,
+                    dayTypes: result.dayTypes,
+                    unavailableLeaveTypes: result.unavailableLeaveTypes,
                 })),
             )
             .catch((error: Error) => {
@@ -123,12 +133,9 @@ export default function LeaveRequestForm({
             controller.abort();
             request.current?.abort();
         };
-    }, [employeeId]);
+    }, [employeeId, applicant]);
 
-    async function checkDates(
-        dates: LeaveDate[],
-        range?: { from: string; to: string },
-    ) {
+    async function checkDates(dates: LeaveDate[], range?: RequestRange) {
         request.current?.abort();
         const controller = new AbortController();
         request.current = controller;
@@ -145,7 +152,14 @@ export default function LeaveRequestForm({
                 ...result,
                 skipped: range ? result.skipped : current.skipped,
             }));
-            form.setData('dates', result.dates);
+            form.setData(
+                'dates',
+                result.dates.map(({ date, portion, day_type }) => ({
+                    date,
+                    portion,
+                    day_type,
+                })),
+            );
             form.clearErrors('dates');
             return !controller.signal.aborted;
         } catch (error) {
@@ -180,15 +194,14 @@ export default function LeaveRequestForm({
               commutation: form.data.commutation,
               credits: {
                   vacation: {
-                      total: quote.balances.vacation / 100,
-                      less: charged.vacation / 100,
-                      balance:
-                          (quote.balances.vacation - charged.vacation) / 100,
+                      total: quote.balances.vacation / 1000,
+                      less: charged.vacation / 1000,
+                      balance: remaining.vacation / 1000,
                   },
                   sick: {
-                      total: quote.balances.sick / 100,
-                      less: charged.sick / 100,
-                      balance: (quote.balances.sick - charged.sick) / 100,
+                      total: quote.balances.sick / 1000,
+                      less: charged.sick / 1000,
+                      balance: remaining.sick / 1000,
                   },
               },
               creditOnly,
@@ -292,6 +305,9 @@ export default function LeaveRequestForm({
                             >
                                 <input
                                     type="radio"
+                                    disabled={quote.unavailableLeaveTypes?.includes(
+                                        id,
+                                    )}
                                     required
                                     name="leave_type"
                                     className="mt-0.5 size-4 shrink-0 accent-primary"
@@ -307,6 +323,13 @@ export default function LeaveRequestForm({
                                 />
                                 <span>
                                     {name}
+                                    {quote.unavailableLeaveTypes?.includes(
+                                        id,
+                                    ) && (
+                                        <small className="ml-1 text-muted-foreground">
+                                            (Unavailable)
+                                        </small>
+                                    )}
                                     {description && (
                                         <small className="ml-1 text-muted-foreground">
                                             {description}
@@ -463,12 +486,7 @@ export default function LeaveRequestForm({
                                     <dt>This application</dt>
                                     <dd>{days(charged[credit])}</dd>
                                     <dt>Remaining</dt>
-                                    <dd>
-                                        {days(
-                                            quote.balances[credit] -
-                                                charged[credit],
-                                        )}
-                                    </dd>
+                                    <dd>{days(remaining[credit])}</dd>
                                 </dl>
                             </div>
                         ))}

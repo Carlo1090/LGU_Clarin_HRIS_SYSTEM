@@ -190,8 +190,8 @@ function LeaveFormPreview({
     const certification = draft
         ? (['total', 'less', 'balance'] as const).map((key, index) => [
               creditRows[index][0],
-              draft.credits?.vacation[key].toFixed(2) ?? '',
-              draft.credits?.sick[key].toFixed(2) ?? '',
+              draft.credits?.vacation[key].toFixed(3) ?? '',
+              draft.credits?.sick[key].toFixed(3) ?? '',
           ])
         : creditRows;
     const search = useTableSearch(

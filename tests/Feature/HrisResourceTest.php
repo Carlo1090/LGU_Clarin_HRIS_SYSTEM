@@ -338,7 +338,7 @@ class HrisResourceTest extends TestCase
 
         $this->actingAs($user)
             ->get(route('hris.resources.index', ['resource' => 'roles']))
-            ->assertForbidden();
+            ->assertOk();
 
         $this->actingAs($user)
             ->post(route('hris.resources.store', ['resource' => 'roles']), [

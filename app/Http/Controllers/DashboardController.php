@@ -32,7 +32,7 @@ class DashboardController extends Controller
         $cards = match ($role) {
             'Employee' => [
                 $this->card('Attendance this month', $employee ? AttendanceRecord::query()->where('employee_id', $employee->id)->whereBetween('attendance_date', [now()->startOfMonth(), now()->endOfMonth()])->count() : 0),
-                $this->card('Available leave days', $employee ? array_sum(LeaveLedger::balances($employee->id)) / 100 : 0),
+                $this->card('Available leave days', $employee ? array_sum(LeaveLedger::balances($employee->id)) / 1000 : 0),
                 $this->card('Payslips', $employee ? Payslip::query()->releasedForEmployee($employee->id)->count() : 0),
                 $this->card('Pending leave requests', $employee ? LeaveApplication::query()->where('employee_id', $employee->id)->where('status', 'pending')->count() : 0),
             ],

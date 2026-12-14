@@ -59,7 +59,7 @@ class LeaveForm
             'daysRequested' => $leave->credit_only ? '' : (string) (float) $leave->days_requested,
             'reason' => self::displayReason($leave->reason),
             'commutation' => (bool) $leave->commutation,
-            'dates' => $leave->dates->map(fn ($date) => $date->only('id', 'date', 'portion', 'status', 'reason', 'cancellation_reason', 'paid_units'))->values(),
+            'dates' => $leave->dates->map(fn ($date) => $date->only('id', 'date', 'portion', 'day_type', 'credit_value', 'status', 'reason', 'cancellation_reason', 'paid_units'))->values(),
             'credits' => $leave->credit_snapshot,
             'recommendation' => $leave->recommendation,
             'recommendationRemarks' => $leave->recommendation_remarks,
