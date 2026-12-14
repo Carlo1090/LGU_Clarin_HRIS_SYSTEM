@@ -300,7 +300,7 @@ export function ResourceDirectory({
                                     {name}
                                 </span>
                                 <span className="block text-xs font-normal text-muted-foreground">
-                                    Record ID {row.id}
+                                    {row.reference ?? `Record ID ${row.id}`}
                                 </span>
                                 {layout.actionsWithName && renderActions?.(row)}
                             </TableHead>
@@ -313,8 +313,20 @@ export function ResourceDirectory({
                                             : undefined
                                     }
                                 >
-                                    {field.name === 'work_schedule' &&
-                                    !row.work_schedule ? (
+                                    {field.name === 'leave_type_id' &&
+                                    row.request_type ? (
+                                        <span className="inline-flex flex-wrap items-center gap-2">
+                                            <Badge variant="secondary">
+                                                {row.request_type}
+                                            </Badge>
+                                            {row.request_type === 'Leave' &&
+                                                renderValue(
+                                                    field,
+                                                    row[field.name],
+                                                )}
+                                        </span>
+                                    ) : field.name === 'work_schedule' &&
+                                      !row.work_schedule ? (
                                         <Badge variant="secondary">
                                             No schedule
                                         </Badge>

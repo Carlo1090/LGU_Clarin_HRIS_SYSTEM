@@ -295,8 +295,8 @@ test('DTR combines approvals and recalculates import coverage and cancellation',
     ])->values()->all()])->assertSessionHasNoErrors();
     $travel->update(['status' => 'approved']);
     $this->getJson($dtr)->assertJsonPath('records.2.remarks', 'Leave')
-        ->assertJsonPath('records.3.remarks', 'Leave / Travel')
-        ->assertJsonPath('records.4.remarks', 'Leave (AM) / Travel')
+        ->assertJsonPath('records.3.remarks', 'Leave')->assertJsonPath('records.3.approvalConflict', true)
+        ->assertJsonPath('records.4.remarks', 'Leave (AM)')
         ->assertJsonPath('records.5.remarks', 'Travel')
         ->assertJsonPath('records.6.remarks', 'Holiday')
         ->assertJsonPath('summary.absent', 0);
@@ -328,7 +328,7 @@ test('DTR combines approvals and recalculates import coverage and cancellation',
     $this->getJson($dtr)->assertJsonPath('records.2.remarks', null)->assertJsonPath('summary.absent', 1);
     $batch->forceFill(['excluded_at' => now()])->save();
     $this->getJson($dtr)->assertJsonPath('records.5.remarks', null)->assertJsonPath('summary.absent', 0);
-    expect(DB::table('audit_logs')->where('action', 'attendance.dtr_remark_changed')->count())->toBe(10);
+    expect(DB::table('audit_logs')->where('action', 'attendance.dtr_remark_changed')->count())->toBe(6);
 });
 
 test('both leave reviewer roles can approve without a recommendation', function (string $role) {

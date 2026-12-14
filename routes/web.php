@@ -19,6 +19,7 @@ use App\Http\Controllers\Hris\LeaveApplicationController;
 use App\Http\Controllers\Hris\LeaveReviewController;
 use App\Http\Controllers\Hris\MonthlyAttendanceReportController;
 use App\Http\Controllers\Hris\PortalController;
+use App\Http\Controllers\Hris\TravelRequestController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Middleware\EnsureHrisAccountReady;
 use Illuminate\Support\Facades\Route;
@@ -78,7 +79,7 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
         require app_path('Attendance/routes.php');
 
         Route::get('portal/{page}', PortalController::class)
-            ->whereIn('page', ['my-profile', 'my-attendance', 'my-leave-credits', 'my-leave-requests', 'my-payslips', 'staffing', 'plantilla-summary'])
+            ->whereIn('page', ['my-profile', 'my-attendance', 'my-leave-credits', 'my-leave-requests', 'my-travel-requests', 'my-payslips', 'staffing', 'plantilla-summary'])
             ->name('portal');
         Route::post('portal/my-leave-requests', [PortalController::class, 'submitLeave'])
             ->name('portal.leave.store');
@@ -87,6 +88,13 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
         Route::post('leave-applications/on-behalf', [LeaveApplicationController::class, 'store'])
             ->name('leave-applications.on-behalf');
         Route::post('leave-applications/quote', [LeaveApplicationController::class, 'quote'])->name('leave.quote');
+        Route::post('portal/my-travel-requests', [TravelRequestController::class, 'store'])->name('portal.travel.store');
+        Route::get('travel-requests', [TravelRequestController::class, 'index'])->name('travel-requests.index');
+        Route::get('travel-requests/create', [LeaveApplicationController::class, 'create'])->name('travel-requests.create');
+        Route::post('travel-requests/on-behalf', [TravelRequestController::class, 'store'])->name('travel-requests.on-behalf');
+        Route::post('travel-requests/{travel}/recommend', [TravelRequestController::class, 'recommend'])->name('travel-requests.recommend');
+        Route::post('travel-requests/{travel}/review', [TravelRequestController::class, 'review'])->name('travel-requests.review');
+        Route::post('travel-requests/{travel}/cancel', [TravelRequestController::class, 'cancel'])->name('travel-requests.cancel');
         Route::post('leave-applications/{leave}/recommend', [LeaveReviewController::class, 'recommend'])->name('leave.recommend');
         Route::post('leave-applications/{leave}/cancel', [LeaveReviewController::class, 'cancel'])->name('leave.cancel');
         Route::get('leave-administration', [LeaveAdministrationController::class, 'index'])->name('leave.administration');

@@ -117,7 +117,7 @@ class LeaveWorkflow
             }
         }
 
-        return $dates;
+        return $dates + TravelWorkflow::blockedDates($employee, $from, $to);
     }
 
     private static function conflictLabel(LeaveApplication $leave): string

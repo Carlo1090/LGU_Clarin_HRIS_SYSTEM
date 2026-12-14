@@ -142,7 +142,15 @@ function EmployeeDtr({
                                             Day {Number(date.slice(-2))} ·{' '}
                                             {status === 'leave_with_punches'
                                                 ? 'Leave with punches'
-                                                : attendanceStatusLabel(status)}
+                                                : status ===
+                                                    'travel_with_punches'
+                                                  ? 'Travel with punches'
+                                                  : status ===
+                                                      'leave_travel_conflict'
+                                                    ? 'Overlapping leave and travel approvals'
+                                                    : attendanceStatusLabel(
+                                                          status,
+                                                      )}
                                         </button>
                                     </li>
                                 ))}

@@ -52,6 +52,8 @@ export type DailyTimeRecordData = {
                 remarks?: string | null;
                 source?: string | null;
                 leavePunchReview?: boolean;
+                travelPunchReview?: boolean;
+                approvalConflict?: boolean;
                 lateMinutes?: number;
                 approvedRemark?: string | null;
                 correctionNotes?: Partial<
@@ -567,7 +569,7 @@ export default function DailyTimeRecordPreview({
                                             className={
                                                 workspace ||
                                                 search.rows.includes(day)
-                                                    ? `h-6 print:h-[5mm] ${review || record?.leavePunchReview ? 'bg-amber-100 print:bg-white' : ''}`
+                                                    ? `h-6 print:h-[5mm] ${review || record?.leavePunchReview || record?.travelPunchReview || record?.approvalConflict ? 'bg-amber-100 print:bg-white' : ''}`
                                                     : 'hidden print:table-row print:h-[5mm]'
                                             }
                                         >
@@ -654,7 +656,15 @@ export default function DailyTimeRecordPreview({
                                                     record?.source ?? undefined
                                                 }
                                             >
-                                                {record?.remarks}
+                                                {record?.remarks?.startsWith(
+                                                    'Travel',
+                                                ) ? (
+                                                    <span className="inline-block rounded bg-sky-100 px-1 text-sky-900">
+                                                        {record.remarks}
+                                                    </span>
+                                                ) : (
+                                                    record?.remarks
+                                                )}
                                                 {review && correctionsUrl && (
                                                     <Link
                                                         href={`${correctionsUrl}&date=${month}-${String(day).padStart(2, '0')}`}
@@ -718,7 +728,11 @@ export default function DailyTimeRecordPreview({
                             <dd>{summary.leave}</dd>
                         </div>
                         <div>
-                            <dt>On travel</dt>
+                            <dt>
+                                <span className="rounded bg-sky-100 px-1 text-sky-900">
+                                    On travel
+                                </span>
+                            </dt>
                             <dd>{summary.travel}</dd>
                         </div>
                         <div>

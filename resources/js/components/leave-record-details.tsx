@@ -363,7 +363,7 @@ export default function LeaveRecordDetails({
     );
 }
 
-function Decision({
+export function Decision({
     label,
     value,
     reason,
@@ -407,7 +407,7 @@ function Decision({
     );
 }
 
-function FormErrors({ errors }: { errors: Record<string, string> }) {
+export function FormErrors({ errors }: { errors: Record<string, string> }) {
     if (Object.keys(errors).length === 0) return null;
 
     return (

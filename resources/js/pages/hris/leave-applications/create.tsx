@@ -1,8 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { useState } from 'react';
-import LeaveRequestForm, {
-    type LeaveType,
-} from '@/components/leave-request-form';
+import type { LeaveType } from '@/components/leave-request-form';
+import LeaveTravelRequestForm from '@/components/leave-travel-request-form';
 import type { LeaveApplicant } from '@/components/leave-form-preview-dialog';
 import { Button } from '@/components/ui/button';
 
@@ -15,6 +14,8 @@ export default function CreateLeaveApplication({
     independentReview,
     unlinkedOnly,
     demo,
+    leaveAllowed = true,
+    initialRequestType = 'leave',
 }: {
     employees: EmployeeOption[];
     leaveTypes: LeaveType[];
@@ -22,8 +23,11 @@ export default function CreateLeaveApplication({
     independentReview: boolean;
     unlinkedOnly: boolean;
     demo: boolean;
+    leaveAllowed?: boolean;
+    initialRequestType?: 'leave' | 'travel';
 }) {
     const [id, setId] = useState('');
+    const [requestType, setRequestType] = useState(initialRequestType);
     const employeeLabel = (employee: EmployeeOption) =>
         [
             [
@@ -45,16 +49,25 @@ export default function CreateLeaveApplication({
 
     return (
         <>
-            <Head title="Create employee leave form" />
+            <Head
+                title={
+                    requestType === 'travel'
+                        ? 'Create travel request'
+                        : 'Create employee leave form'
+                }
+            />
             <main className="workspace-leave-form mx-auto w-full max-w-6xl space-y-6 p-4 md:p-8">
                 <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#142d1c] px-6 py-8 text-white sm:px-9">
                     <div>
                         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-                            Create leave form
+                            {requestType === 'travel'
+                                ? 'Create travel request'
+                                : 'Create leave form'}
                         </h1>
                         <p className="mt-2 max-w-2xl text-sm text-white/80">
-                            Complete Civil Service Form No. 6 on behalf of an
-                            employee.
+                            {requestType === 'travel'
+                                ? 'File a travel request on behalf of an employee.'
+                                : 'Complete Civil Service Form No. 6 on behalf of an employee.'}
                         </p>
                     </div>
                     <Button
@@ -69,48 +82,56 @@ export default function CreateLeaveApplication({
                 </header>
 
                 <div className="workspace-panel space-y-6 rounded-2xl border bg-card p-5 sm:p-7">
-                    <section className="space-y-4">
-                        <div>
-                            <h2 className="text-lg font-semibold">
-                                Applicant information
-                            </h2>
-                            {unlinkedOnly && (
-                                <p className="text-sm text-muted-foreground">
-                                    Only employee records without a linked login
-                                    account are available.
-                                </p>
-                            )}
-                        </div>
-                        <label className="grid gap-1 text-sm font-medium">
-                            Employee
-                            <select
-                                aria-label="Employee"
-                                value={id}
-                                onChange={(event) => setId(event.target.value)}
-                                className="w-full rounded-xl border border-input bg-background px-3 py-2"
-                            >
-                                <option value="">Select an employee…</option>
-                                {employees.map((employee) => (
-                                    <option
-                                        key={employee.id}
-                                        value={employee.id}
+                    <LeaveTravelRequestForm
+                        leaveAllowed={leaveAllowed}
+                        initialRequestType={initialRequestType}
+                        onRequestTypeChange={setRequestType}
+                        employeePicker={
+                            <section className="space-y-4">
+                                <div>
+                                    <h2 className="text-lg font-semibold">
+                                        Applicant information
+                                    </h2>
+                                    {unlinkedOnly && (
+                                        <p className="text-sm text-muted-foreground">
+                                            Only employee records without a
+                                            linked login account are available.
+                                        </p>
+                                    )}
+                                </div>
+                                <label className="grid gap-1 text-sm font-medium">
+                                    Employee
+                                    <select
+                                        aria-label="Employee"
+                                        value={id}
+                                        onChange={(event) =>
+                                            setId(event.target.value)
+                                        }
+                                        className="w-full rounded-xl border border-input bg-background px-3 py-2"
                                     >
-                                        {employeeLabel(employee)}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                        {employees.length === 0 && (
-                            <p
-                                role="status"
-                                className="text-sm text-muted-foreground"
-                            >
-                                No eligible employees are available.
-                            </p>
-                        )}
-                    </section>
-                    <LeaveRequestForm
-                        key={id}
+                                        <option value="">
+                                            Select an employee…
+                                        </option>
+                                        {employees.map((employee) => (
+                                            <option
+                                                key={employee.id}
+                                                value={employee.id}
+                                            >
+                                                {employeeLabel(employee)}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                {employees.length === 0 && (
+                                    <p
+                                        role="status"
+                                        className="text-sm text-muted-foreground"
+                                    >
+                                        No eligible employees are available.
+                                    </p>
+                                )}
+                            </section>
+                        }
                         applicant={applicant}
                         types={leaveTypes}
                         employeeId={applicant?.id}

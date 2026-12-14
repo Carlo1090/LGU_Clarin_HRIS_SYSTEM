@@ -192,7 +192,7 @@ class DailyTimeRecordController extends Controller
             $remarks = DtrRemarks::labels($date, $holidays->get($date), $approved);
             $hasPunches = $punchTimes->has($day);
             $slots = array_filter($records[$day]['slotTimes'] ?? []);
-            $portion = $approved['leave']['portion'] ?? null;
+            $portion = $approved['leave']['portion'] ?? $approved['travel'][0]['portion'] ?? null;
             $source = [];
             if (isset($approved['leave']) && str_starts_with($remarks[0] ?? '', 'Leave')) {
                 $source[] = $approved['leave']['source'].' · approved';
@@ -201,10 +201,20 @@ class DailyTimeRecordController extends Controller
                     $leaveReview[$date] = 'leave_with_punches';
                     $records[$day]['leavePunchReview'] = true;
                 }
+                if (isset($approved['travel'])) {
+                    $leaveReview[$date] = 'leave_travel_conflict';
+                    $records[$day]['approvalConflict'] = true;
+                }
             }
-            if (isset($approved['travel']) && in_array('Travel', $remarks, true)) {
-                array_push($source, ...$approved['travel']);
+            if (isset($approved['travel']) && str_starts_with($remarks[0] ?? '', 'Travel')) {
+                foreach ($approved['travel'] as $travel) {
+                    $source[] = $travel['source'].' · approved';
+                }
                 $summary['travel']++;
+                if ($portion === 'whole' && $hasPunches && $flagLeavePunches) {
+                    $leaveReview[$date] = 'travel_with_punches';
+                    $records[$day]['travelPunchReview'] = true;
+                }
             }
             if (! $weekend && $remarks === [] && ($hasPunches || $slots !== [])) {
                 $summary['present']++;
@@ -214,7 +224,7 @@ class DailyTimeRecordController extends Controller
             }
 
             $checkPunctuality = $remarks === [] || (in_array($portion, ['am', 'pm'], true)
-                && str_starts_with($remarks[0], 'Leave'));
+                && (str_starts_with($remarks[0], 'Leave') || str_starts_with($remarks[0], 'Travel')));
             if (! $weekend && $checkPunctuality && ($hasPunches || $slots !== [])) {
                 $slotNames = ['amIn' => 'am_in', 'amOut' => 'am_out', 'pmIn' => 'pm_in', 'pmOut' => 'pm_out'];
                 $raw = array_map(fn (string $time) => ['punched_at' => $time], $punchesByDate[$date] ?? []);

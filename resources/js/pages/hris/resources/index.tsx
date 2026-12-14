@@ -28,6 +28,9 @@ import LeaveRecordDetails, {
     LeaveRecordTags,
     type LeaveRecord,
 } from '@/components/leave-record-details';
+import TravelRecordDetails, {
+    type TravelRecord,
+} from '@/components/travel-record-details';
 import AttendanceDirectory, {
     type AttendanceDirectoryProps,
 } from '@/components/attendance-directory';
@@ -63,6 +66,9 @@ type Props = {
     canManage: boolean;
     leaveStatus?: 'pending' | 'approved' | 'rejected';
     leaveForms?: Record<number, LeaveRecord>;
+    travelForms?: Record<number, TravelRecord>;
+    requestType?: 'all' | 'leave' | 'travel';
+    canFileTravelOnBehalf?: boolean;
     leaveDate?: string | null;
     leaveSummary?: Record<'pending' | 'approved' | 'rejected', number>;
     canCreateLeaveOnBehalf?: boolean;
@@ -94,7 +100,7 @@ const moduleDescriptions: Record<string, string> = {
     departments:
         'Review municipal offices and maintain department information.',
     attendance: 'Review and maintain employee time and attendance records.',
-    'leave-applications': 'Review employee leave requests and their status.',
+    'leave-applications': 'Review employee leave and travel requests.',
     positions: 'Review position assignments, salary grades, and active posts.',
 };
 
@@ -218,6 +224,9 @@ function ResourceRecords({
     canManage,
     leaveStatus,
     leaveForms = {},
+    travelForms = {},
+    requestType = 'all',
+    canFileTravelOnBehalf = false,
     leaveDate,
     leaveSummary,
     canCreateLeaveOnBehalf = false,
@@ -443,6 +452,10 @@ function ResourceRecords({
     };
 
     function rowActions(row: HrisRow) {
+        const travel = travelForms[Number(row.travel_id)];
+        if (travel) {
+            return <TravelRecordDetails record={travel} />;
+        }
         const submitted = leaveForms[Number(row.id)];
         if (submitted) {
             const status = displayValue(
@@ -618,6 +631,25 @@ function ResourceRecords({
                                             </Link>
                                         </Button>
                                     </>
+                                )}
+                                {canFileTravelOnBehalf &&
+                                    !canCreateLeaveOnBehalf && (
+                                        <Button
+                                            asChild
+                                            className="dashboard-action"
+                                        >
+                                            <Link href="/hris/leave-applications/create">
+                                                <Plus aria-hidden="true" />
+                                                Create leave form
+                                            </Link>
+                                        </Button>
+                                    )}
+                                {canFileTravelOnBehalf && (
+                                    <Button asChild variant="outline">
+                                        <Link href="/hris/travel-requests/create">
+                                            Create travel request
+                                        </Link>
+                                    </Button>
                                 )}
                             </div>
                         )}
@@ -1202,6 +1234,32 @@ function ResourceRecords({
                             aria-label="Leave application status"
                             className="flex flex-wrap gap-2 border-t px-5 py-3"
                         >
+                            <label className="mr-2 flex items-center gap-2 text-sm">
+                                Request type
+                                <select
+                                    className="rounded-md border bg-background px-2 py-1"
+                                    value={requestType}
+                                    onChange={(event) => {
+                                        const query = new URLSearchParams(
+                                            search,
+                                        );
+                                        query.set(
+                                            'request_type',
+                                            event.target.value,
+                                        );
+                                        query.delete('page');
+                                        router.get(
+                                            '/hris/leave-applications',
+                                            Object.fromEntries(query),
+                                            { preserveScroll: true },
+                                        );
+                                    }}
+                                >
+                                    <option value="all">All</option>
+                                    <option value="leave">Leave</option>
+                                    <option value="travel">Travel</option>
+                                </select>
+                            </label>
                             {(['pending', 'approved', 'rejected'] as const).map(
                                 (status) => (
                                     <Button

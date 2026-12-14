@@ -8,6 +8,7 @@ use App\Leave\LeaveCalendar;
 use App\Models\AttendancePunch;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\TravelOrder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
@@ -392,12 +393,10 @@ class DailyPunchController
             $result[0][$holiday->date][] = 'Holiday: '.$holiday->name;
         }
 
-        foreach (DB::table('travel_orders')->whereIn('employee_id', $employeeIds)->where('status', 'approved')
-            ->where('departure_date', '<=', $end)->where('return_date', '>=', $start)->get(['employee_id', 'departure_date', 'return_date']) as $travel) {
-            foreach ($dates as $date) {
-                if ($travel->departure_date <= $date && $travel->return_date >= $date) {
-                    $result[$travel->employee_id][$date][] = 'Approved travel order';
-                }
+        foreach (TravelOrder::query()->with('dates')->whereIn('employee_id', $employeeIds)->where('status', 'approved')
+            ->where('departure_date', '<=', $end)->where('return_date', '>=', $start)->get() as $travel) {
+            foreach (array_keys($travel->portionsBetween($start, $end)) as $date) {
+                $result[$travel->employee_id][$date][] = 'Approved travel order';
             }
         }
 

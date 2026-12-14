@@ -8,10 +8,12 @@ use App\Http\Requests\SubmitLeaveRequest;
 use App\Leave\LeaveForm;
 use App\Leave\LeaveLedger;
 use App\Leave\LeaveWorkflow;
+use App\Leave\TravelForm;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveApplication;
 use App\Models\Payslip;
+use App\Models\TravelOrder;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -28,6 +30,7 @@ class PortalController extends Controller
             'my-attendance' => 'My attendance',
             'my-leave-credits' => 'My leave credits',
             'my-leave-requests' => 'My leave requests',
+            'my-travel-requests' => 'My travel requests',
             'my-payslips' => 'My payslips',
         ],
         'HRMO Head' => [
@@ -123,6 +126,11 @@ class PortalController extends Controller
             ? $employee?->leaveApplications()->with('leaveType', 'dates', 'employee.department', 'employee.position', 'employee.plantillaItem')->latest('id')->simplePaginate(20)
             : null;
         $leaveForms = $leaveRequests?->getCollection()->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => LeaveForm::submitted($leave, $user)]);
+        $travelRequests = $page === 'my-travel-requests'
+            ? $employee?->travelOrders()->with('dates', 'filedBy:id,name', 'employee')->latest('id')->simplePaginate(20)
+            : null;
+        $travelForms = $travelRequests?->getCollection()->mapWithKeys(fn (TravelOrder $travel) => [$travel->id => TravelForm::record($travel, $user)]);
+        $requestPage = in_array($page, ['my-leave-requests', 'my-travel-requests'], true);
 
         [$description, $columns, $records] = match ($page) {
             'my-payslips' => ['Gross and net pay from your released payslips.', ['Payroll period', 'Gross pay (PHP)', 'Net pay (PHP)'],
@@ -142,6 +150,11 @@ class PortalController extends Controller
                     $row->credit_only ?? $row->short_dates ?? implode(' – ', array_filter([$row->start_date, $row->end_date])),
                     $row->credit_only ? null : $row->days_requested, $row->status, $row->id,
                 ])],
+            'my-travel-requests' => ['Track the status of your travel requests.', ['Reference', 'Dates', 'Days', 'Status', 'Application'],
+                $travelRequests?->through(fn (TravelOrder $row) => [
+                    $row->travel_order_no, $travelForms[$row->id]['dateLabel'],
+                    $travelForms[$row->id]['days'], $row->status, $row->id,
+                ])],
             default => abort(403),
         };
 
@@ -158,13 +171,15 @@ class PortalController extends Controller
                 $employee->employment_status,
             ] : null,
             'missingEmployee' => $employee === null,
-            'balances' => $employee && in_array($page, ['my-leave-requests', 'my-leave-credits'], true)
+            'balances' => $employee && ($requestPage || $page === 'my-leave-credits')
                 ? LeaveLedger::balances($employee->id) : null,
-            'leaveApplicant' => $page === 'my-leave-requests' && $employee ? LeaveForm::applicant($employee) : null,
-            'filingDate' => $page === 'my-leave-requests' ? now('Asia/Manila')->toDateString() : null,
-            'leaveTypes' => $page === 'my-leave-requests' && $employee ? LeaveForm::types() : null,
+            'leaveApplicant' => $requestPage && $employee ? LeaveForm::applicant($employee) : null,
+            'filingDate' => $requestPage ? now('Asia/Manila')->toDateString() : null,
+            'leaveTypes' => $requestPage && $employee ? LeaveForm::types() : null,
+            'initialRequestType' => $page === 'my-travel-requests' ? 'travel' : 'leave',
             'demo' => config('leave.demo'),
             'leaveForms' => $leaveForms,
+            'travelForms' => $travelForms,
         ]);
     }
 

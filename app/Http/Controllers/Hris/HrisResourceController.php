@@ -10,6 +10,8 @@ use App\Casts\EmployeeIdentifier;
 use App\Http\Controllers\Controller;
 use App\Http\Responses\EmployeePasswordSlips;
 use App\Leave\LeaveForm;
+use App\Leave\LeaveWorkflow;
+use App\Leave\TravelForm;
 use App\Models\Announcement;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendancePunch;
@@ -28,11 +30,13 @@ use App\Models\PlantillaItem;
 use App\Models\Position;
 use App\Models\Role;
 use App\Models\SystemSetting;
+use App\Models\TravelOrder;
 use App\Models\User;
 use App\Services\EmployeeAccountCreator;
 use App\Support\AttendanceWorkspace;
 use App\Support\EmployeeImportTemplate;
 use App\Support\HrisPasswordConfirmation;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -278,6 +282,9 @@ class HrisResourceController extends Controller
         foreach (self::RESOURCES as $key => $config) {
             if (Gate::allows('view-hris-resource', $key)) {
                 $items[] = ['title' => $key === 'attendance' ? __('attendance_workspace.records') : $config['title'], 'href' => '/hris/'.$key];
+                if ($key === 'leave-applications') {
+                    $items[] = ['title' => 'Travel requests', 'href' => '/hris/travel-requests'];
+                }
             }
         }
 
@@ -593,8 +600,15 @@ class HrisResourceController extends Controller
         }
         $leaveDate = null;
         $leaveSummary = [];
+        $requestType = 'all';
+        $travelQuery = null;
         if ($resource === 'leave-applications') {
-            $leaveDate = $request->validate(['date' => ['nullable', 'date_format:Y-m-d']])['date'] ?? null;
+            $filters = $request->validate([
+                'date' => ['nullable', 'date_format:Y-m-d'],
+                'request_type' => ['nullable', 'in:all,leave,travel'],
+            ]);
+            $leaveDate = $filters['date'] ?? null;
+            $requestType = $filters['request_type'] ?? 'all';
             if ($leaveDate) {
                 $query->where(fn ($match) => $match->whereHas('dates', fn ($dates) => $dates->where('date', $leaveDate))
                     ->orWhere(fn ($legacy) => $legacy->whereNull('filing_date')->where('start_date', '<=', $leaveDate)->where('end_date', '>=', $leaveDate)
@@ -606,6 +620,23 @@ class HrisResourceController extends Controller
                 'approved' => (int) $totals->get('approved'),
                 'rejected' => (int) $totals->get('rejected') + (int) $totals->get('cancelled'),
             ];
+            if ($requestType !== 'leave') {
+                $travelQuery = $this->travelRequests($leaveDate, $term, $column);
+                $travelTotals = (clone $travelQuery)->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+                $travelSummary = [
+                    'pending' => $travelTotals->only(TravelOrder::PENDING_STATUSES)->sum(),
+                    'approved' => (int) $travelTotals->get('approved'),
+                    'rejected' => (int) $travelTotals->get('rejected') + (int) $travelTotals->get('cancelled'),
+                ];
+                foreach ($travelSummary as $stage => $count) {
+                    $leaveSummary[$stage] = $count + ($requestType === 'all' ? $leaveSummary[$stage] : 0);
+                }
+                $travelQuery->whereIn('status', match ($leaveStatus) {
+                    'pending' => TravelOrder::PENDING_STATUSES,
+                    'rejected' => ['rejected', 'cancelled'],
+                    default => ['approved'],
+                });
+            }
             $query->whereIn('status', match ($leaveStatus) {
                 'pending' => LeaveApplication::PENDING_STATUSES,
                 'rejected' => ['rejected', 'cancelled'],
@@ -613,7 +644,9 @@ class HrisResourceController extends Controller
             })->with(['employee.department', 'employee.position', 'employee.plantillaItem', 'leaveType:id,name', 'dates']);
         }
 
-        $records = ($resource === 'employees' ? $query : $query->latest('id'))->paginate(20)->withQueryString();
+        $records = $travelQuery !== null
+            ? $this->combinedRequests($query, $travelQuery, $requestType)
+            : ($resource === 'employees' ? $query : $query->latest('id'))->paginate(20)->withQueryString();
 
         $employeeIds = $resource === 'employees'
             ? $records->getCollection()->modelKeys()
@@ -632,6 +665,9 @@ class HrisResourceController extends Controller
             }];
         }) : collect();
 
+        $travelForms = $records->getCollection()->whereInstanceOf(TravelOrder::class)
+            ->mapWithKeys(fn (TravelOrder $travel) => [$travel->id => TravelForm::record($travel, $request->user())]);
+
         return Inertia::render('hris/resources/index', [
             'resource' => $resource,
             'title' => $config['title'],
@@ -643,10 +679,13 @@ class HrisResourceController extends Controller
                 'leaveStatus' => $leaveStatus,
                 'leaveDate' => $leaveDate,
                 'leaveSummary' => $leaveSummary,
+                'requestType' => $requestType,
+                'travelForms' => $travelForms,
                 'leaveForms' => $records->getCollection()->whereInstanceOf(LeaveApplication::class)
                     ->mapWithKeys(fn (LeaveApplication $leave) => [$leave->id => LeaveForm::submitted($leave, $request->user())]),
             ] : []),
             'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',
+            'canFileTravelOnBehalf' => $resource === 'leave-applications' && LeaveWorkflow::canReview($request->user()),
             'canImport' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
             'canManageAttendance' => $canManageAttendance,
             'canManageSchedules' => $resource === 'employees' && Gate::allows('manage-attendance-schedules'),
@@ -655,7 +694,19 @@ class HrisResourceController extends Controller
             ...($resource === 'employees' ? ['employeeFilters' => $employeeFilters] : []),
             'assignBiometricId' => $resource === 'employees' ? $assignBiometricId : null,
             'fields' => $fields,
-            'records' => $records->through(fn (Model $record) => ['id' => $record->getKey(), 'avatar' => $avatars->get($resource === 'employees' ? $record->getKey() : $record->getAttribute('employee_id'))]
+            'records' => $records->through(fn (Model $record) => $record instanceof TravelOrder ? [
+                'id' => 'travel-'.$record->id,
+                'travel_id' => $record->id,
+                'reference' => $record->travel_order_no,
+                'request_type' => 'Travel',
+                'avatar' => $avatars->get($record->employee_id),
+                'employee_id' => $record->employee_id,
+                'short_dates' => $travelForms[$record->id]['dateLabel'],
+                'days_requested' => $travelForms[$record->id]['days'],
+                'recommendation_remarks' => $record->recommendation_remarks,
+                'commutation' => null,
+                'status' => $record->status,
+            ] : ['id' => $record->getKey(), 'avatar' => $avatars->get($resource === 'employees' ? $record->getKey() : $record->getAttribute('employee_id'))]
                 + collect($accountFields)->mapWithKeys(fn ($field) => [$field.'_avatar' => $accountAvatars->get($record->getAttribute($field))])->all()
                 + ($canLinkBiometricIds ? $record->only(['biometric_id', 'biometric_status', 'biometric_note', 'biometric_locked']) : [])
                 + ($canEditEmployeeEmail && $record instanceof Employee && $record->user?->role?->name === 'Employee' ? ['account_email' => $record->user->email] : [])
@@ -665,6 +716,7 @@ class HrisResourceController extends Controller
                 ] : [])
                 + ($resource === 'employees' ? ['work_schedule' => $scheduleLabels->get($record->getKey())] : [])
                 + ($record instanceof LeaveApplication ? [
+                    'request_type' => 'Leave',
                     'short_dates' => $record->credit_only ?? $record->short_dates ?? implode(' – ', array_filter([$record->start_date, $record->end_date])),
                     'days_requested' => $record->credit_only ? null : $record->days_requested,
                     'recommendation_remarks' => ! empty($record->final_decision['reasons'])
@@ -676,6 +728,66 @@ class HrisResourceController extends Controller
                     : $record->getAttribute($field['name'])])->all()),
             'editing' => $request->integer('edit') ?: null,
         ]);
+    }
+
+    /** @return Builder<TravelOrder> */
+    private function travelRequests(?string $date, string $term, string $column): Builder
+    {
+        return TravelOrder::query()
+            ->when($date !== null, fn ($query) => $query->where(fn ($match) => $match->whereHas('dates', fn ($days) => $days->where('date', $date))
+                ->orWhere(fn ($legacy) => $legacy->whereNull('filing_date')->where('departure_date', '<=', $date)->where('return_date', '>=', $date))))
+            ->when($term !== '', function ($query) use ($term, $column): void {
+                foreach (preg_split('/\s+/u', $term, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+                    $needle = '%'.$word.'%';
+                    $query->where(function ($match) use ($needle, $column, $word): void {
+                        if ($column === '' || $column === 'employee_id') {
+                            $match->orWhereHas('employee', fn ($employee) => $employee->whereLike('first_name', $needle)->orWhereLike('last_name', $needle)->orWhereLike('employee_number', $needle));
+                        }
+                        if (in_array($column, ['', 'id', 'leave_type_id'], true)) {
+                            $match->orWhereLike('travel_order_no', $needle)->orWhereLike('destination', $needle);
+                            if (Str::contains('Travel', $word, ignoreCase: true)) {
+                                $match->orWhereNotNull('id');
+                            }
+                        }
+                        if ($column === '' || $column === 'short_dates') {
+                            $match->orWhereHas('dates', fn ($date) => $date->whereLike('date', $needle))
+                                ->orWhereLike('departure_date', $needle)->orWhereLike('return_date', $needle);
+                        }
+                        if ($column === '' || $column === 'recommendation_remarks') {
+                            $match->orWhereLike('recommendation_remarks', $needle)->orWhereLike('purpose', $needle);
+                        }
+                        if ($column === '' || $column === 'status') {
+                            $match->orWhereLike('status', $needle);
+                        }
+                        if (in_array($column, ['days_requested', 'commutation'], true)) {
+                            $match->whereRaw('1 = 0');
+                        }
+                    });
+                }
+            });
+    }
+
+    /**
+     * @template T of Model
+     *
+     * @param  Builder<T>  $leaves
+     * @param  Builder<TravelOrder>  $travel
+     * @return LengthAwarePaginator<int, T|TravelOrder>
+     */
+    private function combinedRequests(Builder $leaves, Builder $travel, string $type): LengthAwarePaginator
+    {
+        $travelIds = (clone $travel)->selectRaw("id, created_at, 'travel' AS request_kind")->toBase();
+        $keys = $type === 'travel' ? $travelIds : (clone $leaves)
+            ->selectRaw("id, created_at, 'leave' AS request_kind")->toBase()->unionAll($travelIds);
+        $page = DB::query()->fromSub($keys, 'requests')
+            ->orderByDesc('created_at')->orderByDesc('id')->orderBy('request_kind')->paginate(20)->withQueryString();
+        $leaveRows = (clone $leaves)->whereKey($page->getCollection()->where('request_kind', 'leave')->pluck('id')->all())->get()->keyBy('id');
+        $travelRows = $travel->whereKey($page->getCollection()->where('request_kind', 'travel')->pluck('id')->all())
+            ->with(['dates', 'employee', 'filedBy:id,name'])->get()->keyBy('id');
+        $rows = $page->getCollection()->map(fn ($key) => $key->request_kind === 'travel'
+            ? $travelRows->get($key->id) : $leaveRows->get($key->id))->filter()->values();
+
+        return new LengthAwarePaginator($rows, $page->total(), $page->perPage(), $page->currentPage(), $page->getOptions());
     }
 
     private function scheduleHours(DepartmentSchedule $schedule): string

@@ -12,7 +12,7 @@ use App\Models\SystemSetting;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
-/** @phpstan-type DayApprovals array{leave?: array{portion: string, source: string}, travel?: list<string>} */
+/** @phpstan-type DayApprovals array{leave?: array{portion: string, source: string}, travel?: list<array{portion: string, source: string}>} */
 class DtrRemarks
 {
     /** @return array<string, DayApprovals> */
@@ -35,11 +35,11 @@ class DtrRemarks
                 $remarks[$date]['leave'] ??= ['portion' => 'whole', 'source' => sprintf('LR-%04d', $leave->id)];
             }
         }
-        $orders = $employee->travelOrders()->where('status', 'approved')
+        $orders = $employee->travelOrders()->with('dates')->where('status', 'approved')
             ->where('departure_date', '<=', $to)->where('return_date', '>=', $from)->orderBy('id')->get();
         foreach ($orders as $order) {
-            for ($date = max($from, $order->departure_date); $date <= min($to, $order->return_date); $date = Carbon::parse($date)->addDay()->toDateString()) {
-                $remarks[$date]['travel'][] = $order->travel_order_no;
+            foreach ($order->portionsBetween($from, $to) as $date => $portion) {
+                $remarks[$date]['travel'][] = ['source' => $order->travel_order_no, 'portion' => $portion];
             }
         }
 
@@ -107,8 +107,9 @@ class DtrRemarks
             $portion = $approvals['leave']['portion'];
             $labels[] = $portion === 'whole' ? 'Leave' : 'Leave ('.strtoupper($portion).')';
         }
-        if (isset($approvals['travel'])) {
-            $labels[] = 'Travel';
+        if ($labels === [] && isset($approvals['travel'][0])) {
+            $portion = $approvals['travel'][0]['portion'];
+            $labels[] = $portion === 'whole' ? 'Travel' : 'Travel ('.strtoupper($portion).')';
         }
 
         return $labels;

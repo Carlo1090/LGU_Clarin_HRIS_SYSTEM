@@ -45,7 +45,8 @@ test('HRMO Head can open the leave form with only employees without linked accou
     $officer = User::factory()->create([
         'role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id,
     ]);
-    $this->actingAs($officer)->get('/hris/leave-applications/create')->assertForbidden();
+    $this->actingAs($officer)->get('/hris/leave-applications/create')
+        ->assertInertia(fn (Assert $page) => $page->where('leaveAllowed', false));
     $this->post('/hris/leave-applications/on-behalf')->assertForbidden();
 });
 
