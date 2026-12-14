@@ -197,14 +197,21 @@ test('on behalf requires independent review and preserves filing date', function
     $leave = LeaveApplication::query()->sole();
     $record = "/hris/leave-applications/{$leave->id}";
     expect($leave->late_filed)->toBeTrue()->and($leave->filed_on_behalf_by)->toBe($filer->id);
+    $this->actingAs($head)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
+        ->where("leaveForms.{$leave->id}.canFinalize", false)
+        ->where("leaveForms.{$leave->id}.approvalBlockedReason", 'An HR Office reviewer must save the 7.B recommendation before you can approve this application.'));
     $this->actingAs($officer)->post("{$record}/recommend", ['recommendation' => 'disapproval'])->assertSessionHasErrors('remarks');
     $this->post("{$record}/recommend", ['recommendation' => 'approval'])->assertSessionHasNoErrors();
 
     $decision = ['dates' => [['id' => $leave->dates()->sole()->id, 'status' => 'approved']]];
     $this->actingAs($filer)->post("{$record}/review", $decision)->assertForbidden();
     $this->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
-        ->where("leaveForms.{$leave->id}.canFinalize", false)->where("leaveForms.{$leave->id}.lateFiled", true));
-    $this->actingAs($head)->post("{$record}/review", $decision)->assertSessionHasNoErrors();
+        ->where("leaveForms.{$leave->id}.canFinalize", false)->where("leaveForms.{$leave->id}.lateFiled", true)
+        ->where("leaveForms.{$leave->id}.approvalBlockedReason", 'Another HRMO Head must finalize this application because you filed it on behalf of the employee.'));
+    $this->actingAs($head)->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
+        ->where("leaveForms.{$leave->id}.canFinalize", true)
+        ->where("leaveForms.{$leave->id}.approvalBlockedReason", null));
+    $this->post("{$record}/review", $decision)->assertSessionHasNoErrors();
 
     config(['leave.hrmo_can_file_for_any_employee' => true]);
     $self = '/hris/portal/my-leave-requests';

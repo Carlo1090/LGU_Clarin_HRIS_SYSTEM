@@ -22,6 +22,7 @@ export type LeaveRecord = Omit<LeaveDraft, 'reasonDetails'> & {
     lateFiled: boolean;
     canRecommend: boolean;
     canFinalize: boolean;
+    approvalBlockedReason?: string | null;
     canCancel: boolean;
 };
 
@@ -66,6 +67,10 @@ export default function LeaveRecordDetails({
         dates: pending.map((day) => ({ id: day.id, status: '', reason: '' })),
     });
     const cancel = useForm({ date_id: '', reason: '' });
+    const approving = record.creditOnly
+        ? finalize.data.decision === 'approved'
+        : pending.length > 0 &&
+          finalize.data.dates.every(({ status }) => status === 'approved');
     const reason = leaveReasons
         .flatMap(({ options }) => options)
         .find(
@@ -89,6 +94,17 @@ export default function LeaveRecordDetails({
                 actions: (
                     <div className="space-y-4">
                         <LeaveRecordTags record={record} />
+                        {record.approvalBlockedReason && (
+                            <div
+                                role="status"
+                                className="rounded-lg border bg-muted/40 p-3 text-sm"
+                            >
+                                <p className="font-semibold">
+                                    Approval unavailable
+                                </p>
+                                <p>{record.approvalBlockedReason}</p>
+                            </div>
+                        )}
                         {record.dates.length > 0 && (
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-sm">
@@ -262,7 +278,9 @@ export default function LeaveRecordDetails({
                                     size="sm"
                                     disabled={finalize.processing}
                                 >
-                                    Finalize decisions
+                                    {approving
+                                        ? 'Approve leave'
+                                        : 'Finalize decisions'}
                                 </Button>
                             </form>
                         )}

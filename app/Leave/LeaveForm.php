@@ -41,6 +41,16 @@ class LeaveForm
         $independent = LeaveSettings::enabled('on_behalf_independent_review');
         $isFiler = $independent && $leave->filed_on_behalf_by === $actor->id;
         $head = $actor->role?->name === 'HRMO Head' && ! $own;
+        $approvalBlockedReason = match (true) {
+            ! $pending || $actor->role?->name !== 'HRMO Head' => null,
+            $own => 'Another HRMO Head must review your own leave application.',
+            $leave->filing_date === null => 'This historical application must be refiled with confirmed leave dates.',
+            $isFiler && $leave->recommended_by === null => 'An HR Office reviewer must save the 7.B recommendation. Another HRMO Head must then finalize this application because you filed it on behalf of the employee.',
+            $isFiler => 'Another HRMO Head must finalize this application because you filed it on behalf of the employee.',
+            $leave->status !== 'hr_validated' || $leave->recommended_by === null => 'An HR Office reviewer must save the 7.B recommendation before you can approve this application.',
+            $leave->recommended_by === $actor->id => 'Another HRMO Head must finalize this application because you recorded the recommendation.',
+            default => null,
+        };
 
         return [
             'applicant' => self::applicant($leave->employee),
@@ -63,7 +73,8 @@ class LeaveForm
             'lateFiled' => $leave->late_filed,
             'demo' => config('leave.demo'),
             'canRecommend' => $pending && ! $own && ! $isFiler && $actor->role?->name === 'HR Office' && $leave->recommended_by === null && $leave->filing_date !== null,
-            'canFinalize' => $head && ! $isFiler && $pending && $leave->recommended_by !== null && $leave->recommended_by !== $actor->id && $leave->filing_date !== null,
+            'canFinalize' => $head && $pending && $approvalBlockedReason === null,
+            'approvalBlockedReason' => $approvalBlockedReason,
             'canCancel' => $head && ($pending || ($leave->status === 'approved' && $leave->filing_date !== null)),
         ];
     }
