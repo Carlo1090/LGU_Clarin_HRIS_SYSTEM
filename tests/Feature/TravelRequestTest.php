@@ -67,7 +67,7 @@ test('travel filing, per-date decisions, overlap checks and cancellation update 
         'reason' => 'Within the Philippines', 'dates' => [['date' => '2026-11-03', 'portion' => 'am']],
     ])->assertSessionHasErrors(['dates' => '2026-11-03 overlaps travel request TO-0001.']);
     $this->get('/hris/portal/my-travel-requests')->assertForbidden();
-    $this->actingAs($other)->get('/hris/travel-requests')->assertForbidden();
+    $this->actingAs($other)->get('/hris/travel-requests')->assertNotFound();
     $this->post("/hris/travel-requests/{$travel->id}/review", [])->assertForbidden();
     $this->post('/hris/portal/my-leave-requests', [
         'leave_type_id' => LeaveType::where('name', 'Special Privilege Leave')->value('id'),
@@ -162,7 +162,7 @@ test('Head-filed travel waits for authorized independent approval and role permi
 
     $this->actingAs($owner)->post($portal, $payload)->assertForbidden();
     $this->get($portal)->assertForbidden();
-    $this->get('/hris/travel-requests/create')->assertForbidden();
+    $this->get('/hris/travel-requests/create')->assertNotFound();
     $this->postJson('/hris/leave-applications/quote', ['request_type' => 'travel'])->assertForbidden();
     $this->actingAs($head)->post($path, $payload)->assertSessionHasNoErrors();
     $travel = TravelOrder::query()->sole();
@@ -179,7 +179,7 @@ test('Head-filed travel waits for authorized independent approval and role permi
     $this->actingAs($officer->fresh())->post($review, $decision)->assertSessionHasNoErrors();
     $this->post($review, $decision)->assertSessionHasErrors('dates');
     $this->actingAs($head)->patch($permissions, ['create' => false, 'approve' => true])->assertSessionHasNoErrors();
-    $this->actingAs($officer->fresh())->get('/hris/travel-requests')->assertForbidden();
+    $this->actingAs($officer->fresh())->get('/hris/travel-requests')->assertNotFound();
     $this->post($path, $payload)->assertForbidden();
     $this->get('/hris/leave-applications?request_type=travel')->assertForbidden();
     $this->get('/hris/leave-applications/create')->assertInertia(fn (Assert $page) => $page->where('travelAllowed', false));

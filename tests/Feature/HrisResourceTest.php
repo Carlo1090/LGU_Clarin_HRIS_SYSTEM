@@ -30,6 +30,20 @@ class HrisResourceTest extends TestCase
         $this->withoutVite();
     }
 
+    public function test_leave_types_page_displays_credit_source_options(): void
+    {
+        $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
+
+        $this->actingAs($head)->get('/hris/leave-types')
+            ->assertInertia(fn ($page) => $page->where('resource', 'leave-types')
+                ->where('fields.2.name', 'credit_source')
+                ->where('fields.2.options', [
+                    ['value' => 'none', 'label' => 'None'],
+                    ['value' => 'vacation', 'label' => 'Vacation'],
+                    ['value' => 'sick', 'label' => 'Sick'],
+                ]));
+    }
+
     public function test_closed_and_released_payroll_survives_direct_and_cascading_edits(): void
     {
         $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);

@@ -28,7 +28,7 @@ class LeaveApplicationController extends Controller
     {
         abort_unless(LeaveWorkflow::canReview($request->user()), 403);
         $travelAllowed = TravelWorkflow::canCreate($request->user());
-        $initialTravel = $request->routeIs('hris.travel-requests.create') || $request->query('request_type') === 'travel';
+        $initialTravel = $request->query('request_type') === 'travel';
         abort_if($initialTravel && ! $travelAllowed, 403);
 
         $employeeOptions = fn ($query) => $query->with([

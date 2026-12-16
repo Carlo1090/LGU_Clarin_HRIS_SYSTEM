@@ -285,9 +285,6 @@ class HrisResourceController extends Controller
                 $items[] = ['title' => $key === 'attendance' ? __('attendance_workspace.records') : $config['title'], 'href' => '/hris/'.$key];
                 if ($key === 'leave-applications') {
                     $items[] = ['title' => 'Leave credits', 'href' => '/hris/leave/credits'];
-                    if (auth()->user() instanceof User && TravelWorkflow::canCreate(auth()->user())) {
-                        $items[] = ['title' => 'Travel requests', 'href' => '/hris/travel-requests'];
-                    }
                 }
             }
         }
@@ -1282,7 +1279,7 @@ class HrisResourceController extends Controller
         ];
 
         return array_map(function (array $field) use ($optionQueries): array {
-            if (isset($field['options'])) {
+            if (is_string($field['options'] ?? null)) {
                 if ($field['options'] === 'users') {
                     $field['account'] = true;
                 }

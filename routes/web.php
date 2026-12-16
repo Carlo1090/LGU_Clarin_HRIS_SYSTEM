@@ -91,8 +91,6 @@ Route::middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->gro
             ->name('leave-applications.on-behalf');
         Route::post('leave-applications/quote', [LeaveApplicationController::class, 'quote'])->name('leave.quote');
         Route::post('portal/my-travel-requests', [TravelRequestController::class, 'store'])->name('portal.travel.store');
-        Route::get('travel-requests', [TravelRequestController::class, 'index'])->name('travel-requests.index');
-        Route::get('travel-requests/create', [LeaveApplicationController::class, 'create'])->name('travel-requests.create');
         Route::post('travel-requests/on-behalf', [TravelRequestController::class, 'store'])->name('travel-requests.on-behalf');
         Route::post('travel-requests/{travel}/recommend', [TravelRequestController::class, 'recommend'])->name('travel-requests.recommend');
         Route::post('travel-requests/{travel}/review', [TravelRequestController::class, 'review'])->name('travel-requests.review');

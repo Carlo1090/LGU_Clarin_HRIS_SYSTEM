@@ -643,7 +643,7 @@ function ResourceRecords({
                                 )}
                                 {canFileTravelOnBehalf && (
                                     <Button asChild variant="outline">
-                                        <Link href="/hris/travel-requests/create">
+                                        <Link href="/hris/leave-applications/create?request_type=travel">
                                             Create travel request
                                         </Link>
                                     </Button>

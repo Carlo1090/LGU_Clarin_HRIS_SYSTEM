@@ -12,13 +12,6 @@ use Inertia\Inertia;
 
 class TravelRequestController extends Controller
 {
-    public function index(Request $request): RedirectResponse
-    {
-        abort_unless(TravelWorkflow::canCreate($request->user()), 403);
-
-        return to_route('hris.resources.index', ['resource' => 'leave-applications', 'request_type' => 'travel'] + $request->only(['status', 'date', 'q', 'column', 'page']));
-    }
-
     public function store(Request $request, TravelWorkflow $workflow): RedirectResponse
     {
         $actor = $request->user();
