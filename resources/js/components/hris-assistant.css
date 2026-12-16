@@ -1,7 +1,7 @@
 .portfolio-assistant { position: fixed; z-index: 60; inset: auto 24px calc(24px + env(safe-area-inset-bottom)) auto; font-family: var(--font-sans), sans-serif; color: var(--foreground); }
 .assistant-launcher { width: 52px; height: 52px; display: grid; place-items: center; border: 1px solid #b0df39; border-radius: 18px; background: #c6ff3d; color: #191919; box-shadow: 0 5px 24px #0002; cursor: pointer; transition: transform 180ms, background-color 180ms, border-color 180ms; }
 .assistant-launcher:hover { transform: translateY(-2px); background: #fff; border-color: #191919; }
-.portfolio-assistant button:focus-visible, .portfolio-assistant a:focus-visible, .portfolio-assistant textarea:focus-visible { outline: 2px solid #709414; outline-offset: 3px; }
+.portfolio-assistant button:focus-visible, .portfolio-assistant a:focus-visible { outline: 2px solid #709414; outline-offset: 3px; }
 .assistant-panel { position: absolute; bottom: 68px; right: 0; width: min(400px, calc(100vw - 32px)); height: min(620px, calc(100dvh - 124px - env(safe-area-inset-bottom))); min-height: 240px; display: flex; flex-direction: column; overflow: hidden; background: var(--card); color: var(--card-foreground); border: 1px solid var(--border); border-radius: 22px; box-shadow: 0 20px 70px #0003; transform-origin: bottom right; transition: opacity 160ms, transform 160ms, visibility 160ms; }
 .assistant-panel[data-state="open"] { animation: assistant-enter 180ms ease-out; }
 .assistant-panel[data-state="closed"] { visibility: hidden; opacity: 0; pointer-events: none; transform: translateY(10px) scale(.98); }
@@ -36,10 +36,11 @@
 .portfolio-assistant button:disabled { opacity: .45; cursor: not-allowed; }
 .assistant-composer { padding: 12px 14px 14px; border-top: 1px solid var(--border); background: var(--card); flex-shrink: 0; }
 .assistant-composer form { display: flex; align-items: flex-end; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 13px; background: var(--background); }
-.assistant-composer textarea { flex: 1; min-width: 0; min-height: 42px; max-height: 90px; resize: vertical; background: transparent; color: inherit; border: none; padding: 4px; font: inherit; font-size: 13px; line-height: 1.5; }
+.assistant-composer form:focus-within { border-color: #709414; box-shadow: 0 0 0 2px #70941433; }
+.assistant-composer textarea { flex: 1; min-width: 0; min-height: 42px; max-height: 90px; resize: none; outline: none; background: transparent; color: inherit; border: none; padding: 4px; font: inherit; font-size: 13px; line-height: 1.5; }
 .assistant-composer textarea::placeholder { color: var(--muted-foreground); }
-.assistant-send { background: #c6ff3d; color: #191919; border: 1px solid transparent; border-radius: 9px; width: 34px; height: 34px; flex: none; }
-.assistant-send:hover { background: #fff; color: #191919; border-color: #191919; }
+.assistant-send { display: grid; place-items: center; padding: 0; cursor: pointer; background: #c6ff3d; color: #191919; border: 1px solid transparent; border-radius: 9px; width: 34px; height: 34px; flex: none; }
+.assistant-send:not(:disabled):hover { background: #fff; color: #191919; border-color: #191919; }
 .assistant-input-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 9px; color: var(--muted-foreground); line-height: 1.5; margin-top: 7px; }
 .assistant-privacy { font-size: 10px; color: var(--muted-foreground); line-height: 1.5; margin-top: 9px; }
 .assistant-offline { display: flex; gap: 6px; align-items: center; font-size: 11px; line-height: 1.5; margin-bottom: 9px; }

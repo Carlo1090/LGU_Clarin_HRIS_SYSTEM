@@ -68,7 +68,7 @@ export default function HrisAssistant() {
                 </div>
                 <footer className="assistant-composer">
                     <form onSubmit={submit}><label className="sr-only" htmlFor="hris-assistant-input">Ask about the HRIS</label><textarea ref={textarea} id="hris-assistant-input" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={keyDown} maxLength={500} rows={2} placeholder="Ask about the HRIS..." /><button type="submit" className="assistant-send" disabled={loading || !input.trim()} aria-label="Send message"><ArrowUp size={18} /></button></form>
-                    <div className="assistant-input-meta"><span>Enter to send · Shift+Enter for a new line</span><span>{input.length}/500</span></div>
+                    <div className="assistant-input-meta"><span>Enter to send | Shift+Enter for a new line</span><span>{input.length}/500</span></div>
                     <p className="assistant-privacy">Please do not share personal or confidential information.</p>
                 </footer>
             </section>}
