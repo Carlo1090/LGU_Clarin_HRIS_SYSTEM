@@ -3,6 +3,7 @@
 
 <head>
     <meta charset="utf-8">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script>
         (function () {
@@ -19,6 +20,17 @@
             })();
     </script>
     <link rel="icon" type="image/png" href="{{ asset('images/clarin_logo.png') }}">
+    <meta name="description" content="The Human Resource Information System of the Municipality of Clarin.">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="LGU Clarin HRIS">
+    <meta property="og:title" content="LGU Clarin HRIS">
+    <meta property="og:description" content="The Human Resource Information System of the Municipality of Clarin.">
+    <meta property="og:url" content="{{ url('/') }}">
+    <meta property="og:image" content="{{ asset('images/clarin-uniform-portrait.png') }}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="LGU Clarin HRIS">
+    <meta name="twitter:description" content="The Human Resource Information System of the Municipality of Clarin.">
+    <meta name="twitter:image" content="{{ asset('images/clarin-uniform-portrait.png') }}">
     @fonts
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])

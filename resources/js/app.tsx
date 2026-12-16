@@ -1,4 +1,5 @@
 import { createInertiaApp } from '@inertiajs/react';
+import HrisAssistant from '@/components/hris-assistant';
 import { FeedbackProvider } from '@/components/feedback-provider';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -36,6 +37,7 @@ void createInertiaApp({
                 <FeedbackProvider>
                     {app}
                     <Toaster />
+                    <HrisAssistant />
                 </FeedbackProvider>
             </TooltipProvider>
         );
