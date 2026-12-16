@@ -3,7 +3,7 @@ import { ArrowUp, MessageCircle, Sparkles, Trash2, X } from 'lucide-react';
 import './hris-assistant.css';
 
 type Message = { role: 'assistant' | 'user'; content: string };
-const suggestions = ['How do I sign in?', 'How do I request leave?', 'Where is my attendance?', 'Where can I find my payslips?'];
+const suggestions = ['How do I sign in?', 'How do I request leave?', 'Where is my attendance?', 'Where can I find my payslips?', 'Who are the developers?'];
 
 export default function HrisAssistant() {
     const [open, setOpen] = useState(false);

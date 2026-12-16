@@ -20,7 +20,7 @@
 .assistant-suggestions svg { flex: none; transform: rotate(45deg); }
 .assistant-message { width: fit-content; max-width: 90%; border-radius: 15px; padding: 11px 13px; margin-block: 10px; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
 .assistant-message-user { margin-left: auto; background: #c6ff3d; color: #191919; border-bottom-right-radius: 5px; white-space: pre-wrap; }
-.assistant-message-assistant { background: var(--muted); border-bottom-left-radius: 5px; }
+.assistant-message-assistant { white-space: pre-line; background: var(--muted); border-bottom-left-radius: 5px; }
 .assistant-message p + p { margin-top: 8px; }
 .assistant-message ul, .assistant-message ol { padding-left: 17px; margin-block: 7px; list-style: revert; }
 .assistant-message a, .assistant-error a, .assistant-privacy a { text-decoration: underline; text-underline-offset: 3px; }
