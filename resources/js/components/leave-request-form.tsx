@@ -162,7 +162,7 @@ export default function LeaveRequestForm({
                 })),
             );
             form.clearErrors('dates');
-            return !controller.signal.aborted;
+            return controller.signal.aborted ? false : result.dates;
         } catch (error) {
             if (!controller.signal.aborted)
                 setDateError(

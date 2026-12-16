@@ -22,6 +22,13 @@ type CountedRange = {
     preview_count?: boolean;
     range_day_type?: string;
 };
+type DateGroup = {
+    id: string;
+    dates: string[];
+    expanded: boolean;
+    showAll: boolean;
+    edited: boolean;
+};
 
 export type RequestRange =
     | {
@@ -124,12 +131,98 @@ function DayTypeSelect({
     );
 }
 
+function formatRequestDate(date: string, weekday = true): string {
+    return new Intl.DateTimeFormat('en-US', {
+        ...(weekday ? { weekday: 'short' as const } : {}),
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+    }).format(new Date(date + 'T00:00:00Z'));
+}
+
+function RequestDateRow({
+    day,
+    kind,
+    quote,
+    checking,
+    onUpdate,
+    onRemove,
+}: {
+    day: RequestDate;
+    kind: 'leave' | 'travel';
+    quote: RequestDateQuote;
+    checking: boolean;
+    onUpdate: (dates: RequestDate[], editedDate: string) => void;
+    onRemove: (day: RequestDate) => void;
+}) {
+    const formattedDate = formatRequestDate(day.date);
+
+    return (
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 text-sm">
+            <time dateTime={day.date}>{formattedDate}</time>
+            {kind === 'leave' && quote.dayTypes ? (
+                <DayTypeSelect
+                    options={quote.dayTypes}
+                    value={day.day_type ?? 'regular'}
+                    label={formattedDate + ' day type'}
+                    disabled={checking}
+                    onChange={(day_type) =>
+                        onUpdate(
+                            quote.dates.map((row) =>
+                                row.date === day.date
+                                    ? { ...row, day_type }
+                                    : row,
+                            ),
+                            day.date,
+                        )
+                    }
+                />
+            ) : (
+                <select
+                    className={fieldClass}
+                    aria-label={formattedDate + ' portion'}
+                    value={day.portion}
+                    disabled={checking}
+                    onChange={(event) => {
+                        const portion = event.target
+                            .value as RequestDate['portion'];
+                        onUpdate(
+                            quote.dates.map((row) =>
+                                row.date === day.date
+                                    ? { ...row, portion }
+                                    : row,
+                            ),
+                            day.date,
+                        );
+                    }}
+                >
+                    <option value="whole">Whole day</option>
+                    <option value="am">AM</option>
+                    <option value="pm">PM</option>
+                </select>
+            )}
+            <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={checking}
+                aria-label={'Remove ' + formattedDate}
+                onClick={() => onRemove(day)}
+            >
+                Remove
+            </Button>
+        </div>
+    );
+}
+
 function CountedDatesPanel({
     kind,
     employeeId,
     quote,
     checking,
     checkDates,
+    onGroupCreated,
     dateError,
     close,
 }: {
@@ -137,7 +230,11 @@ function CountedDatesPanel({
     employeeId?: number;
     quote: RequestDateQuote;
     checking: boolean;
-    checkDates: (dates: RequestDate[], range: CountedRange) => Promise<boolean>;
+    checkDates: (
+        dates: RequestDate[],
+        range: CountedRange,
+    ) => Promise<RequestDate[] | false>;
+    onGroupCreated: (dates: RequestDate[]) => void;
     dateError: string;
     close: () => void;
 }) {
@@ -204,8 +301,11 @@ function CountedDatesPanel({
             from,
             working_day_count: Number(input),
             range_day_type: rangeDayType,
-        }).then((saved) => {
-            if (saved && startField.current) close();
+        }).then((updatedDates) => {
+            if (updatedDates !== false && startField.current) {
+                onGroupCreated(updatedDates);
+                close();
+            }
         });
     }
 
@@ -322,7 +422,7 @@ export default function RequestDatesCard({
     checkDates: (
         dates: RequestDate[],
         range?: RequestRange,
-    ) => Promise<boolean>;
+    ) => Promise<RequestDate[] | false>;
     dateError: string;
     children?: ReactNode;
 }) {
@@ -335,6 +435,106 @@ export default function RequestDatesCard({
     const [rangeType, setRangeType] = useState('regular');
     const [rangePortion, setRangePortion] =
         useState<RequestDate['portion']>('whole');
+    const [groups, setGroups] = useState<DateGroup[]>([]);
+    const nextGroupId = useRef(0);
+
+    useEffect(() => {
+        if (quote.dates.length === 0) setGroups([]);
+    }, [quote.dates.length]);
+
+    function addGroup(updatedDates: RequestDate[]) {
+        const existingDates = new Set(quote.dates.map(({ date }) => date));
+        const addedDates = updatedDates
+            .filter(({ date }) => !existingDates.has(date))
+            .map(({ date }) => date);
+        if (addedDates.length === 0) return;
+        nextGroupId.current += 1;
+        setGroups((current) => [
+            ...current,
+            {
+                id: `${kind}-date-group-${nextGroupId.current}`,
+                dates: addedDates,
+                expanded: false,
+                showAll: false,
+                edited: false,
+            },
+        ]);
+    }
+
+    async function updateDates(
+        dates: RequestDate[],
+        editedDate?: string,
+        editedGroupId?: string,
+    ) {
+        const updatedDates = await checkDates(dates);
+        if (updatedDates === false) return false;
+        const currentDates = new Set(updatedDates.map(({ date }) => date));
+        setGroups((current) =>
+            current.flatMap((group) => {
+                const remainingDates = group.dates.filter((date) =>
+                    currentDates.has(date),
+                );
+                if (remainingDates.length === 0) return [];
+                return [
+                    {
+                        ...group,
+                        dates: remainingDates,
+                        edited:
+                            group.edited ||
+                            group.id === editedGroupId ||
+                            (editedDate !== undefined &&
+                                group.dates.includes(editedDate)),
+                    },
+                ];
+            }),
+        );
+        return true;
+    }
+
+    const activeGroups = groups
+        .map((group) => ({
+            group,
+            dates: quote.dates.filter(({ date }) => group.dates.includes(date)),
+        }))
+        .filter(({ dates }) => dates.length > 0);
+    const groupedDates = new Set(
+        activeGroups.flatMap(({ dates }) => dates.map(({ date }) => date)),
+    );
+    const entries = [
+        ...activeGroups.map(({ group, dates }) => ({
+            kind: 'group' as const,
+            group,
+            dates,
+            firstDate: dates[0].date,
+        })),
+        ...quote.dates
+            .filter(({ date }) => !groupedDates.has(date))
+            .map((day) => ({
+                kind: 'single' as const,
+                day,
+                firstDate: day.date,
+            })),
+    ].sort((a, b) => a.firstDate.localeCompare(b.firstDate));
+
+    function groupTypeLabel(dates: RequestDate[]): string {
+        const types = [...new Set(dates.map(({ day_type }) => day_type))];
+        if (types.length > 1) return 'Mixed';
+        const code = types[0];
+        return (
+            quote.dayTypes?.find((type) => type.code === code)?.label ??
+            (code === 'regular' ? 'Regular' : (code ?? 'Regular'))
+        );
+    }
+
+    function creditTotal(dates: RequestDate[]): string {
+        const total = dates.reduce((sum, day) => {
+            const type = quote.dayTypes?.find(
+                ({ code }) => code === day.day_type,
+            );
+            return sum + Number(day.credit_value ?? type?.credit_value ?? 0);
+        }, 0);
+        return String(Number(total.toFixed(3)));
+    }
 
     return (
         <fieldset
@@ -393,6 +593,7 @@ export default function RequestDatesCard({
                     quote={quote}
                     checking={checking}
                     checkDates={checkDates}
+                    onGroupCreated={addGroup}
                     dateError={dateError}
                     close={() => {
                         setEditor(null);
@@ -469,8 +670,12 @@ export default function RequestDatesCard({
                                     kind === 'travel'
                                         ? rangePortion
                                         : undefined,
-                            }).then((saved) => {
-                                if (saved) setEditor(null);
+                            }).then((updatedDates) => {
+                                if (updatedDates !== false) {
+                                    if (editor === 'range')
+                                        addGroup(updatedDates);
+                                    setEditor(null);
+                                }
                             })
                         }
                     >
@@ -500,69 +705,279 @@ export default function RequestDatesCard({
                     </ul>
                 </details>
             )}
-            {quote.dates.map((day) => (
-                <div
-                    key={day.date}
-                    className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 text-sm"
-                >
-                    <time dateTime={day.date}>{day.date}</time>
-                    {kind === 'leave' && quote.dayTypes ? (
-                        <DayTypeSelect
-                            options={quote.dayTypes}
-                            value={day.day_type ?? 'regular'}
-                            label={day.date + ' day type'}
-                            disabled={checking}
-                            onChange={(day_type) =>
-                                void checkDates(
-                                    quote.dates.map((row) =>
-                                        row.date === day.date
-                                            ? { ...row, day_type }
-                                            : row,
-                                    ),
-                                )
-                            }
-                        />
-                    ) : (
-                        <select
-                            className={fieldClass}
-                            aria-label={day.date + ' portion'}
-                            value={day.portion}
-                            disabled={checking}
-                            onChange={(event) => {
-                                const portion = event.target
-                                    .value as RequestDate['portion'];
-                                void checkDates(
-                                    quote.dates.map((row) =>
-                                        row.date === day.date
-                                            ? { ...row, portion }
-                                            : row,
-                                    ),
-                                );
-                            }}
-                        >
-                            <option value="whole">Whole day</option>
-                            <option value="am">AM</option>
-                            <option value="pm">PM</option>
-                        </select>
-                    )}
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={checking}
-                        aria-label={'Remove ' + day.date}
-                        onClick={() =>
-                            void checkDates(
+            {entries.map((entry) =>
+                entry.kind === 'single' ? (
+                    <RequestDateRow
+                        key={entry.day.date}
+                        day={entry.day}
+                        kind={kind}
+                        quote={quote}
+                        checking={checking}
+                        onUpdate={(dates, editedDate) => {
+                            void updateDates(dates, editedDate);
+                        }}
+                        onRemove={(day) => {
+                            void updateDates(
                                 quote.dates.filter(
                                     ({ date }) => date !== day.date,
                                 ),
-                            )
-                        }
+                                day.date,
+                            );
+                        }}
+                    />
+                ) : (
+                    <section
+                        key={entry.group.id}
+                        className="space-y-3 rounded-lg border bg-muted/20 p-3"
                     >
-                        Remove
-                    </Button>
-                </div>
-            ))}
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="min-w-0 text-sm">
+                                <p className="font-medium">
+                                    {formatRequestDate(
+                                        entry.dates[0].date,
+                                        false,
+                                    )}
+                                    {entry.dates.length > 1 &&
+                                        ` - ${formatRequestDate(
+                                            entry.dates[entry.dates.length - 1]
+                                                .date,
+                                            false,
+                                        )}`}
+                                    {' · '}
+                                    {entry.dates.length} working days
+                                    {kind === 'leave' && (
+                                        <>
+                                            {' · '}
+                                            {groupTypeLabel(entry.dates)}
+                                            {' · '}
+                                            {creditTotal(entry.dates)} credits
+                                        </>
+                                    )}
+                                    {entry.group.edited && (
+                                        <span className="ml-2 inline-flex rounded-full border border-amber-500/40 px-2 py-0.5 text-xs font-normal text-amber-700 dark:text-amber-300">
+                                            edited
+                                        </span>
+                                    )}
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {kind === 'leave' && quote.dayTypes && (
+                                    <label className="flex items-center gap-2 text-xs">
+                                        <span className="whitespace-nowrap">
+                                            Set all to
+                                        </span>
+                                        <Select
+                                            value=""
+                                            disabled={checking}
+                                            onValueChange={(day_type) => {
+                                                if (
+                                                    entry.dates.every(
+                                                        (day) =>
+                                                            day.day_type ===
+                                                            day_type,
+                                                    )
+                                                )
+                                                    return;
+                                                void updateDates(
+                                                    quote.dates.map((day) =>
+                                                        entry.group.dates.includes(
+                                                            day.date,
+                                                        )
+                                                            ? {
+                                                                  ...day,
+                                                                  day_type,
+                                                              }
+                                                            : day,
+                                                    ),
+                                                    undefined,
+                                                    entry.group.id,
+                                                );
+                                            }}
+                                        >
+                                            <SelectTrigger
+                                                aria-label="Set all dates in group to"
+                                                className="h-8 w-40 bg-background text-foreground"
+                                            >
+                                                <SelectValue placeholder="Choose day type" />
+                                            </SelectTrigger>
+                                            <SelectContent className="bg-background text-foreground">
+                                                {quote.dayTypes.map(
+                                                    ({
+                                                        code,
+                                                        label,
+                                                        credit_value,
+                                                    }) => (
+                                                        <SelectItem
+                                                            key={code}
+                                                            value={code}
+                                                        >
+                                                            {label} (
+                                                            {Number(
+                                                                credit_value,
+                                                            )}{' '}
+                                                            {Number(
+                                                                credit_value,
+                                                            ) === 1
+                                                                ? 'credit'
+                                                                : 'credits'}
+                                                            )
+                                                        </SelectItem>
+                                                    ),
+                                                )}
+                                            </SelectContent>
+                                        </Select>
+                                    </label>
+                                )}
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    aria-expanded={entry.group.expanded}
+                                    aria-controls={entry.group.id}
+                                    onClick={() =>
+                                        setGroups((current) =>
+                                            current.map((group) =>
+                                                group.id === entry.group.id
+                                                    ? {
+                                                          ...group,
+                                                          expanded:
+                                                              !group.expanded,
+                                                      }
+                                                    : group,
+                                            ),
+                                        )
+                                    }
+                                >
+                                    {entry.group.expanded
+                                        ? 'Collapse'
+                                        : 'Expand'}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={checking}
+                                    onClick={() => {
+                                        if (
+                                            !window.confirm(
+                                                `Remove all ${entry.dates.length} dates in this group?`,
+                                            )
+                                        )
+                                            return;
+                                        void updateDates(
+                                            quote.dates.filter(
+                                                ({ date }) =>
+                                                    !entry.group.dates.includes(
+                                                        date,
+                                                    ),
+                                            ),
+                                            undefined,
+                                            entry.group.id,
+                                        ).then((saved) => {
+                                            if (saved)
+                                                setGroups((current) =>
+                                                    current.filter(
+                                                        (group) =>
+                                                            group.id !==
+                                                            entry.group.id,
+                                                    ),
+                                                );
+                                        });
+                                    }}
+                                >
+                                    Remove group
+                                </Button>
+                            </div>
+                        </div>
+                        <div
+                            id={entry.group.id}
+                            role="list"
+                            tabIndex={-1}
+                            hidden={!entry.group.expanded}
+                            className={
+                                entry.group.showAll && entry.dates.length > 10
+                                    ? 'max-h-96 space-y-2 overflow-y-auto pr-1'
+                                    : 'space-y-2'
+                            }
+                        >
+                            {(entry.group.showAll
+                                ? entry.dates
+                                : entry.dates.slice(-3)
+                            ).map((day) => (
+                                <div key={day.date} role="listitem">
+                                    <RequestDateRow
+                                        day={day}
+                                        kind={kind}
+                                        quote={quote}
+                                        checking={checking}
+                                        onUpdate={(dates, editedDate) => {
+                                            void updateDates(dates, editedDate);
+                                        }}
+                                        onRemove={(row) => {
+                                            void updateDates(
+                                                quote.dates.filter(
+                                                    ({ date }) =>
+                                                        date !== row.date,
+                                                ),
+                                                row.date,
+                                            );
+                                        }}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                        {entry.group.expanded &&
+                            entry.dates.length > 3 &&
+                            (entry.group.showAll ? (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                        setGroups((current) =>
+                                            current.map((group) =>
+                                                group.id === entry.group.id
+                                                    ? {
+                                                          ...group,
+                                                          showAll: false,
+                                                      }
+                                                    : group,
+                                            ),
+                                        )
+                                    }
+                                >
+                                    Show last 3
+                                </Button>
+                            ) : (
+                                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                    <span>
+                                        {entry.dates.length - 3} earlier dates
+                                        hidden
+                                    </span>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() =>
+                                            setGroups((current) =>
+                                                current.map((group) =>
+                                                    group.id === entry.group.id
+                                                        ? {
+                                                              ...group,
+                                                              showAll: true,
+                                                          }
+                                                        : group,
+                                                ),
+                                            )
+                                        }
+                                    >
+                                        Show all
+                                    </Button>
+                                </div>
+                            ))}
+                    </section>
+                ),
+            )}
             <div className="grid gap-1 text-sm">
                 <span>Working days requested</span>
                 <output
@@ -577,6 +992,16 @@ export default function RequestDatesCard({
                     </span>{' '}
                     {quote.inclusive || '—'}
                 </p>
+                {kind === 'leave' && (
+                    <p>
+                        <span className="text-muted-foreground">
+                            Credits to be charged
+                        </span>{' '}
+                        <output aria-label="Credits to be charged">
+                            {creditTotal(quote.dates)} credits
+                        </output>
+                    </p>
+                )}
                 {quote.dates.length === 0 && !dateError && (
                     <p className="text-muted-foreground">
                         {applicant

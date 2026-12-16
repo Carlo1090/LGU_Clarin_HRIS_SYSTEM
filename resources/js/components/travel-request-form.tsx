@@ -57,7 +57,7 @@ export default function TravelRequestForm({
             }));
             form.setData('dates', result.dates);
             form.clearErrors('dates');
-            return true;
+            return result.dates;
         } catch (error) {
             if (!controller.signal.aborted)
                 setDateError(
