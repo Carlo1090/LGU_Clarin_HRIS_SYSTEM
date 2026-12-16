@@ -80,6 +80,8 @@ class LeaveApplicationController extends Controller
             'working_day_count' => ['sometimes', 'required', 'integer', 'min:1', 'max:'.LeaveSettings::MAX_SUPPORTED_DATES],
             'preview_count' => ['sometimes', 'boolean'],
             'dates' => ['nullable', 'array', 'list', 'max:366'],
+            'changed_dates' => ['sometimes', 'array', 'list', 'max:366'],
+            'changed_dates.*' => ['required', 'date_format:Y-m-d', 'distinct'],
             'range_day_type' => ['sometimes', 'required', 'string', 'max:32'],
             'range_portion' => ['sometimes', 'required', 'in:whole,am,pm'],
             'dates.*' => ['array:date,portion,day_type,counted'],
@@ -168,6 +170,25 @@ class LeaveApplicationController extends Controller
                 LeaveDayTypes::snapshot($rows),
                 $rows,
             );
+        }
+        $changedDates = array_fill_keys($data['changed_dates'] ?? [], true);
+        $changedRows = array_filter($rows, fn (array $row) => isset($changedDates[$row['date']]));
+        if ($changedRows !== []) {
+            $from = $changedRows[array_key_first($changedRows)]['date'];
+            $to = $changedRows[array_key_last($changedRows)]['date'];
+            $blocked = [];
+            $conflicts = [];
+            foreach ($changedRows as $row) {
+                $portion = $row['portion'];
+                $date = $row['date'];
+                $blocked[$portion] ??= LeaveWorkflow::blockedDates($employee, $from, $to, $portion);
+                if (isset($blocked[$portion][$date])) {
+                    $conflicts[] = $date.' overlaps '.$blocked[$portion][$date].'.';
+                }
+            }
+            if ($conflicts !== []) {
+                throw ValidationException::withMessages(['dates' => implode(' ', $conflicts)]);
+            }
         }
         $labels = LeaveCalendar::format($rows, LeaveSettings::enabled('bridge_nonworking_days'));
         $days = $travel

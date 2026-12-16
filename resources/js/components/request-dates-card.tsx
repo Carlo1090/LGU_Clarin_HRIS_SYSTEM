@@ -58,7 +58,16 @@ export async function quoteRequest<T>(
     range: RequestRange | undefined,
     signal: AbortSignal,
     kind: 'leave' | 'travel' = 'leave',
+    previousDates?: RequestDate[],
 ): Promise<T> {
+    const previous = new Map(previousDates?.map((row) => [row.date, row]));
+    const changedDates = dates.filter((row) => {
+        const before = previous.get(row.date);
+        return (
+            before &&
+            (row.portion !== before.portion || row.day_type !== before.day_type)
+        );
+    });
     const token = document.cookie
         .split('; ')
         .find((cookie) => cookie.startsWith('XSRF-TOKEN='));
@@ -80,6 +89,7 @@ export async function quoteRequest<T>(
                 counted,
             })),
             ...range,
+            changed_dates: changedDates.map(({ date }) => date),
             request_type: kind,
         }),
         signal,
@@ -506,6 +516,10 @@ export default function RequestDatesCard({
             group,
             dates,
             firstDate: dates[0].date,
+            workingDays: dates.reduce(
+                (sum, day) => sum + (day.portion === 'whole' ? 1 : 0.5),
+                0,
+            ),
         })),
         ...quote.dates
             .filter(({ date }) => !groupedDates.has(date))
@@ -744,7 +758,8 @@ export default function RequestDatesCard({
                                             false,
                                         )}`}
                                     {' · '}
-                                    {entry.dates.length} working days
+                                    {entry.workingDays} working{' '}
+                                    {entry.workingDays === 1 ? 'day' : 'days'}
                                     {kind === 'leave' && (
                                         <>
                                             {' · '}
@@ -995,9 +1010,9 @@ export default function RequestDatesCard({
                 {kind === 'leave' && (
                     <p>
                         <span className="text-muted-foreground">
-                            Credits to be charged
+                            Credits requested
                         </span>{' '}
-                        <output aria-label="Credits to be charged">
+                        <output aria-label="Credits requested">
                             {creditTotal(quote.dates)} credits
                         </output>
                     </p>

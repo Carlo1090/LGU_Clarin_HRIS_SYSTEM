@@ -147,7 +147,10 @@ export default function LeaveRequestForm({
                 employeeId,
                 range,
                 controller.signal,
+                'leave',
+                quote.dates,
             );
+            if (controller.signal.aborted) return false;
             setQuote((current) => ({
                 ...result,
                 skipped: range ? result.skipped : current.skipped,
@@ -162,7 +165,7 @@ export default function LeaveRequestForm({
                 })),
             );
             form.clearErrors('dates');
-            return controller.signal.aborted ? false : result.dates;
+            return result.dates;
         } catch (error) {
             if (!controller.signal.aborted)
                 setDateError(

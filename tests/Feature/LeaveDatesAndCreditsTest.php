@@ -621,3 +621,24 @@ test('counted leave rows can be removed and edited and the server rechecks their
     $leave = LeaveApplication::query()->sole();
     expect($leave->end_date)->toBe('2026-12-22')->and($leave->dates()->count())->toBe(2);
 });
+
+test('date edits report active overlaps before the form applies the update', function () {
+    $actor = leaveEmployee();
+    $dates = ['2027-09-06', '2027-09-07'];
+    $this->actingAs($actor)->post('/hris/portal/my-leave-requests', leaveInput('Vacation Leave') + [
+        'allow_unpaid' => true,
+        'dates' => array_map(fn (string $date) => ['date' => $date, 'portion' => 'pm'], $dates),
+    ])->assertSessionHasNoErrors();
+
+    $url = '/hris/leave-applications/quote';
+    $rows = array_map(fn (string $date) => ['date' => $date, 'portion' => 'am', 'day_type' => 'regular_am'], $dates);
+    $this->postJson($url, ['dates' => $rows, 'changed_dates' => $dates])
+        ->assertOk()->assertJsonPath('days', 1);
+
+    $edited = array_map(fn (array $row) => array_replace($row, ['day_type' => 'regular']), $rows);
+    $this->postJson($url, ['dates' => $edited, 'changed_dates' => $dates])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.dates.0', '2027-09-06 overlaps employee-filed application LR-0001. 2027-09-07 overlaps employee-filed application LR-0001.')
+        ->assertJsonMissingPath('dates');
+    $this->postJson($url, ['dates' => [$edited[1]]])->assertOk()->assertJsonCount(1, 'dates');
+});

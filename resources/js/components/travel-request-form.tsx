@@ -49,6 +49,7 @@ export default function TravelRequestForm({
                 range,
                 controller.signal,
                 'travel',
+                quote.dates,
             );
             if (controller.signal.aborted) return false;
             setQuote((current) => ({
