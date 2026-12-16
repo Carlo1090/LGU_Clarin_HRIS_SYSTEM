@@ -63,7 +63,7 @@ export default function HrisAssistant() {
                 <div ref={transcript} className="assistant-transcript" role="log" aria-label="HRIS assistant conversation" aria-live="polite">
                     <div className="assistant-welcome"><span className="assistant-welcome-icon" aria-hidden="true"><Sparkles size={20} /></span><p>Hello! I can help you find your way around the Clarin HRIS. What would you like to know?</p></div>
                     {messages.length === 0 && <div className="assistant-suggestions" aria-label="Suggested questions">{suggestions.map((question) => <button key={question} type="button" onClick={() => void ask(question)}>{question}<ArrowUp size={14} aria-hidden="true" /></button>)}</div>}
-                    {messages.map((message, index) => <div key={index} className={`assistant-message assistant-message-${message.role}`}><span className="sr-only">{message.role === 'user' ? 'You: ' : 'Assistant: '}</span>{message.content}</div>)}
+                    {messages.map((message, index) => <div key={index} className={`assistant-message assistant-message-${message.role}`}><span className="sr-only">{message.role === 'user' ? 'You: ' : 'Assistant: '}</span>{message.role === 'assistant' ? message.content.replace(/^[ \t]*\*[ \t]+/gm, '- ').replace(/\*/g, '') : message.content}</div>)}
                     {loading && <div className="assistant-message assistant-message-assistant"><span className="assistant-typing" role="status" aria-label="Assistant is replying"><i /><i /><i /></span></div>}
                 </div>
                 <footer className="assistant-composer">
