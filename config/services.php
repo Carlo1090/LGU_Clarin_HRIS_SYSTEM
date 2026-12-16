@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'hris_assistant' => [
+        'key' => env('HRIS_ASSISTANT_API_KEY'),
+        'model' => env('HRIS_ASSISTANT_MODEL', 'gpt-4o-mini'),
+    ],
 
     /*
     |--------------------------------------------------------------------------

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\GoogleLoginController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\AssistantController;
 use App\Http\Controllers\Hris\AccountInvitationController;
 use App\Http\Controllers\Hris\AttendanceCorrectionController;
 use App\Http\Controllers\Hris\AttendanceLogImportController;
@@ -19,6 +20,7 @@ use App\Http\Middleware\EnsureHrisAccountReady;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
+Route::post('/assistant', AssistantController::class)->middleware('throttle:10,1')->name('assistant');
 
 Route::middleware(['guest', 'throttle:10,1'])->group(function () {
     Route::get('auth/google', [GoogleLoginController::class, 'redirect'])->name('google.redirect');
