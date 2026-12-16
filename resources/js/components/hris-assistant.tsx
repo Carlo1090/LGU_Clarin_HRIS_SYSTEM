@@ -53,7 +53,7 @@ export default function HrisAssistant() {
 
     return (
         <div className="portfolio-assistant">
-            {open && <section id="hris-assistant" className="assistant-panel" data-state="open" role="dialog" aria-modal="false" aria-labelledby="hris-assistant-title" onKeyDown={(event) => { if (event.key === 'Escape') close(); }}>
+            <section id="hris-assistant" className="assistant-panel" data-state={open ? "open" : "closed"} aria-hidden={!open} inert={!open} role="dialog" aria-modal="false" aria-labelledby="hris-assistant-title" onKeyDown={(event) => { if (event.key === 'Escape') close(); }}>
                 <header className="assistant-header">
                     <img src="/images/clarin_logo.png" alt="" width="34" height="34" className="assistant-brand" />
                     <div><h2 id="hris-assistant-title">Clarin HRIS assistant</h2><p>Explore your HRIS portal</p></div>
@@ -71,7 +71,7 @@ export default function HrisAssistant() {
                     <div className="assistant-input-meta"><span>Enter to send | Shift+Enter for a new line</span><span>{input.length}/500</span></div>
                     <p className="assistant-privacy">Please do not share personal or confidential information.</p>
                 </footer>
-            </section>}
+            </section>
             <button ref={launcher} type="button" className="assistant-launcher" onClick={() => open ? close() : setOpen(true)} aria-expanded={open} aria-controls="hris-assistant" aria-label={open ? 'Close HRIS assistant' : 'Open HRIS assistant'}>{open ? <X size={23} /> : <MessageCircle size={24} />}</button>
         </div>
     );
