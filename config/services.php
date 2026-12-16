@@ -2,8 +2,9 @@
 
 return [
     'hris_assistant' => [
-        'key' => env('HRIS_ASSISTANT_API_KEY'),
-        'model' => env('HRIS_ASSISTANT_MODEL', 'gpt-4o-mini'),
+        'key' => env('GEMINI_API_KEY'),
+        'ca_bundle' => env('GEMINI_CA_BUNDLE'),
+        'model' => env('HRIS_ASSISTANT_MODEL', 'gemini-3.5-flash-lite'),
     ],
 
     /*

@@ -1,16 +1,27 @@
-import { useState, type FormEvent } from 'react';
-import { MessageCircle, Send, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { ArrowUp, MessageCircle, Sparkles, Trash2, X } from 'lucide-react';
+import './hris-assistant.css';
 
 type Message = { role: 'assistant' | 'user'; content: string };
-const greeting = 'Hello! I can help you find your way around the Clarin HRIS. What would you like to know?';
-const suggestions = ['How do I sign in?', 'How do I request leave?', 'Where is my attendance?'];
+const suggestions = ['How do I sign in?', 'How do I request leave?', 'Where is my attendance?', 'Where can I find my payslips?'];
 
 export default function HrisAssistant() {
     const [open, setOpen] = useState(false);
-    const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', content: greeting }]);
+    const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
+    const launcher = useRef<HTMLButtonElement>(null);
+    const transcript = useRef<HTMLDivElement>(null);
+    const textarea = useRef<HTMLTextAreaElement>(null);
 
+    useEffect(() => {
+        if (open) textarea.current?.focus();
+    }, [open]);
+    useEffect(() => {
+        transcript.current?.scrollTo({ top: transcript.current.scrollHeight });
+    }, [messages, loading]);
+
+    function close() { setOpen(false); launcher.current?.focus(); }
     async function ask(question: string) {
         const text = question.trim();
         if (!text || loading) return;
@@ -33,27 +44,35 @@ export default function HrisAssistant() {
             setLoading(false);
         }
     }
-
     function submit(event: FormEvent) { event.preventDefault(); void ask(input); }
+    function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault(); void ask(input);
+        }
+    }
 
     return (
-        <div className="fixed right-4 bottom-4 z-[100] font-sans sm:right-6 sm:bottom-6">
-            {open && (
-                <section id="hris-assistant" aria-label="HRIS assistant" className="mb-3 flex h-[min(34rem,70vh)] w-[min(23rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-emerald-100 bg-white text-slate-800 shadow-2xl">
-                    <header className="flex items-center justify-between bg-emerald-900 px-5 py-4 text-white">
-                        <div><h2 className="font-semibold">Clarin HRIS Assistant</h2><p className="text-xs text-emerald-100">Here to help you navigate</p></div>
-                        <button type="button" onClick={() => setOpen(false)} aria-label="Close assistant" className="rounded-lg p-2 hover:bg-emerald-800"><X size={19} /></button>
-                    </header>
-                    <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
-                        {messages.map((message, index) => <div key={index} className={message.role === 'user' ? 'ml-auto max-w-[85%] rounded-2xl bg-emerald-800 px-4 py-3 text-sm text-white' : 'mr-auto max-w-[90%] rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-800'}>{message.content}</div>)}
-                        {loading && <p className="text-sm text-slate-500">Thinking…</p>}
-                        {messages.length === 1 && <div className="flex flex-wrap gap-2">{suggestions.map((question) => <button key={question} type="button" onClick={() => void ask(question)} className="rounded-full border border-emerald-200 px-3 py-2 text-left text-xs text-emerald-900 hover:bg-emerald-50">{question}</button>)}</div>}
-                    </div>
-                    <p className="px-4 text-xs text-slate-500">Please do not share personal or confidential information.</p>
-                    <form onSubmit={submit} className="flex gap-2 p-4"><input value={input} onChange={(event) => setInput(event.target.value)} maxLength={500} aria-label="Your question" placeholder="Ask a question..." className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-700" /><button type="submit" disabled={loading || !input.trim()} aria-label="Send message" className="rounded-xl bg-emerald-800 p-3 text-white disabled:opacity-50"><Send size={17} /></button></form>
-                </section>
-            )}
-            <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="hris-assistant" aria-label={open ? 'Close HRIS assistant' : 'Open HRIS assistant'} className="ml-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-900 text-white shadow-xl hover:bg-emerald-800">{open ? <X /> : <MessageCircle />}</button>
+        <div className="portfolio-assistant">
+            {open && <section id="hris-assistant" className="assistant-panel" data-state="open" role="dialog" aria-modal="false" aria-labelledby="hris-assistant-title" onKeyDown={(event) => { if (event.key === 'Escape') close(); }}>
+                <header className="assistant-header">
+                    <img src="/images/clarin_logo.png" alt="" width="34" height="34" className="assistant-brand" />
+                    <div><h2 id="hris-assistant-title">Clarin HRIS assistant</h2><p>Explore your HRIS portal</p></div>
+                    <button type="button" disabled={!messages.length || loading} onClick={() => { setMessages([]); textarea.current?.focus(); }} aria-label="Clear conversation"><Trash2 size={17} /></button>
+                    <button type="button" onClick={close} aria-label="Close assistant"><X size={19} /></button>
+                </header>
+                <div ref={transcript} className="assistant-transcript" role="log" aria-label="HRIS assistant conversation" aria-live="polite">
+                    <div className="assistant-welcome"><span className="assistant-welcome-icon" aria-hidden="true"><Sparkles size={20} /></span><p>Hello! I can help you find your way around the Clarin HRIS. What would you like to know?</p></div>
+                    {messages.length === 0 && <div className="assistant-suggestions" aria-label="Suggested questions">{suggestions.map((question) => <button key={question} type="button" onClick={() => void ask(question)}>{question}<ArrowUp size={14} aria-hidden="true" /></button>)}</div>}
+                    {messages.map((message, index) => <div key={index} className={`assistant-message assistant-message-${message.role}`}><span className="sr-only">{message.role === 'user' ? 'You: ' : 'Assistant: '}</span>{message.content}</div>)}
+                    {loading && <div className="assistant-message assistant-message-assistant"><span className="assistant-typing" role="status" aria-label="Assistant is replying"><i /><i /><i /></span></div>}
+                </div>
+                <footer className="assistant-composer">
+                    <form onSubmit={submit}><label className="sr-only" htmlFor="hris-assistant-input">Ask about the HRIS</label><textarea ref={textarea} id="hris-assistant-input" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={keyDown} maxLength={500} rows={2} placeholder="Ask about the HRIS..." /><button type="submit" className="assistant-send" disabled={loading || !input.trim()} aria-label="Send message"><ArrowUp size={18} /></button></form>
+                    <div className="assistant-input-meta"><span>Enter to send · Shift+Enter for a new line</span><span>{input.length}/500</span></div>
+                    <p className="assistant-privacy">Please do not share personal or confidential information.</p>
+                </footer>
+            </section>}
+            <button ref={launcher} type="button" className="assistant-launcher" onClick={() => open ? close() : setOpen(true)} aria-expanded={open} aria-controls="hris-assistant" aria-label={open ? 'Close HRIS assistant' : 'Open HRIS assistant'}>{open ? <X size={23} /> : <MessageCircle size={24} />}</button>
         </div>
     );
 }

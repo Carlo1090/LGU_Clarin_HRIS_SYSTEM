@@ -32,15 +32,16 @@ class AssistantController extends Controller
         }
 
         try {
-            $response = Http::withToken($key)->timeout(15)->post('https://api.openai.com/v1/chat/completions', [
-                'model' => config('services.hris_assistant.model', 'gpt-4o-mini'),
-                'messages' => [
-                    ['role' => 'system', 'content' => 'You are the LGU Clarin HRIS navigation assistant. Give concise, general guidance. Do not invent policies, balances, personal records, or system capabilities. You cannot access employee data. Refer uncertain questions to the HR office.'],
-                    ['role' => 'user', 'content' => $message],
+            $model = config('services.hris_assistant.model', 'gemini-3.5-flash-lite');
+            $response = Http::withOptions(config('services.hris_assistant.ca_bundle') ? ['verify' => config('services.hris_assistant.ca_bundle')] : [])->withHeaders(['x-goog-api-key' => $key])->timeout(45)->post(
+                "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
+                [
+                    'systemInstruction' => ['parts' => [['text' => 'You are the LGU Clarin HRIS navigation assistant. Give concise, general guidance. Do not invent policies, balances, personal records, or system capabilities. You cannot access employee data. Refer uncertain questions to the HR office.']]],
+                    'contents' => [['role' => 'user', 'parts' => [['text' => $message]]]],
+                    'generationConfig' => ['maxOutputTokens' => 768, 'temperature' => 0.3],
                 ],
-                'max_tokens' => 200,
-            ]);
-            $answer = $response->successful() ? $response->json('choices.0.message.content') : null;
+            );
+            $answer = $response->successful() ? $response->json('candidates.0.content.parts.0.text') : null;
         } catch (\Throwable $exception) {
             $answer = null;
         }
