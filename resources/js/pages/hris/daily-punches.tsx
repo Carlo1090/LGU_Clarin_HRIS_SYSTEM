@@ -121,30 +121,30 @@ export default function DailyPunches({
                         }
                     }}
                 >
-                    <label className="grid gap-1 text-sm">
+                    <label className="grid min-w-0 gap-1 text-sm">
                         Start date
                         <input
-                            className="h-10 rounded-md border bg-background px-3"
+                            className="h-10 w-full min-w-0 rounded-md border bg-background px-3"
                             type="date"
                             name="start_date"
                             defaultValue={filters.start_date}
                             required
                         />
                     </label>
-                    <label className="grid gap-1 text-sm">
+                    <label className="grid min-w-0 gap-1 text-sm">
                         End date
                         <input
-                            className="h-10 rounded-md border bg-background px-3"
+                            className="h-10 w-full min-w-0 rounded-md border bg-background px-3"
                             type="date"
                             name="end_date"
                             defaultValue={filters.end_date}
                             required
                         />
                     </label>
-                    <label className="grid gap-1 text-sm">
+                    <label className="grid min-w-0 gap-1 text-sm">
                         Employee
                         <select
-                            className="h-10 rounded-md border bg-background px-3"
+                            className="h-10 w-full min-w-0 rounded-md border bg-background px-3"
                             name="employee"
                             defaultValue={filters.employee ?? ''}
                         >
@@ -156,10 +156,10 @@ export default function DailyPunches({
                             ))}
                         </select>
                     </label>
-                    <label className="grid gap-1 text-sm">
+                    <label className="grid min-w-0 gap-1 text-sm">
                         Office / department
                         <select
-                            className="h-10 rounded-md border bg-background px-3"
+                            className="h-10 w-full min-w-0 rounded-md border bg-background px-3"
                             name="department"
                             defaultValue={filters.department ?? ''}
                         >
@@ -174,10 +174,10 @@ export default function DailyPunches({
                             ))}
                         </select>
                     </label>
-                    <label className="grid gap-1 text-sm">
+                    <label className="grid min-w-0 gap-1 text-sm">
                         Flags only
                         <select
-                            className="h-10 rounded-md border bg-background px-3"
+                            className="h-10 w-full min-w-0 rounded-md border bg-background px-3"
                             name="flags_only"
                             defaultValue={filters.flags_only ?? ''}
                         >
@@ -199,7 +199,10 @@ export default function DailyPunches({
                 <p className="text-sm text-muted-foreground" role="status">
                     {rows.total} employee-days
                 </p>
-                <div className="overflow-x-auto">
+                <div
+                    className="overflow-x-auto"
+                    hidden={rows.data.length === 0}
+                >
                     <table className="w-full min-w-[1150px] border-collapse text-left text-sm">
                         <thead className="bg-muted">
                             <tr>
@@ -356,39 +359,28 @@ export default function DailyPunches({
                                     </td>
                                 </tr>
                             ))}
-                            {!rows.data.length && (
-                                <tr>
-                                    <td
-                                        colSpan={8}
-                                        className="p-8 text-center text-muted-foreground"
-                                    >
-                                        No punches matched {filters.start_date}{' '}
-                                        to {filters.end_date}.
-                                        <p>
-                                            {dataRange
-                                                ? `Imported punches span ${dataRange.from} to ${dataRange.to}.`
-                                                : 'No imported punches are available.'}
-                                        </p>
-                                        {canManage && (
-                                            <Link
-                                                className="mt-2 block font-medium text-foreground underline underline-offset-4"
-                                                href="/hris/attendance/logs"
-                                                data={{
-                                                    month: filters.start_date.slice(
-                                                        0,
-                                                        7,
-                                                    ),
-                                                }}
-                                            >
-                                                Open biometric log imports
-                                            </Link>
-                                        )}
-                                    </td>
-                                </tr>
-                            )}
                         </tbody>
                     </table>
                 </div>
+                {rows.data.length === 0 && (
+                    <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
+                        No punches matched {filters.start_date} to {filters.end_date}.
+                        <p>
+                            {dataRange
+                                ? `Imported punches span ${dataRange.from} to ${dataRange.to}.`
+                                : 'No imported punches are available.'}
+                        </p>
+                        {canManage && (
+                            <Link
+                                className="mt-2 block font-medium text-foreground underline underline-offset-4"
+                                href="/hris/attendance/logs"
+                                data={{ month: filters.start_date.slice(0, 7) }}
+                            >
+                                Open biometric log imports
+                            </Link>
+                        )}
+                    </div>
+                )}
                 {rows.last_page > 1 && (
                     <nav
                         aria-label="Daily punch pages"

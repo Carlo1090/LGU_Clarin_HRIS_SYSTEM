@@ -24,7 +24,10 @@ test('demo dashboard seeding is local only, repeatable, and populates HR analyti
         $counts = [Employee::count(), AttendanceRecord::count(), LeaveApplication::count(), Payroll::count(), PrivacyRequest::count()];
         $this->seed(DemoDashboardSeeder::class);
         expect([Employee::count(), AttendanceRecord::count(), LeaveApplication::count(), Payroll::count(), PrivacyRequest::count()])->toBe($counts);
-        expect($counts[0])->toBe(12)->and($counts[1])->toBeGreaterThan(0)->and($counts[2])->toBeGreaterThan(0)->and($counts[3])->toBeGreaterThan(0)->and($counts[4])->toBeGreaterThan(0);
+        expect($counts[0])->toBe(15)->and($counts[1])->toBeGreaterThan(0)->and($counts[2])->toBeGreaterThan(0)->and($counts[3])->toBeGreaterThan(0)->and($counts[4])->toBeGreaterThan(0);
+        expect(AttendanceRecord::whereNotNull('time_in')->distinct()->count('employee_id'))->toBe(15);
+        expect(AttendanceRecord::where('status', 'incomplete')->whereNull('time_out')->exists())->toBeTrue();
+        expect(AttendanceRecord::where('status', 'late')->whereNotNull('time_out')->exists())->toBeTrue();
 
         $officer = User::where('email', 'hr-office@example.com')->firstOrFail();
         $this->withoutVite()->actingAs($officer)->get('/dashboard')->assertInertia(fn (Assert $page) => $page

@@ -43,6 +43,7 @@ class DemoDashboardSeeder extends Seeder
                 ['Ava', 'Reyes'], ['Miguel', 'Santos'], ['Isabel', 'Cruz'], ['Ethan', 'Dela Pena'],
                 ['Sofia', 'Ramos'], ['Lucas', 'Garcia'], ['Mia', 'Flores'], ['Noah', 'Torres'],
                 ['Aria', 'Mendoza'], ['Liam', 'Lopez'], ['Ella', 'Castillo'], ['Mateo', 'Gonzales'],
+                ['Nina', 'Bautista'], ['Gabriel', 'Rivera'], ['Clara', 'Navarro'],
             ];
             $employees = [];
             foreach ($names as $index => [$first, $last]) {
@@ -62,10 +63,24 @@ class DemoDashboardSeeder extends Seeder
                     foreach (range(1, 5 + (($index + $offset) % 5)) as $day) {
                         $date = $month->addDays($day)->toDateString();
                         $status = ['present', 'present', 'present', 'late', 'incomplete'][($index + $day + $offset) % 5];
-                        AttendanceRecord::firstOrCreate(
+                        $attendance = AttendanceRecord::firstOrNew(
                             ['employee_id' => $employee->id, 'attendance_date' => $date],
-                            ['status' => $status, 'source' => 'manual', 'total_hours' => $status === 'incomplete' ? 4 : 8, 'overtime_hours' => 0],
+                            ['status' => $status, 'source' => 'manual', 'overtime_hours' => 0],
                         );
+                        if ($attendance->source === 'manual'
+                            && in_array($attendance->status, ['present', 'late', 'incomplete'], true)
+                            && ! ($attendance->time_in || $attendance->am_out || $attendance->pm_in || $attendance->time_out)
+                            && (! $attendance->exists || ! $attendance->corrections()->exists())) {
+                            $incomplete = $attendance->status === 'incomplete';
+                            $late = $attendance->status === 'late';
+                            $attendance->fill([
+                                'time_in' => $date.($late ? ' 08:15:00' : ' 08:00:00'),
+                                'am_out' => $date.' 12:00:00',
+                                'pm_in' => $incomplete ? null : $date.' 13:00:00',
+                                'time_out' => $incomplete ? null : $date.' 17:00:00',
+                                'total_hours' => $incomplete ? 4 : ($late ? 7.75 : 8),
+                            ])->save();
+                        }
                     }
                     if (($index + $offset) % 2 === 0) {
                         $start = $month->addDays(12 + ($index % 8));

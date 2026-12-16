@@ -1,4 +1,5 @@
 import { useAttendanceCopy } from '@/components/attendance-workspace-controls';
+import WorkspaceHeader from '@/components/workspace-header';
 import { Link, usePage } from '@inertiajs/react';
 
 type Props = {
@@ -66,11 +67,16 @@ export function AttendanceWorkspaceTabs({
 export default function AttendanceWorkspaceHeader(props: Props) {
     const { t } = useAttendanceCopy();
     return (
-        <header className="space-y-3">
-            <h1 className="text-2xl font-semibold tracking-tight">
-                {t('records')}
-            </h1>
+        <div className="space-y-5">
+            <WorkspaceHeader
+                title={t('records')}
+                description={
+                    props.active === 'records'
+                        ? t('records_description')
+                        : undefined
+                }
+            />
             <AttendanceWorkspaceTabs {...props} />
-        </header>
+        </div>
     );
 }

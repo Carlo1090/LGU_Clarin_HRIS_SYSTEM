@@ -12,6 +12,7 @@ import RecordPagination, {
 } from '@/components/record-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import WorkspaceHeader from '@/components/workspace-header';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
@@ -126,39 +127,29 @@ export default function AttendanceDirectory({
     return (
         <div className="workspace-page">
             <Head title={title} />
-            <header className="flex flex-wrap items-end justify-between gap-3">
-                <div className="space-y-1">
-                    <p className="text-sm text-muted-foreground">
-                        HRIS / {title}
-                    </p>
-                    <h1 className="text-2xl font-semibold tracking-tight">
-                        {title}
-                    </h1>
-                    <p className="text-sm text-muted-foreground">
-                        {t('records_description')}
-                    </p>
-                </div>
-                <div className="flex flex-wrap items-end gap-3">
-                    <AttendanceMonthInput
-                        month={pendingFilters?.month ?? attendanceMonth}
-                        onChange={(month) => filter({ month })}
-                    />
-                    {canManageAttendance && (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => router.get(path + '/logs')}
-                        >
-                            {t('import_logs')}
-                        </Button>
-                    )}
-                </div>
-            </header>
+            <WorkspaceHeader
+                title={title}
+                description={t('records_description')}
+            >
+                {canManageAttendance && (
+                    <Button
+                        type="button"
+                        className="dashboard-action"
+                        onClick={() => router.get(path + '/logs')}
+                    >
+                        {t('import_logs')}
+                    </Button>
+                )}
+            </WorkspaceHeader>
             <AttendanceWorkspaceTabs
                 active="records"
                 month={attendanceMonth}
                 canManage={canManageAttendance}
                 pendingCount={pendingCount}
+            />
+            <AttendanceMonthInput
+                month={pendingFilters?.month ?? attendanceMonth}
+                onChange={(month) => filter({ month })}
             />
 
             {unlinkedMachineIds > 0 ? (
