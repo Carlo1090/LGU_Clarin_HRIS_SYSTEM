@@ -260,6 +260,7 @@ A change is **MAJOR** if it affects any of the following, even when the code dif
 | CHG-0011  | 2026-12-14 | File and review separate travel requests from the leave workspace                                                                                                           | Travel orders, employee portal, leave applications, DTR            | HRMO/MIS release review pending                 | A5, A14, A15, Part B §2.C                           | [Travel filing and review](#chg-0011--travel-filing-and-review)                                                         |
 | CHG-0012  | 2026-12-16 | Add dates by working-day count                                                                                                                                              | Employee leave, on-behalf leave and travel, leave settings         | HRMO/MIS release review pending                 | A14, A15                                            | [Working-day date entry](#chg-0012--working-day-date-entry)                                                             |
 | CHG-0013  | 2026-12-16 | Group long date additions in the leave and travel forms                                                                                                                     | Employee leave, HR on-behalf leave, travel date entry and totals   | HRMO/MIS release review pending                 | A14, A15                                            | [Compact grouped leave dates](#chg-0013--compact-grouped-leave-dates)                                                   |
+| CHG-0014 | 2026-12-16 | Show credits and eligibility by leave type on filing forms | Employee leave and HR on-behalf leave | HRMO/MIS release review pending | A14, A15 | [Filing form credit summary](#chg-0014--filing-form-credit-summary) |
 
 **Versioning:** `MAJOR.MINOR.PATCH` for this guide. MAJOR = changed business/security/data contract; MINOR = added approved functionality or policy; PATCH = clarification/formatting. Align each deployed release to the corresponding document Git commit and change IDs. The version does not imply the application uses that version.
 
@@ -355,6 +356,14 @@ Copy the section below for each major change, place the completed record under t
 - Rollout/backout — No migration or backfill is required. Reverting the frontend and this guide restores the prior per-date display without changing stored date rows.
 - Test evidence — Localhost verification of 1-, 25- and 60-day requests on both employee and HR on-behalf leave forms is pending, as are group interaction, submission-row, build and test results. Release approval and production verification are pending.
 - Known limitations — The application-configured holiday calendar was inspected for 2026-12-25 and 2027-01-01. Neither date was present; the calendar had one existing fictional holiday record. No demo holidays were added because the calendar was not empty.
+
+#### CHG-0014 — Filing form credit summary
+
+- December 16, 2026 (Asia/Manila). The employee and on-behalf leave forms reuse the Leave Credits entitlement rows and highlight the filing type. The read-only summary shows credits requested, pending holds and the projected remaining days. Mandatory / Forced uses Vacation for the projection and displays its separate annual quota.
+- The existing private quote endpoint returns the applicant's eligibility, balances and pending holds. Vacation and Sick use the running ledger and the net holds across filing years. Yearly rows use the current Manila year and the Leave Credits page's existing calculation. Maternity retains its existing one-time basis.
+- The availability list shows net days left. In the selected summary, Balance adds outstanding holds back so the separate On hold line subtracts them once. The filing controls continue to enforce applicant scope and the existing server-side eligibility and credit rules. No credit transactions, tables or backfill are required.
+- Roll back by reverting the quote response and form display. Historical records and application decisions use the same stored rows. HRMO/MIS release review is pending.
+- Localhost testing switched through all 14 leave types as an employee, HR Office and HRMO Head with fictional SQLite records. Verified ledger balances, pending holds, applicant changes, shortfall guidance and client/server eligibility. No production verification is claimed.
 
 #### CHG-0002 — Employee monthly attendance
 

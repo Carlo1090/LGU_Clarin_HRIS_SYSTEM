@@ -642,3 +642,46 @@ test('date edits report active overlaps before the form applies the update', fun
         ->assertJsonMissingPath('dates');
     $this->postJson($url, ['dates' => [$edited[1]]])->assertOk()->assertJsonCount(1, 'dates');
 });
+
+test('filing quote shows all seven credit rows and separates pending holds from available days', function () {
+    $this->travelTo(Carbon::parse('2026-12-16 10:00:00', 'Asia/Manila'));
+    $actor = leaveEmployee();
+    $employee = $actor->employee;
+    LeaveLedger::accrue($employee, '2026-11', ['vacation' => 3500, 'sick' => 2750]);
+    $store = '/hris/portal/my-leave-requests';
+    $quote = '/hris/leave-applications/quote';
+    $this->actingAs($actor)->post($store, leaveInput('Vacation Leave') + [
+        'dates' => [['date' => '2027-01-04', 'portion' => 'am']],
+    ])->assertSessionHasNoErrors();
+    $this->post($store, leaveInput('Special Privilege Leave') + [
+        'dates' => [['date' => '2026-12-17', 'portion' => 'whole']],
+    ])->assertSessionHasNoErrors();
+
+    $rows = collect($this->postJson($quote, [])->assertOk()->json('creditRows'))->keyBy('code');
+    expect($rows->keys()->all())->toBe(['vacation', 'sick', 'wellness', 'special_privilege', 'solo_parent', 'maternity', 'forced'])
+        ->and((float) $rows['vacation']['balance'])->toBe(3.0)
+        ->and((float) $rows['vacation']['held'])->toBe(0.5)
+        ->and((float) $rows['sick']['balance'])->toBe(2.75)
+        ->and((float) $rows['wellness']['balance'])->toBe(5.0)
+        ->and((float) $rows['special_privilege']['balance'])->toBe(2.0)
+        ->and((float) $rows['special_privilege']['held'])->toBe(1.0)
+        ->and($rows['solo_parent']['eligible'])->toBeFalse()
+        ->and($rows['maternity']['eligible'])->toBeFalse()
+        ->and((float) $rows['forced']['balance'])->toBe(5.0);
+    expect($rows['vacation']['typeIds'])->toBe([leaveInput('Vacation Leave')['leave_type_id']]);
+
+    $this->postJson($store, leaveInput('Solo Parent Leave') + [
+        'dates' => [['date' => '2026-12-18', 'portion' => 'whole']],
+    ])->assertUnprocessable()->assertJsonValidationErrors('leave_type_id');
+
+    $head = leaveActor('HRMO Head');
+    $employee->forceFill(['leave_solo_parent_eligible' => true, 'leave_maternity_eligible' => true])->save();
+    $other = leaveEmployee()->employee;
+    $this->actingAs($head)->postJson($quote, ['employee_id' => $employee->id])
+        ->assertOk()->assertJsonPath('creditRows.4.eligible', true)->assertJsonPath('creditRows.5.eligible', true);
+    $this->postJson($quote, ['employee_id' => $other->id])
+        ->assertOk()->assertJsonPath('creditRows.0.balance', 0)->assertJsonPath('creditRows.4.eligible', false);
+    $this->postJson('/hris/leave-applications/on-behalf', leaveInput('Maternity Leave') + [
+        'employee_id' => $other->id, 'dates' => [['date' => '2026-12-18', 'portion' => 'whole']],
+    ])->assertUnprocessable()->assertJsonValidationErrors('leave_type_id');
+});

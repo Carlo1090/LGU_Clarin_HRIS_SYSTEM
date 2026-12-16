@@ -51,6 +51,29 @@ class LeaveEntitlements
             })->pluck('id')->map(fn ($id) => (int) $id)->all());
     }
 
+    /**
+     * @param  array{vacation:int,sick:int}  $balances
+     * @return list<array{code:string,label:string,basis:string,eligible:bool,entitled:float,used:float|int,held:float|int,balance:float|int,typeIds:list<int>}>
+     */
+    public static function formRows(Employee $employee, int $year, array $balances): array
+    {
+        $types = DB::table('leave_types')->where('is_active', true)->get(['id', 'name'])
+            ->groupBy(fn ($type) => self::code($type->name) ?? '');
+        $holds = DB::table('leave_credit_ledger')->where('employee_id', $employee->id)
+            ->whereIn('source', LeaveLedger::SOURCES)->whereIn('entry', ['hold', 'release'])
+            ->selectRaw('source, -SUM(units) as held')->groupBy('source')->pluck('held', 'source');
+
+        return array_map(function (array $row) use ($balances, $holds, $types): array {
+            $code = $row['code'];
+            if (isset($balances[$code])) {
+                $row['balance'] = $balances[$code] / LeaveDayTypes::UNITS_PER_CREDIT;
+                $row['held'] = (int) $holds->get($code) / LeaveDayTypes::UNITS_PER_CREDIT;
+            }
+
+            return $row + ['typeIds' => array_values($types->get($code, collect())->map(fn ($type) => (int) $type->id)->all())];
+        }, self::rows($employee, $year));
+    }
+
     /** @return list<array{code:string,label:string,basis:string,eligible:bool,entitled:float,used:float|int,held:float|int,balance:float|int}> */
     public static function rows(Employee $employee, int $year): array
     {

@@ -194,11 +194,23 @@ class LeaveApplicationController extends Controller
         $days = $travel
             ? array_sum(array_map(fn (array $day) => $day['portion'] === 'whole' ? 1 : 0.5, $rows))
             : round(array_sum(array_column($rows, 'credit_value')), 3);
-        $balances = $travel ? [] : LeaveLedger::balances($employee->id);
-        $creditQuote = [];
-        foreach ($balances as $source => $balance) {
-            $charge = min(max(0, $balance), (int) round($days * LeaveDayTypes::UNITS_PER_CREDIT));
-            $creditQuote[$source] = ['thisApplication' => $charge, 'remaining' => $balance - $charge];
+        $creditProps = [];
+        if (! $travel) {
+            $balances = LeaveLedger::balances($employee->id);
+            $creditQuote = [];
+            foreach ($balances as $source => $balance) {
+                $charge = min(max(0, $balance), (int) round($days * LeaveDayTypes::UNITS_PER_CREDIT));
+                $creditQuote[$source] = ['thisApplication' => $charge, 'remaining' => $balance - $charge];
+            }
+            $creditProps = [
+                'balances' => $balances,
+                'creditQuote' => $creditQuote,
+                'creditRows' => LeaveEntitlements::formRows($employee, (int) now('Asia/Manila')->year, $balances),
+                'unavailableLeaveTypes' => LeaveEntitlements::unavailableLeaveTypes($employee),
+                'dayTypes' => DB::table('leave_day_types')->where('is_active', true)
+                    ->orderBy('schedule', 'desc')->orderByRaw("CASE portion WHEN 'whole' THEN 0 WHEN 'am' THEN 1 ELSE 2 END")
+                    ->get(['code', 'label', 'credit_value', 'portion']),
+            ];
         }
 
         return response()->json([
@@ -206,14 +218,7 @@ class LeaveApplicationController extends Controller
             'days' => $days,
             'inclusive' => $labels['inclusive'],
             'endsOn' => $endsOn,
-            ...($travel ? [] : [
-                'balances' => $balances,
-                'creditQuote' => $creditQuote,
-                'unavailableLeaveTypes' => LeaveEntitlements::unavailableLeaveTypes($employee),
-                'dayTypes' => DB::table('leave_day_types')->where('is_active', true)
-                    ->orderBy('schedule', 'desc')->orderByRaw("CASE portion WHEN 'whole' THEN 0 WHEN 'am' THEN 1 ELSE 2 END")
-                    ->get(['code', 'label', 'credit_value', 'portion']),
-            ]),
+            ...$creditProps,
         ])->header('Cache-Control', 'private, no-store');
     }
 }

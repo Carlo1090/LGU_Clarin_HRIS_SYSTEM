@@ -11,6 +11,9 @@ import RequestDatesCard, {
     type RequestRange,
     quoteRequest,
 } from '@/components/request-dates-card';
+import LeaveRequestCredits, {
+    type LeaveCreditRow,
+} from '@/components/leave-request-credits';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -29,6 +32,7 @@ type Quote = RequestDateQuote & {
         { thisApplication: number; remaining: number }
     >;
     unavailableLeaveTypes?: number[];
+    creditRows?: LeaveCreditRow[];
 };
 
 const emptyQuote: Quote = {
@@ -107,7 +111,11 @@ export default function LeaveRequestForm({
     const type = types.find(({ id }) => String(id) === form.data.leave_type_id);
     const creditOnly = creditOnlyReasons.includes(form.data.reason);
     const source = type?.credit_source ?? 'none';
-    const requested = creditOnly ? 0 : Math.round(quote.days * 1000);
+    const selectedCredit = quote.creditRows?.find(
+        ({ typeIds }) => type !== undefined && typeIds.includes(type.id),
+    );
+    const ineligible =
+        type !== undefined && quote.unavailableLeaveTypes?.includes(type.id);
     const charged: Balances = { vacation: 0, sick: 0 };
     const remaining = { ...quote.balances };
     if (source !== 'none' && !creditOnly && quote.creditQuote) {
@@ -124,6 +132,7 @@ export default function LeaveRequestForm({
                     balances: result.balances,
                     dayTypes: result.dayTypes,
                     unavailableLeaveTypes: result.unavailableLeaveTypes,
+                    creditRows: result.creditRows,
                 })),
             )
             .catch((error: Error) => {
@@ -218,7 +227,7 @@ export default function LeaveRequestForm({
             className="space-y-5"
             onSubmit={(event) => {
                 event.preventDefault();
-                if (checking) return;
+                if (checking || !quote.creditRows || ineligible) return;
                 if (!creditOnly && quote.dates.length === 0) {
                     setDateError(
                         'Add at least one leave date before submitting.',
@@ -309,9 +318,6 @@ export default function LeaveRequestForm({
                             >
                                 <input
                                     type="radio"
-                                    disabled={quote.unavailableLeaveTypes?.includes(
-                                        id,
-                                    )}
                                     required
                                     name="leave_type"
                                     className="mt-0.5 size-4 shrink-0 accent-primary"
@@ -452,7 +458,7 @@ export default function LeaveRequestForm({
                         checkDates={checkDates}
                         dateError={dateError}
                     >
-                        {source !== 'none' && (
+                        {(source !== 'none' || selectedCredit) && (
                             <label className="flex items-start gap-2 text-sm">
                                 <input
                                     type="checkbox"
@@ -472,39 +478,13 @@ export default function LeaveRequestForm({
                     </RequestDatesCard>
                 )}
 
-                {applicant && (
-                    <aside className="rounded-lg border bg-muted/30 p-4">
-                        <h3 className="mb-3 text-sm font-semibold">
-                            {onBehalf ? 'Employee credits' : 'Your credits'}
-                        </h3>
-                        {creditSources.map((credit) => (
-                            <div
-                                key={credit}
-                                className="space-y-1 pb-3 text-sm"
-                            >
-                                <p className="font-medium capitalize">
-                                    {credit} leave
-                                </p>
-                                <dl className="grid grid-cols-[1fr_auto] gap-x-2">
-                                    <dt>Balance</dt>
-                                    <dd>{days(quote.balances[credit])}</dd>
-                                    <dt>This application</dt>
-                                    <dd>{days(charged[credit])}</dd>
-                                    <dt>Remaining</dt>
-                                    <dd>{days(remaining[credit])}</dd>
-                                </dl>
-                            </div>
-                        ))}
-                        {!creditOnly &&
-                            source !== 'none' &&
-                            requested > charged[source] && (
-                                <p className="text-sm text-muted-foreground">
-                                    {days(requested - charged[source])} days
-                                    without pay
-                                </p>
-                            )}
-                    </aside>
-                )}
+                <LeaveRequestCredits
+                    onBehalf={onBehalf}
+                    hasApplicant={!!applicant}
+                    rows={quote.creditRows}
+                    selection={type?.id}
+                    requested={creditOnly ? 0 : quote.days}
+                />
             </div>
 
             <fieldset
@@ -548,6 +528,8 @@ export default function LeaveRequestForm({
                     disabled={
                         !applicant ||
                         checking ||
+                        !quote.creditRows ||
+                        !!ineligible ||
                         form.processing ||
                         !types.length
                     }
