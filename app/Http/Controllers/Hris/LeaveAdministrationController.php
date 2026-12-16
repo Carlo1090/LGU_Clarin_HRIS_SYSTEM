@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Leave\LeaveLedger;
 use App\Leave\LeaveSettings;
 use App\Models\Employee;
+use App\Models\SystemSetting;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,6 +32,7 @@ class LeaveAdministrationController extends Controller
             'entitlements' => DB::table('leave_credit_entitlements')->orderBy('sort_order')->get(['code', 'label', 'entitlement']),
             'workweek' => [
                 'weekdays' => LeaveSettings::workingWeekdays(),
+                'max_dates_per_application' => LeaveSettings::maxDates(),
                 'hours' => (float) (LeaveSettings::value('hours_per_workday') ?? '8'),
                 'charge_late' => LeaveSettings::value('charge_late_and_undertime') === 'true',
                 'low_vacation' => (float) (LeaveSettings::value('low_vacation_balance') ?? '2'),
@@ -55,6 +57,7 @@ class LeaveAdministrationController extends Controller
         $data = $request->validate([
             'weekdays' => ['required', 'array', 'list', 'min:1', 'max:7'],
             'weekdays.*' => ['required', 'integer', 'distinct', 'between:1,7'],
+            'max_dates_per_application' => ['sometimes', 'required', 'integer', 'between:1,'.LeaveSettings::MAX_SUPPORTED_DATES],
             'hours' => ['required', 'numeric', 'decimal:0,2', 'between:1,24'],
             'charge_late' => ['required', 'boolean'],
             'low_vacation' => ['required', 'numeric', 'decimal:0,3', 'between:0,999.999'],
@@ -65,9 +68,15 @@ class LeaveAdministrationController extends Controller
             'charge_late_and_undertime' => $data['charge_late'] ? 'true' : 'false',
             'low_vacation_balance' => (string) $data['low_vacation'],
         ];
-        DB::transaction(function () use ($values): void {
+        DB::transaction(function () use ($values, $data): void {
             foreach ($values as $key => $value) {
                 DB::table('system_settings')->where('key', 'leave.'.$key)->update(['value' => $value, 'updated_at' => now()]);
+            }
+            if (isset($data['max_dates_per_application'])) {
+                SystemSetting::query()->updateOrCreate(
+                    ['key' => 'leave.max_dates_per_application'],
+                    ['value' => (string) $data['max_dates_per_application'], 'category' => 'leave', 'is_active' => true],
+                );
             }
         });
 

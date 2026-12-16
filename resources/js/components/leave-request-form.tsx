@@ -154,10 +154,11 @@ export default function LeaveRequestForm({
             }));
             form.setData(
                 'dates',
-                result.dates.map(({ date, portion, day_type }) => ({
+                result.dates.map(({ date, portion, day_type, counted }) => ({
                     date,
                     portion,
                     day_type,
+                    counted,
                 })),
             );
             form.clearErrors('dates');
@@ -440,6 +441,7 @@ export default function LeaveRequestForm({
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
                 {!creditOnly && (
                     <RequestDatesCard
+                        employeeId={employeeId}
                         kind="leave"
                         applicant={!!applicant}
                         quote={quote}

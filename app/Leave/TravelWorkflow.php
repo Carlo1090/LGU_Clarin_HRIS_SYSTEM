@@ -66,6 +66,7 @@ class TravelWorkflow
             if (! self::eligibleEmployees()->whereKey($employee->id)->exists()) {
                 throw ValidationException::withMessages(['employee_id' => 'Choose an active employee.']);
             }
+            LeaveCalendar::validateCountedDates($data['dates']);
             $rows = LeaveCalendar::ordered($data['dates']);
             if ($rows === []) {
                 throw ValidationException::withMessages(['dates' => 'Add at least one travel date before submitting.']);
@@ -102,7 +103,10 @@ class TravelWorkflow
                 $number = sprintf('TO-%04d-%d', $order->id, $suffix);
             }
             $order->update(['travel_order_no' => $number]);
-            $order->dates()->createMany($rows);
+            $order->dates()->createMany(array_map(
+                fn (array $row) => ['date' => $row['date'], 'portion' => $row['portion']],
+                $rows,
+            ));
             self::audit($actor, $order, 'submitted', ['on_behalf' => true, 'filed_by_role' => $actor->role?->name]);
 
             return $order;

@@ -47,7 +47,12 @@ class LeaveWorkflow
                 default => $type->credit_source,
             };
             $creditOnly = in_array($data['reason'], self::CREDIT_ONLY, true) ? $data['reason'] : null;
-            $rows = $creditOnly === null ? LeaveDayTypes::snapshot(LeaveCalendar::ordered($data['dates'] ?? [])) : [];
+            $rows = [];
+            if ($creditOnly === null) {
+                $dates = $data['dates'] ?? [];
+                LeaveCalendar::validateCountedDates($dates);
+                $rows = LeaveDayTypes::snapshot(LeaveCalendar::ordered($dates));
+            }
             $today = now('Asia/Manila')->toDateString();
             $filed = $onBehalf ? ($data['filing_date'] ?? $today) : $today;
             $balances = LeaveLedger::balances($employee->id);

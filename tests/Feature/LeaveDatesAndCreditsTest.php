@@ -521,3 +521,103 @@ test('both leave reviewer roles can approve without a recommendation', function 
         ->and($leave->approved_by)->toBe($reviewer->id)
         ->and($leave->recommended_by)->toBeNull();
 })->with(['HR Office', 'HRMO Head']);
+
+test('a working-day count matches range rows and credits from a Monday or Friday', function (string $start, string $end) {
+    $actor = leaveEmployee();
+    LeaveLedger::accrue($actor->employee, '2026-11', ['vacation' => 1250, 'sick' => 1250]);
+    DB::table('attendance_holidays')->insert(['date' => '2026-12-22', 'name' => 'Fictional holiday']);
+    $url = '/hris/leave-applications/quote';
+    $input = ['from' => $start, 'range_day_type' => 'four_day_week'];
+
+    $counted = $this->actingAs($actor)->postJson($url, $input + ['working_day_count' => 30])
+        ->assertOk()->assertJsonCount(30, 'dates')->assertJsonPath('endsOn', $end)
+        ->assertJsonPath('dates.0.date', $start)->assertJsonPath('dates.29.date', $end)
+        ->assertJsonPath('dates.29.counted.position', 30)->json();
+    $range = $this->postJson($url, $input + ['to' => $end])->assertOk()->json();
+
+    foreach ($counted['dates'] as $index => $row) {
+        expect($row['day_type'])->toBe('four_day_week')
+            ->and($row['portion'])->toBe('whole')
+            ->and(Carbon::parse($row['date'])->isWeekend())->toBeFalse()
+            ->and($row['date'])->not->toBe('2026-12-22');
+        unset($row['counted']);
+        expect($row)->toBe($range['dates'][$index]);
+    }
+    expect($counted['days'])->toBe($range['days'])
+        ->and($counted['creditQuote'])->toBe($range['creditQuote'])
+        ->and($counted['inclusive'])->toBe($range['inclusive']);
+})->with([
+    'Monday' => ['2026-12-14', '2027-01-25'],
+    'Friday' => ['2026-12-18', '2027-01-29'],
+]);
+
+test('counting dates reports all conflicts, invalid numbers, and the application limit', function () {
+    $actor = leaveEmployee();
+    $url = '/hris/leave-applications/quote';
+    $this->actingAs($actor)->post('/hris/portal/my-leave-requests', leaveInput('Special Privilege Leave') + [
+        'dates' => [['date' => '2026-12-21', 'portion' => 'am'], ['date' => '2026-12-22', 'portion' => 'pm']],
+    ])->assertSessionHasNoErrors();
+    $this->postJson($url, ['from' => '2026-12-18', 'working_day_count' => 4, 'preview_count' => true])
+        ->assertOk()->assertExactJson(['endsOn' => '2026-12-23']);
+    $this->postJson($url, [
+        'from' => '2026-12-18', 'working_day_count' => 4,
+        'dates' => [['date' => '2026-12-18', 'portion' => 'pm']],
+    ])->assertUnprocessable()->assertJsonPath('errors.dates.0', 'These dates overlap existing dates: 2026-12-18, 2026-12-21, 2026-12-22.')
+        ->assertJsonMissingPath('dates');
+
+    foreach ([0, -1, 1.5] as $invalid) {
+        $this->postJson($url, ['from' => '2027-01-04', 'working_day_count' => $invalid])
+            ->assertUnprocessable()->assertJsonValidationErrors('working_day_count');
+    }
+    $this->postJson($url, ['from' => '2027-01-04', 'working_day_count' => 1, 'range_day_type' => 'regular_am'])
+        ->assertUnprocessable()->assertJsonValidationErrors('dates');
+    $this->postJson($url, ['from' => '2027-01-04', 'working_day_count' => 91])
+        ->assertUnprocessable()->assertJsonPath('errors.dates.0', 'An application can contain up to 90 dates. Remove dates or enter a smaller number.');
+    $rows = $this->postJson($url, ['from' => '2027-01-04', 'working_day_count' => 90])
+        ->assertOk()->assertJsonCount(90, 'dates')->json('dates');
+    $extraRow = ['date' => '2027-01-01', 'portion' => 'whole'];
+    $this->postJson($url, ['from' => '2027-01-04', 'working_day_count' => 90, 'dates' => [$extraRow]])
+        ->assertUnprocessable()->assertJsonValidationErrors('dates');
+    $manualRows = array_map(fn (array $row) => ['date' => $row['date'], 'portion' => 'whole'], $rows);
+    $this->postJson('/hris/portal/my-leave-requests', leaveInput('Vacation Leave') + ['dates' => [$extraRow, ...$manualRows], 'allow_unpaid' => true])
+        ->assertUnprocessable()->assertJsonValidationErrors('dates');
+
+    $head = leaveActor('HRMO Head');
+    $this->actingAs($head)->patch('/hris/leave-administration/workweek', [
+        'weekdays' => [1, 6], 'hours' => 8, 'charge_late' => false, 'low_vacation' => 2, 'max_dates_per_application' => 2,
+    ])->assertSessionHasNoErrors();
+    $this->actingAs($actor)->postJson($url, ['from' => '2027-01-04', 'working_day_count' => 3])
+        ->assertUnprocessable()->assertJsonPath('errors.dates.0', 'An application can contain up to 2 dates. Remove dates or enter a smaller number.');
+    $this->postJson($url, ['from' => '2027-01-04', 'working_day_count' => 2])
+        ->assertOk()->assertJsonPath('endsOn', '2027-01-09');
+});
+
+test('counted leave rows can be removed and edited and the server rechecks their calendar positions', function () {
+    $actor = leaveEmployee();
+    $url = '/hris/leave-applications/quote';
+    $store = '/hris/portal/my-leave-requests';
+    $input = leaveInput('Vacation Leave') + ['allow_unpaid' => true];
+    $rows = $this->actingAs($actor)->postJson($url, ['from' => '2026-12-18', 'working_day_count' => 3])
+        ->assertOk()->json('dates');
+    $rows = array_map(fn (array $row) => collect($row)->except('credit_value')->all(), $rows);
+
+    $tampered = $rows;
+    $tampered[2]['date'] = '2026-12-23';
+    $this->postJson($store, $input + ['dates' => $tampered])->assertUnprocessable()->assertJsonValidationErrors('dates');
+    $this->postJson($store, $input + ['dates' => [['date' => '2026-12-18', 'portion' => 'whole', 'counted' => []]]])
+        ->assertUnprocessable()->assertJsonValidationErrors('dates.0.counted');
+    DB::table('attendance_holidays')->insert(['date' => '2026-12-21', 'name' => 'Fictional holiday']);
+    $this->postJson($store, $input + ['dates' => [$rows[2]]])->assertUnprocessable()
+        ->assertJsonPath('errors.dates.0', 'The working calendar no longer matches the counted date 2026-12-22. Remove the affected dates and add them again.');
+    $this->assertDatabaseCount('leave_applications', 0);
+    DB::table('attendance_holidays')->where('date', '2026-12-21')->delete();
+
+    $rows[2]['day_type'] = 'regular_pm';
+    $edited = $this->postJson($url, ['dates' => [$rows[0], $rows[2]]])
+        ->assertOk()->assertJsonCount(2, 'dates')->assertJsonPath('days', 1.5)
+        ->assertJsonPath('dates.1.counted.position', 3)->assertJsonPath('dates.1.portion', 'pm')->json('dates');
+    $edited = array_map(fn (array $row) => collect($row)->except('credit_value')->all(), $edited);
+    $this->post($store, $input + ['dates' => $edited, 'endsOn' => '2027-01-05'])->assertSessionHasNoErrors();
+    $leave = LeaveApplication::query()->sole();
+    expect($leave->end_date)->toBe('2026-12-22')->and($leave->dates()->count())->toBe(2);
+});

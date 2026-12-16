@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -14,22 +14,38 @@ export type RequestDate = {
     portion: 'whole' | 'am' | 'pm';
     day_type?: string;
     credit_value?: number;
+    counted?: { from: string; position: number };
 };
-export type RequestRange = {
+type CountedRange = {
     from: string;
-    to: string;
+    working_day_count: number;
+    preview_count?: boolean;
     range_day_type?: string;
-    range_portion?: RequestDate['portion'];
 };
+
+export type RequestRange =
+    | {
+          from: string;
+          to: string;
+          range_day_type?: string;
+          range_portion?: RequestDate['portion'];
+      }
+    | CountedRange;
 export type RequestDateQuote = {
     dates: RequestDate[];
     skipped: Record<string, string>;
     days: number;
     inclusive: string;
-    dayTypes?: { code: string; label: string; credit_value: string | number }[];
+    endsOn?: string | null;
+    dayTypes?: {
+        code: string;
+        label: string;
+        credit_value: string | number;
+        portion: RequestDate['portion'];
+    }[];
 };
 
-export async function quoteRequest<T extends RequestDateQuote>(
+export async function quoteRequest<T>(
     dates: RequestDate[],
     employeeId: number | undefined,
     range: RequestRange | undefined,
@@ -50,10 +66,11 @@ export async function quoteRequest<T extends RequestDateQuote>(
         },
         body: JSON.stringify({
             employee_id: employeeId,
-            dates: dates.map(({ date, portion, day_type }) => ({
+            dates: dates.map(({ date, portion, day_type, counted }) => ({
                 date,
                 portion,
                 day_type,
+                counted,
             })),
             ...range,
             request_type: kind,
@@ -107,8 +124,189 @@ function DayTypeSelect({
     );
 }
 
+function CountedDatesPanel({
+    kind,
+    employeeId,
+    quote,
+    checking,
+    checkDates,
+    dateError,
+    close,
+}: {
+    kind: 'leave' | 'travel';
+    employeeId?: number;
+    quote: RequestDateQuote;
+    checking: boolean;
+    checkDates: (dates: RequestDate[], range: CountedRange) => Promise<boolean>;
+    dateError: string;
+    close: () => void;
+}) {
+    const [from, setFrom] = useState('');
+    const [input, setInput] = useState('');
+    const [dayType, setDayType] = useState('regular');
+    const [preview, setPreview] = useState<{
+        request: string;
+        end?: string | null;
+        error?: string;
+    }>();
+    const startField = useRef<HTMLInputElement>(null);
+    const { dates } = quote;
+    const validCount =
+        /^\d+$/.test(input) &&
+        Number.isSafeInteger(Number(input)) &&
+        Number(input) >= 1;
+    const rangeDayType = kind === 'leave' ? dayType : undefined;
+    const previewRequest = JSON.stringify([from, input, employeeId, kind]);
+    const currentPreview =
+        preview?.request === previewRequest ? preview : undefined;
+
+    useEffect(() => startField.current?.focus(), []);
+
+    useEffect(() => {
+        if (!from || !validCount) return;
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => {
+            quoteRequest<Pick<RequestDateQuote, 'endsOn'>>(
+                [],
+                employeeId,
+                {
+                    from,
+                    working_day_count: Number(input),
+                    preview_count: true,
+                },
+                controller.signal,
+                kind,
+            )
+                .then((result) => {
+                    if (!controller.signal.aborted)
+                        setPreview({
+                            request: previewRequest,
+                            end: result.endsOn,
+                        });
+                })
+                .catch((error: Error) => {
+                    if (!controller.signal.aborted)
+                        setPreview({
+                            request: previewRequest,
+                            error: error.message,
+                        });
+                });
+        }, 200);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [employeeId, from, input, kind, previewRequest, validCount]);
+
+    function add() {
+        if (checking || !from || !validCount) return;
+        void checkDates(dates, {
+            from,
+            working_day_count: Number(input),
+            range_day_type: rangeDayType,
+        }).then((saved) => {
+            if (saved && startField.current) close();
+        });
+    }
+
+    return (
+        <div
+            className="grid gap-3 rounded-lg bg-muted/60 p-3 sm:grid-cols-2"
+            onKeyDown={(event) => {
+                if (
+                    event.key === 'Enter' &&
+                    event.target instanceof HTMLInputElement
+                ) {
+                    event.preventDefault();
+                    add();
+                }
+            }}
+        >
+            <label className="grid min-w-0 gap-1 text-sm">
+                Start date
+                <Input
+                    ref={startField}
+                    type="date"
+                    value={from}
+                    disabled={checking}
+                    onChange={(event) => setFrom(event.target.value)}
+                />
+            </label>
+            <label className="grid min-w-0 gap-1 text-sm">
+                Number of working days
+                <Input
+                    inputMode="numeric"
+                    value={input}
+                    aria-invalid={input !== '' && !validCount}
+                    disabled={checking}
+                    onChange={(event) => setInput(event.target.value)}
+                />
+            </label>
+            {kind === 'leave' && quote.dayTypes && (
+                <div className="grid min-w-0 gap-1 text-sm">
+                    <span>Day type</span>
+                    <DayTypeSelect
+                        options={quote.dayTypes.filter(
+                            ({ portion }) => portion === 'whole',
+                        )}
+                        value={dayType}
+                        label="Day type for counted dates"
+                        disabled={checking}
+                        onChange={setDayType}
+                    />
+                </div>
+            )}
+            <div className="grid gap-1 text-sm">
+                <span>Ends on</span>
+                <output aria-label="Ends on" className="font-medium">
+                    {currentPreview?.end ??
+                        (from && validCount && !currentPreview
+                            ? 'Checking...'
+                            : '—')}
+                </output>
+            </div>
+            {input !== '' && !validCount && (
+                <p
+                    role="alert"
+                    className="text-sm text-destructive sm:col-span-2"
+                >
+                    Enter a whole number of working days, at least 1.
+                </p>
+            )}
+            {currentPreview?.error && currentPreview.error !== dateError && (
+                <p
+                    role="alert"
+                    className="text-sm text-destructive sm:col-span-2"
+                >
+                    {currentPreview.error}
+                </p>
+            )}
+            <div className="flex flex-wrap gap-2 sm:col-span-2">
+                <Button
+                    type="button"
+                    size="sm"
+                    disabled={checking || !from || !validCount}
+                    onClick={add}
+                >
+                    Add
+                </Button>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={checking}
+                    onClick={close}
+                >
+                    Cancel
+                </Button>
+            </div>
+        </div>
+    );
+}
+
 export default function RequestDatesCard({
     kind,
+    employeeId,
     applicant,
     quote,
     checking,
@@ -117,6 +315,7 @@ export default function RequestDatesCard({
     children,
 }: {
     kind: 'leave' | 'travel';
+    employeeId?: number;
     applicant: boolean;
     quote: RequestDateQuote;
     checking: boolean;
@@ -127,7 +326,10 @@ export default function RequestDatesCard({
     dateError: string;
     children?: ReactNode;
 }) {
-    const [editor, setEditor] = useState<'range' | 'single' | null>(null);
+    const [editor, setEditor] = useState<'range' | 'single' | 'count' | null>(
+        null,
+    );
+    const countButton = useRef<HTMLButtonElement>(null);
     const [from, setFrom] = useState('');
     const [to, setTo] = useState('');
     const [rangeType, setRangeType] = useState('regular');
@@ -173,8 +375,32 @@ export default function RequestDatesCard({
                 >
                     Add single day
                 </Button>
+                <Button
+                    ref={countButton}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-expanded={editor === 'count'}
+                    onClick={() => setEditor('count')}
+                >
+                    Add by number of days
+                </Button>
             </div>
-            {editor && (
+            {editor === 'count' && (
+                <CountedDatesPanel
+                    kind={kind}
+                    employeeId={employeeId}
+                    quote={quote}
+                    checking={checking}
+                    checkDates={checkDates}
+                    dateError={dateError}
+                    close={() => {
+                        setEditor(null);
+                        countButton.current?.focus();
+                    }}
+                />
+            )}
+            {(editor === 'range' || editor === 'single') && (
                 <div className="flex flex-wrap items-end gap-2 rounded-lg bg-muted/60 p-3">
                     <label className="grid gap-1 text-sm">
                         {editor === 'range' ? 'From' : 'Date'}

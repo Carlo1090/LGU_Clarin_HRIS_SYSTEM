@@ -129,6 +129,7 @@ export default function TravelRequestForm({
                 </label>
             </fieldset>
             <RequestDatesCard
+                employeeId={employeeId}
                 kind="travel"
                 applicant={!!applicant}
                 quote={quote}

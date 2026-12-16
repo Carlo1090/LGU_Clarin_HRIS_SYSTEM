@@ -22,6 +22,7 @@ type Workweek = {
     hours: number;
     charge_late: boolean;
     low_vacation: number;
+    max_dates_per_application: number;
 };
 
 function CreditSetting({
@@ -227,6 +228,23 @@ export default function LeaveAdministration({
                         onChange={(event) =>
                             week.setData(
                                 'low_vacation',
+                                Number(event.target.value),
+                            )
+                        }
+                    />
+                </label>
+                <label className="grid max-w-xs gap-1 text-sm">
+                    Maximum dates per application
+                    <Input
+                        type="number"
+                        min={1}
+                        max={366}
+                        step={1}
+                        required
+                        value={week.data.max_dates_per_application}
+                        onChange={(event) =>
+                            week.setData(
+                                'max_dates_per_application',
                                 Number(event.target.value),
                             )
                         }

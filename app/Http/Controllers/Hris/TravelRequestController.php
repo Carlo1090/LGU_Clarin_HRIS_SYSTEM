@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Http\Controllers\Controller;
+use App\Leave\LeaveCalendar;
 use App\Leave\TravelWorkflow;
 use App\Models\Employee;
 use App\Models\TravelOrder;
@@ -21,7 +22,8 @@ class TravelRequestController extends Controller
             'location' => ['required', 'string', 'max:255'],
             'purpose' => ['required', 'string', 'max:2000'],
             'dates' => ['required', 'array', 'list', 'min:1', 'max:366'],
-            'dates.*' => ['array:date,portion'],
+            'dates.*' => ['array:date,portion,counted'],
+            ...LeaveCalendar::countedDateRules(),
             'dates.*.date' => ['required', 'date_format:Y-m-d', 'distinct'],
             'dates.*.portion' => ['required', 'in:whole,am,pm'],
         ]);

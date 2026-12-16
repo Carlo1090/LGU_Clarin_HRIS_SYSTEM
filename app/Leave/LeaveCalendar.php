@@ -7,9 +7,72 @@ use App\Models\LeaveApplicationDate;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class LeaveCalendar
 {
+    public static function validateDateCount(int $count): void
+    {
+        $maximum = LeaveSettings::maxDates();
+        if ($count > $maximum) {
+            throw ValidationException::withMessages(['dates' => "An application can contain up to $maximum dates. Remove dates or enter a smaller number."]);
+        }
+    }
+
+    /** @return list<string> */
+    public static function datesByCount(string $from, int $count): array
+    {
+        $workingWeekdays = LeaveSettings::workingWeekdays();
+        $day = Carbon::parse($from);
+        $last = Carbon::parse('9999-12-31');
+        $dates = [];
+        if (array_filter(range(1, 7), fn (int $weekday) => in_array($weekday, $workingWeekdays, true)) !== []) {
+            while ($day->lte($last)) {
+                $windowEnd = $day->copy()->addDays(365)->min($last);
+                $holidays = self::holidays($day->toDateString(), $windowEnd->toDateString());
+                while ($day->lte($windowEnd)) {
+                    $date = $day->toDateString();
+                    if (in_array($day->dayOfWeekIso, $workingWeekdays, true) && ! $holidays->has($date)) {
+                        $dates[] = $date;
+                        if (count($dates) === $count) {
+                            return $dates;
+                        }
+                    }
+                    $day->addDay();
+                }
+            }
+        }
+
+        throw ValidationException::withMessages(['dates' => 'The work calendar cannot supply that many dates from this start date.']);
+    }
+
+    /** @param list<array{date: string, counted?: array{from: string, position: int|string}}> $rows */
+    public static function validateCountedDates(array $rows): void
+    {
+        self::validateDateCount(count($rows));
+        $batches = collect($rows)->filter(fn (array $row) => isset($row['counted']))->groupBy('counted.from');
+        foreach ($batches as $from => $batch) {
+            $dates = self::datesByCount($from, (int) $batch->max('counted.position'));
+            foreach ($batch as $row) {
+                if ($dates[(int) $row['counted']['position'] - 1] !== $row['date']) {
+                    throw ValidationException::withMessages([
+                        'dates' => 'The working calendar no longer matches the counted date '.$row['date'].'. Remove the affected dates and add them again.',
+                    ]);
+                }
+            }
+        }
+    }
+
+    /** @return array<string, list<string>> */
+    public static function countedDateRules(): array
+    {
+        return [
+            'dates.*.counted' => ['sometimes', 'required', 'array:from,position'],
+            'dates.*.counted.from' => ['required_with:dates.*.counted', 'date_format:Y-m-d'],
+            'dates.*.counted.position' => ['required_with:dates.*.counted', 'integer', 'between:1,'.LeaveSettings::MAX_SUPPORTED_DATES],
+        ];
+    }
+
     /** @return Collection<string, string> */
     public static function holidays(string $from, string $to): Collection
     {

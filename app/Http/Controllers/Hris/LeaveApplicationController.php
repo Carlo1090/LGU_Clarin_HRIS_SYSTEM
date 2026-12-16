@@ -18,6 +18,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -74,12 +75,15 @@ class LeaveApplicationController extends Controller
         $data = $request->validate([
             'request_type' => ['nullable', 'in:leave,travel'],
             'employee_id' => ['nullable', 'integer'],
-            'from' => ['nullable', 'required_with:to', 'date_format:Y-m-d'],
-            'to' => ['nullable', 'required_with:from', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'from' => ['nullable', 'required_with:to,working_day_count', 'date_format:Y-m-d'],
+            'to' => ['nullable', Rule::requiredIf($request->filled('from') && ! $request->filled('working_day_count')), 'prohibits:working_day_count', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'working_day_count' => ['sometimes', 'required', 'integer', 'min:1', 'max:'.LeaveSettings::MAX_SUPPORTED_DATES],
+            'preview_count' => ['sometimes', 'boolean'],
             'dates' => ['nullable', 'array', 'list', 'max:366'],
             'range_day_type' => ['sometimes', 'required', 'string', 'max:32'],
             'range_portion' => ['sometimes', 'required', 'in:whole,am,pm'],
-            'dates.*' => ['array:date,portion,day_type'],
+            'dates.*' => ['array:date,portion,day_type,counted'],
+            ...LeaveCalendar::countedDateRules(),
             'dates.*.date' => ['required', 'date_format:Y-m-d', 'distinct'],
             'dates.*.portion' => ['required', 'in:whole,am,pm'],
             'dates.*.day_type' => ['sometimes', 'required', 'string', 'max:32'],
@@ -95,7 +99,36 @@ class LeaveApplicationController extends Controller
         $rows = LeaveCalendar::ordered($data['dates'] ?? []);
         $added = [];
         $skipped = [];
-        if (isset($data['from'], $data['to'])) {
+        $endsOn = null;
+        if (isset($data['working_day_count'])) {
+            $count = (int) $data['working_day_count'];
+            LeaveCalendar::validateDateCount($count);
+            $dates = LeaveCalendar::datesByCount($data['from'], $count);
+            $endsOn = $dates[$count - 1];
+            if ($data['preview_count'] ?? false) {
+                return response()->json(['endsOn' => $endsOn])->header('Cache-Control', 'private, no-store');
+            }
+
+            $row = ['date' => $dates[0], 'portion' => 'whole'];
+            $dayType = $travel ? null : ($data['range_day_type'] ?? 'regular');
+            if ($dayType !== null && LeaveDayTypes::snapshot([$row + ['day_type' => $dayType]])[0]['portion'] !== 'whole') {
+                throw ValidationException::withMessages(['dates' => 'Choose a whole-day type when adding dates by count.']);
+            }
+
+            $blocked = LeaveWorkflow::blockedDates($employee, $dates[0], $endsOn);
+            $selected = array_fill_keys(array_column($rows, 'date'), 'Already added');
+            $conflicts = array_intersect_key($selected + $blocked, array_fill_keys($dates, true));
+            if ($conflicts !== []) {
+                $datesWithConflicts = array_keys($conflicts);
+                sort($datesWithConflicts);
+                throw ValidationException::withMessages(['dates' => 'These dates overlap existing dates: '.implode(', ', $datesWithConflicts).'.']);
+            }
+
+            foreach ($dates as $index => $date) {
+                $added[] = ['date' => $date, 'portion' => 'whole', 'counted' => ['from' => $data['from'], 'position' => $index + 1]]
+                    + ($dayType === null ? [] : ['day_type' => $dayType]);
+            }
+        } elseif (isset($data['from'], $data['to'])) {
             $start = Carbon::parse($data['from']);
             if ($start->diffInDays($data['to']) >= 366) {
                 throw ValidationException::withMessages(['dates' => 'Choose a range of up to 366 calendar days.']);
@@ -128,11 +161,13 @@ class LeaveApplicationController extends Controller
         }
 
         $rows = LeaveCalendar::ordered([...$rows, ...$added]);
-        if (count($rows) > 366) {
-            throw ValidationException::withMessages(['dates' => 'An application can contain up to 366 dates.']);
-        }
+        LeaveCalendar::validateDateCount(count($rows));
         if (! $travel) {
-            $rows = LeaveDayTypes::snapshot($rows);
+            $rows = array_map(
+                fn (array $snapshot, array $row) => $snapshot + array_intersect_key($row, ['counted' => true]),
+                LeaveDayTypes::snapshot($rows),
+                $rows,
+            );
         }
         $labels = LeaveCalendar::format($rows, LeaveSettings::enabled('bridge_nonworking_days'));
         $days = $travel
@@ -149,13 +184,14 @@ class LeaveApplicationController extends Controller
             'dates' => $rows, 'skipped' => (object) $skipped,
             'days' => $days,
             'inclusive' => $labels['inclusive'],
+            'endsOn' => $endsOn,
             ...($travel ? [] : [
                 'balances' => $balances,
                 'creditQuote' => $creditQuote,
                 'unavailableLeaveTypes' => LeaveEntitlements::unavailableLeaveTypes($employee),
                 'dayTypes' => DB::table('leave_day_types')->where('is_active', true)
                     ->orderBy('schedule', 'desc')->orderByRaw("CASE portion WHEN 'whole' THEN 0 WHEN 'am' THEN 1 ELSE 2 END")
-                    ->get(['code', 'label', 'credit_value']),
+                    ->get(['code', 'label', 'credit_value', 'portion']),
             ]),
         ])->header('Cache-Control', 'private, no-store');
     }

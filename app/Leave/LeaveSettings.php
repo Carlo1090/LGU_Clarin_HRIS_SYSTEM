@@ -39,6 +39,17 @@ class LeaveSettings
         return SystemSetting::query()->where('key', 'leave.'.$key)->where('is_active', true)->value('value');
     }
 
+    public const DEFAULT_MAX_DATES = 90;
+
+    public const MAX_SUPPORTED_DATES = 366;
+
+    public static function maxDates(): int
+    {
+        return filter_var(self::value('max_dates_per_application'), FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => self::MAX_SUPPORTED_DATES],
+        ]) ?: self::DEFAULT_MAX_DATES;
+    }
+
     /** @return list<int> */
     public static function workingWeekdays(): array
     {
