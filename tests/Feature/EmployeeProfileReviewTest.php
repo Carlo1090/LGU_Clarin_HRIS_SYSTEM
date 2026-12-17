@@ -103,7 +103,12 @@ test('employee submits encrypted revisions and only HRMO Head can resolve confli
     $decide($records['birth_date'], 'return', ['reason' => 'Check the day.'])->assertSessionHasNoErrors();
     $this->actingAs($owner)->get(route('hris.my-profile'))
         ->assertInertia(fn (AssertableInertia $page) => $page->where('reviewFields.birth_date.reason', 'Check the day.')
-            ->where('privacyNotice.content', 'HRMO personnel notice.'));
+            ->where('privacyNotice.content', 'HRMO personnel notice.')
+            ->where('notifications.items.0.title', 'Profile changes returned')
+            ->where('notifications.items.0.message', 'HR returned one or more fields. Open My HR Profile to review the requested changes.'));
+    $returned = $owner->notifications()->where('title', 'Profile changes returned')->sole();
+    $this->post(route('notifications.read', $returned))->assertStatus(303);
+    expect($returned->fresh()->is_read)->toBeTrue();
     $this->patchJson($save, ['birth_date' => '1990-01-03'])->assertNoContent();
     $this->post($submit, ['privacy_notice_version_id' => $notice->id])->assertSessionHasNoErrors();
     $this->actingAs($head);

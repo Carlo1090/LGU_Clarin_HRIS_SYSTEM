@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\LeaveApplication;
 use App\Models\LeaveApplicationDate;
 use App\Models\LeaveType;
+use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -124,6 +125,8 @@ class LeaveWorkflow
             if ($onBehalf) {
                 self::audit($actor, 'created_on_behalf', $leave, ['employee_id' => $employee->id, 'late_filed' => $leave->late_filed]);
             }
+            Notification::forEmployee($employee, $leave, 'leave', 'Leave request filed',
+                sprintf('Leave request LR-%04d was filed and is waiting for review.', $leave->id));
 
             return $leave;
         }, 3);
@@ -168,6 +171,8 @@ class LeaveWorkflow
                 'recommendation' => $recommendation, 'recommendation_remarks' => $remarks,
             ]);
             self::audit($actor, 'recommended', $entry, ['recommendation' => $recommendation, 'remarks' => $remarks]);
+            Notification::forEmployee($entry->employee, $entry, 'leave', 'Leave request reviewed',
+                sprintf('A recommendation was recorded for LR-%04d. The final decision is still pending.', $entry->id));
         }, 3);
     }
 
@@ -246,6 +251,8 @@ class LeaveWorkflow
             ]);
             self::audit($actor, 'finalized', $entry, ['status' => $entry->status]);
             DtrRemarks::auditChanges($entry, $entry->employee_id, $actor->id, $previousRemarks, $this->dtrRemarks($entry));
+            Notification::forEmployee($entry->employee, $entry, 'leave', 'Leave decision available',
+                sprintf('A decision was recorded for LR-%04d. Open My Leave Requests for the details.', $entry->id));
         }, 3);
     }
 
@@ -287,6 +294,8 @@ class LeaveWorkflow
             }
             self::audit($actor, 'cancelled', $entry, ['date_id' => $dateId, 'reason' => $reason]);
             DtrRemarks::auditChanges($entry, $entry->employee_id, $actor->id, $previousRemarks, $this->dtrRemarks($entry));
+            Notification::forEmployee($entry->employee, $entry, 'leave', 'Leave cancellation recorded',
+                sprintf('HR recorded a cancellation for LR-%04d. Open My Leave Requests for the affected dates.', $entry->id));
         }, 3);
     }
 

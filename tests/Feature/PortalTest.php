@@ -450,7 +450,9 @@ test('approved employees and HR officers file slot corrections for HRMO decision
     $this->post($review, ['decision' => 'return'])->assertSessionHasErrors('comment');
     $this->post($review, ['decision' => 'return', 'comment' => 'Please confirm the return time.'])->assertRedirect();
     $this->actingAs($user)->get($path.'?request='.$original->id)->assertInertia(fn (Assert $page) => $page
-        ->where('selected.status', 'returned')->where('selected.comment', 'Please confirm the return time.'));
+        ->where('selected.status', 'returned')->where('selected.comment', 'Please confirm the return time.')
+        ->where('notifications.items.0.title', 'Attendance correction returned')
+        ->where('notifications.items.0.message', 'Your attendance correction request was returned. Open My Attendance to review the correction.'));
 
     $this->post($path, array_replace($data, ['slot' => 'am_in', 'proposed_at' => '2026-11-18T08:05', 'evidence' => '']))->assertRedirect();
     $rejected = $employee->attendanceCorrections()->where('status', 'pending')->sole();

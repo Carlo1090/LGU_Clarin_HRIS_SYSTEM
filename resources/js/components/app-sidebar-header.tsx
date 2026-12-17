@@ -1,4 +1,4 @@
-import { router, usePage } from '@inertiajs/react';
+import { router, usePage, usePoll } from '@inertiajs/react';
 import {
     Bell,
     CheckCheck,
@@ -40,6 +40,11 @@ import type { NotificationFeed } from '@/types/dashboard';
 type Destination = { title: string; href: string };
 
 export function AppSidebarHeader() {
+    usePoll(30_000, {
+        only: ['notifications'],
+        headers: { 'X-HRIS-Background-Poll': '1' },
+    });
+
     const { auth, hrisNavigation, notifications, needsProfileApproval } =
         usePage<{
             hrisNavigation: Destination[];

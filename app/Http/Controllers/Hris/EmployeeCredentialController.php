@@ -55,6 +55,11 @@ class EmployeeCredentialController
                 'model_id' => $account->id,
                 'metadata' => json_encode(['reason' => $data['reason'], 'sessions_revoked' => $revoked], JSON_THROW_ON_ERROR),
             ]);
+            $account->notifications()->create([
+                'title' => 'Temporary password issued',
+                'message' => 'HR issued a temporary password for your account. Contact HR if this was unexpected.',
+                'type' => 'account',
+            ]);
 
             return $slip;
         }, attempts: 3);

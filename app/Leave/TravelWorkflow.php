@@ -5,6 +5,7 @@ namespace App\Leave;
 use App\Attendance\Services\DtrRemarks;
 use App\Models\AuditLog;
 use App\Models\Employee;
+use App\Models\Notification;
 use App\Models\TravelOrder;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -113,6 +114,8 @@ class TravelWorkflow
                 $rows,
             ));
             self::audit($actor, $order, 'submitted', ['on_behalf' => true, 'filed_by_role' => $actor->role?->name]);
+            Notification::forEmployee($employee, $order, 'travel', 'Travel request filed',
+                "Travel request {$order->travel_order_no} was filed on your behalf and is waiting for review.");
 
             return $order;
         }, 3);
@@ -145,6 +148,8 @@ class TravelWorkflow
                 $approved = $approved || $accepted;
             }
             $order->update(['status' => $approved ? 'approved' : 'rejected', 'decided_by' => $actor->id]);
+            Notification::forEmployee($employee, $order, 'travel', 'Travel decision recorded',
+                "HR recorded a decision for travel request {$order->travel_order_no}. Contact HR for the details.");
             DtrRemarks::auditChanges($order, $employee->id, $actor->id, $before,
                 DtrRemarks::approvedLabels($employee, $order->departure_date, $order->return_date));
         }, 3);
@@ -171,6 +176,8 @@ class TravelWorkflow
             if (! $approved->exists()) {
                 $order->update(['status' => 'cancelled']);
             }
+            Notification::forEmployee($employee, $order, 'travel', 'Travel cancellation recorded',
+                "HR recorded a cancellation for travel request {$order->travel_order_no}. Contact HR for the affected dates.");
             DtrRemarks::auditChanges($order, $employee->id, $actor->id, $before,
                 DtrRemarks::approvedLabels($employee, $order->departure_date, $order->return_date));
         }, 3);

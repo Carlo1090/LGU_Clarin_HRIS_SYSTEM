@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
 use App\Http\Requests\Settings\TwoFactorAuthenticationRequest;
 use App\Models\AuditLog;
+use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -69,6 +70,7 @@ class SecurityController extends Controller
                 'user_id' => $user->id, 'action' => 'auth.password_changed',
                 'model_type' => User::class, 'model_id' => $user->id,
             ]);
+            Notification::passwordChanged($user);
         });
         $request->session()->put('auth.password_confirmed_at', now()->timestamp);
 

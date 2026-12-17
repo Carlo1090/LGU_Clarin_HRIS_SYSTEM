@@ -8,6 +8,7 @@ use App\Http\Controllers\Hris\PortalController;
 use App\Models\Announcement;
 use App\Models\Notification;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -65,7 +66,7 @@ class HandleInertiaRequests extends Middleware
                 'attendanceLocale' => app()->getLocale(),
             ] : []),
             'needsProfileApproval' => fn (): bool => $request->user()?->needsProfileApproval() ?? false,
-            'notifications' => fn (): array => $this->notificationFeed($request->user()?->needsProfileApproval() ? null : $request->user()),
+            'notifications' => fn (): array => $this->notificationFeed($request->user()),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'hrisNavigation' => fn (): array => $request->user()
                 ? collect($request->user()->needsProfileApproval()
@@ -85,6 +86,10 @@ class HandleInertiaRequests extends Middleware
         }
 
         $notifications = $user->notifications()->getQuery();
+        if ($user->needsProfileApproval()) {
+            return $this->notificationItems($notifications->where('type', '!=', 'announcement'));
+        }
+
         $known = (clone $notifications)->where('related_model_type', Announcement::class)->whereNotNull('related_model_id')->select('related_model_id');
         $pending = Announcement::query()->visible()->whereNotIn('id', $known);
 
@@ -112,6 +117,15 @@ class HandleInertiaRequests extends Middleware
             ->orWhere('related_model_type', '!=', Announcement::class)
             ->orWhereIn('related_model_id', Announcement::query()->visible()->select('id')));
 
+        return $this->notificationItems($query);
+    }
+
+    /**
+     * @param  Builder<Notification>  $query
+     * @return array{unreadCount:int, items: array<int, array{id:int, title:string, message:string, type:string, isRead:bool, createdAt:string|null}>}
+     */
+    private function notificationItems(Builder $query): array
+    {
         return [
             'unreadCount' => (clone $query)->where('is_read', false)->count(),
             'items' => $query->orderBy('is_read')->latest('created_at')->latest('id')->limit(12)->get()->map(fn (Notification $item) => [

@@ -520,6 +520,17 @@ test('both leave reviewer roles can approve without a recommendation', function 
     expect($leave->refresh()->status)->toBe('approved')
         ->and($leave->approved_by)->toBe($reviewer->id)
         ->and($leave->recommended_by)->toBeNull();
+
+    $notice = $employee->notifications()->where('title', 'Leave decision available')->sole();
+    $this->post(route('notifications.read', $notice))->assertNotFound();
+    $this->get('/hris/leave-applications')->assertInertia(fn (Assert $page) => $page
+        ->where('notifications.unreadCount', 0));
+    $this->actingAs($employee)->get('/hris/portal/my-leave-requests')->assertInertia(fn (Assert $page) => $page
+        ->where('notifications.unreadCount', 2)
+        ->where('notifications.items.0.id', $notice->id)
+        ->where('notifications.items.0.type', 'leave'));
+    $this->post(route('notifications.read', $notice))->assertStatus(303);
+    expect($notice->fresh()->is_read)->toBeTrue();
 })->with(['HR Office', 'HRMO Head']);
 
 test('a working-day count matches range rows and credits from a Monday or Friday', function (string $start, string $end) {

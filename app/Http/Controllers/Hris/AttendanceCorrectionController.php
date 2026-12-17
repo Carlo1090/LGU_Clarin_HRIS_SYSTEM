@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AttendanceCorrection;
 use App\Models\AuditLog;
 use App\Models\Employee;
+use App\Models\Notification;
 use App\Models\User;
 use App\Support\AttendanceWorkspace;
 use Illuminate\Http\RedirectResponse;
@@ -163,6 +164,8 @@ class AttendanceCorrectionController extends Controller
                 'status' => 'pending',
             ]);
             $this->audit($user, $entry, 'filed', null);
+            Notification::forEmployee($owner, $entry, 'attendance', 'Attendance correction filed',
+                'An attendance correction request was filed and is waiting for review.');
         });
 
         return to_route('hris.attendance-corrections.index', [
@@ -214,6 +217,8 @@ class AttendanceCorrectionController extends Controller
                 }
             }
             $this->audit($user, $entry, $status, $entry->decision_comment);
+            Notification::forEmployee($owner, $entry, 'attendance', 'Attendance correction '.$status,
+                "Your attendance correction request was {$status}. Open My Attendance to review the correction.");
         });
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Attendance correction decision saved.']);
 
@@ -234,6 +239,8 @@ class AttendanceCorrectionController extends Controller
             }
             $entry->update(['status' => 'withdrawn']);
             $this->audit($user, $entry, 'withdrawn', null);
+            Notification::forEmployee($owner, $entry, 'attendance', 'Attendance correction withdrawn',
+                'An attendance correction request for your record was withdrawn.');
         });
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Attendance correction withdrawn.']);
 

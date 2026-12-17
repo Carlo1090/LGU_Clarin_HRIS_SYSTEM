@@ -13,7 +13,7 @@ class EnsureProfileApproved
         $user = $request->user();
         if (! $user?->needsProfileApproval()
             || $request->routeIs('hris.my-profile', 'hris.my-profile.*', 'temporary-password.*', 'logout',
-                'security.edit', 'password.confirm*', 'two-factor.*', 'passkey.*')) {
+                'security.edit', 'password.confirm*', 'two-factor.*', 'passkey.*', 'notifications.*')) {
             return $next($request);
         }
 

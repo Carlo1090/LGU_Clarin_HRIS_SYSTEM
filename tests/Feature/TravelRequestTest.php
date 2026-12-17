@@ -190,4 +190,7 @@ test('Head-filed travel waits for authorized independent approval and role permi
     $this->get('/hris/leave-applications?request_type=travel')->assertForbidden();
     $this->get('/hris/leave-applications/create')->assertInertia(fn (Assert $page) => $page->where('travelAllowed', false));
     expect($travel->refresh()->decided_by)->toBe($officer->id);
+    expect($owner->notifications()->where('type', 'travel')->orderBy('id')->pluck('title')->all())
+        ->toBe(['Travel request filed', 'Travel decision recorded']);
+    expect($officer->notifications()->where('type', 'travel')->exists())->toBeFalse();
 });

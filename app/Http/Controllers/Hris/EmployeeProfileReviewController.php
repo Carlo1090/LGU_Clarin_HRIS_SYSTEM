@@ -9,6 +9,7 @@ use App\Models\EmployeePrivacyNoticeAcceptance;
 use App\Models\EmployeePrivacyNoticeVersion;
 use App\Models\EmployeeProfileDraft;
 use App\Models\EmployeeProfileRevision as Revision;
+use App\Models\Notification;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Support\EmployeeImportTemplate;
@@ -184,6 +185,8 @@ class EmployeeProfileReviewController
                 $this->audit($actor->id, $revision, 'submitted');
             }
             $employee->forceFill(['profile_review_status' => 'submitted'])->save();
+            Notification::forEmployee($employee, $employee, 'profile', 'Profile submitted',
+                'Your profile changes were submitted for HR review.');
             $draft?->delete();
         }, attempts: 3);
 
@@ -468,7 +471,7 @@ class EmployeeProfileReviewController
             $employee = Employee::query()->lockForUpdate()->findOrFail($revision->employee_id);
             $revision = Revision::query()->lockForUpdate()->findOrFail($revision->id);
             $this->resolveRevision($actor, $employee, $revision, $data);
-            $this->recordProfileApprovalIfComplete($actor, $employee->id);
+            $this->recordProfileApprovalIfComplete($actor, $employee);
         }, attempts: 3);
 
         return to_route('hris.profile-review.index');
@@ -519,8 +522,8 @@ class EmployeeProfileReviewController
                 $this->resolveRevision($actor, $employee, $revision, $decision);
             }
 
-            foreach ($employeeIds as $employeeId) {
-                $this->recordProfileApprovalIfComplete($actor, $employeeId);
+            foreach ($employees as $employee) {
+                $this->recordProfileApprovalIfComplete($actor, $employee);
             }
         }, attempts: 3);
 
@@ -568,9 +571,9 @@ class EmployeeProfileReviewController
         $this->audit($actor->id, $revision, $status);
     }
 
-    private function recordProfileApprovalIfComplete(User $actor, int $employeeId): void
+    private function recordProfileApprovalIfComplete(User $actor, Employee $employee): void
     {
-        $latest = Revision::query()->where('employee_id', $employeeId)
+        $latest = Revision::query()->where('employee_id', $employee->id)
             ->latest('id')->get(['field', 'status'])->unique('field');
         $status = match (true) {
             $latest->contains('status', 'returned') => 'returned',
@@ -578,13 +581,23 @@ class EmployeeProfileReviewController
             count(Revision::FIELDS) === $latest->count() => 'approved',
             default => 'incomplete',
         };
-        Employee::query()->whereKey($employeeId)->update(['profile_review_status' => $status]);
+        $changed = $employee->profile_review_status !== $status;
+        $employee->forceFill(['profile_review_status' => $status])->save();
+
+        if ($changed && $status === 'returned') {
+            Notification::forEmployee($employee, $employee, 'profile', 'Profile changes returned',
+                'HR returned one or more fields. Open My HR Profile to review the requested changes.');
+        }
 
         if ($status === 'approved') {
+            if ($changed) {
+                Notification::forEmployee($employee, $employee, 'profile', 'Profile approved',
+                    'HR approved your profile. Open My HR Profile to review your record.');
+            }
             AuditLog::query()->firstOrCreate([
                 'action' => 'employee.profile_approved',
                 'model_type' => Employee::class,
-                'model_id' => $employeeId,
+                'model_id' => $employee->id,
             ], ['user_id' => $actor->id]);
         }
     }

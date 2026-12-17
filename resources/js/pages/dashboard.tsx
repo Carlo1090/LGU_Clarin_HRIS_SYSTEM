@@ -251,7 +251,7 @@ export default function Dashboard({
     scheduledAnnouncements,
 }: Props) {
     usePoll(60_000, {
-        only: ['announcements', 'notifications'],
+        only: ['announcements'],
         headers: { 'X-HRIS-Background-Poll': '1' },
     });
 

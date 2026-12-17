@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Models\AuditLog;
+use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -74,6 +75,7 @@ class TemporaryPasswordController
                 'user_id' => $user->id, 'action' => 'auth.password_changed',
                 'model_type' => User::class, 'model_id' => $user->id,
             ]);
+            Notification::passwordChanged($user);
 
             return $user;
         }, attempts: 3);
