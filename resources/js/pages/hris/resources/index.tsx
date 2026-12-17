@@ -380,20 +380,12 @@ function ResourceRecords({
     };
 
     const remove = async (row: HrisRow) => {
-        const employee = employeeDisplayName(row);
-        const target =
-            resource === 'employees' && employee
-                ? employee + ' (#' + row.id + ')'
-                : title.toLowerCase() + ' record #' + row.id;
+        const target = title.toLowerCase() + ' record #' + row.id;
         if (
             await feedback.confirm(
                 `Permanently delete ${target}? This record cannot be recovered.`,
-                ['employees', 'payrolls', 'payroll-periods', 'roles'].includes(
-                    resource,
-                )
-                    ? resource === 'employees'
-                        ? 'Delete employee'
-                        : 'Delete record'
+                ['payrolls', 'payroll-periods', 'roles'].includes(resource)
+                    ? 'Delete record'
                     : undefined,
             )
         ) {
@@ -521,13 +513,15 @@ function ResourceRecords({
                             onClick={() => edit(row)}
                             className="mr-2 rounded-full"
                         />
-                        <TableAction
-                            icon={Trash2}
-                            label={`Delete record ${row.id}`}
-                            type="button"
-                            onClick={() => remove(row)}
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        />
+                        {resource !== 'employees' && (
+                            <TableAction
+                                icon={Trash2}
+                                label={`Delete record ${row.id}`}
+                                type="button"
+                                onClick={() => remove(row)}
+                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            />
+                        )}
                     </>
                 )}
             </>
@@ -1634,36 +1628,17 @@ function ResourceRecords({
                                                                                 )}
                                                                             />
                                                                         )}
-                                                                        {(canManage ||
-                                                                            row.can_deactivate_account ===
-                                                                                true) && (
-                                                                            <hr className="w-full" />
-                                                                        )}
                                                                         {row.can_deactivate_account ===
                                                                             true && (
-                                                                            <EmployeeAccountStatusAction
-                                                                                employeeId={Number(
-                                                                                    row.id,
-                                                                                )}
-                                                                                action="deactivate"
-                                                                            />
-                                                                        )}
-                                                                        {canManage && (
-                                                                            <Button
-                                                                                type="button"
-                                                                                size="sm"
-                                                                                variant="ghost"
-                                                                                className="text-destructive"
-                                                                                onClick={() =>
-                                                                                    remove(
-                                                                                        row,
-                                                                                    )
-                                                                                }
-                                                                            >
-                                                                                {
-                                                                                    copy.employee_delete
-                                                                                }
-                                                                            </Button>
+                                                                            <>
+                                                                                <hr className="w-full" />
+                                                                                <EmployeeAccountStatusAction
+                                                                                    employeeId={Number(
+                                                                                        row.id,
+                                                                                    )}
+                                                                                    action="deactivate"
+                                                                                />
+                                                                            </>
                                                                         )}
                                                                     </div>
                                                                 )}

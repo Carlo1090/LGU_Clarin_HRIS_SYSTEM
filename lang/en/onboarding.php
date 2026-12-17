@@ -143,7 +143,6 @@ return [
     'employee_pending_verification' => 'Pending verification',
     'employee_edit_details' => 'Edit details',
     'employee_biometric_help' => 'Use the ID shown on the biometric device. A saved ID starts as Pending verification. Press Check to search the imported logs; a match changes it to Verified. Lock prevents changes until you unlock the ID. To remove an unlocked ID, clear the field and save.',
-    'employee_delete' => 'Delete employee',
     'employee_empty' => 'No employees match these filters.',
     'employee_inactive' => 'Inactive',
     'employee_terminated' => 'Terminated',

@@ -446,6 +446,8 @@ Important: The dashboard links below are suggested page addresses for planning. 
 
 Keep employee records in one central database.
 
+The employee directory retains personnel records and their attendance, leave, and payroll history. Update the employment status when an employee leaves. HRMO Head can deactivate the linked account to block sign-in.
+
 Make employee information easier to find and update.
 
 Reduce manual encoding of attendance and payroll.

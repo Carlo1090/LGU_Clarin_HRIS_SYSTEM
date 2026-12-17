@@ -143,7 +143,6 @@ return [
     'employee_pending_verification' => 'Hindi pa naberipika',
     'employee_edit_details' => 'I-edit ang detalye',
     'employee_biometric_help' => 'Gamitin ang ID na nasa biometric device. Ang bagong naka-save na ID ay Hindi pa naberipika. Pindutin ang Suriin para hanapin ito sa mga na-import na log. Kung may wastong katugma, magiging Naberipika ang ID. Pinipigilan ng lock ang pagbabago hanggang i-unlock mo ang ID. Para alisin ang naka-unlock na ID, burahin ito at i-save.',
-    'employee_delete' => 'Burahin ang empleyado',
     'employee_empty' => 'Walang empleyadong tumutugma sa mga filter.',
     'employee_inactive' => 'Hindi aktibo',
     'employee_terminated' => 'Natapos ang trabaho',

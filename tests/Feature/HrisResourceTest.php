@@ -8,6 +8,7 @@ use App\Models\AttendancePunch;
 use App\Models\AttendanceRecord;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\LeaveApplication;
 use App\Models\Payroll;
 use App\Models\PayrollPeriod;
 use App\Models\Payslip;
@@ -71,6 +72,28 @@ class HrisResourceTest extends TestCase
         $this->put("/hris/payrolls/{$new->id}", array_replace($input, ['net_pay' => 900]))
             ->assertRedirect('/hris/payrolls')->assertSessionHasNoErrors();
         $this->assertDatabaseHas('payrolls', ['id' => $new->id, 'net_pay' => 900]);
+    }
+
+    public function test_hr_cannot_delete_employee_records_or_their_history(): void
+    {
+        $employee = Employee::factory()->create();
+        $attendance = AttendanceRecord::factory()->for($employee)->create();
+        $leave = LeaveApplication::factory()->for($employee)->create(['status' => 'approved']);
+        $blankEmployee = Employee::factory()->create();
+
+        foreach (['HR Office', 'HRMO Head'] as $role) {
+            $actor = User::factory()->create([
+                'role_id' => Role::query()->firstOrCreate(['name' => $role, 'guard_name' => 'web'])->id,
+            ]);
+
+            $this->actingAs($actor)->delete("/hris/employees/{$employee->id}")->assertSessionHasErrors('record');
+            $this->delete("/hris/employees/{$blankEmployee->id}")->assertSessionHasErrors('record');
+        }
+
+        $this->assertModelExists($employee);
+        $this->assertModelExists($attendance);
+        $this->assertModelExists($leave);
+        $this->assertModelExists($blankEmployee);
     }
 
     public function test_employee_directory_search_finds_photos_across_pages_and_obeys_department_scope(): void

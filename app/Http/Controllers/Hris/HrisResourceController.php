@@ -1041,10 +1041,14 @@ class HrisResourceController extends Controller
         $model = $config['model'];
         DB::transaction(function () use ($model, $record): void {
             $entry = $model::query()->lockForUpdate()->findOrFail($record);
+            if ($entry instanceof Employee) {
+                throw ValidationException::withMessages([
+                    'record' => 'Employee records are retained. Update the employment status or ask HRMO Head to deactivate the linked account.',
+                ]);
+            }
             $periods = match (true) {
                 $entry instanceof Payroll => [$entry->payroll_period_id],
                 $entry instanceof PayrollPeriod => [$entry->id],
-                $entry instanceof Employee => array_values(array_map(intval(...), $entry->payrolls()->distinct()->pluck('payroll_period_id')->all())),
                 default => [],
             };
             $this->requireEditablePayrollPeriods($periods, 'record');
