@@ -58,6 +58,8 @@ jobs:
         run: npm run types:check
 
       - name: Frontend tests
+        env:
+          LARAVEL_BYPASS_ENV_CHECK: '1'
         run: npx vp test run
 
       - name: PHP formatting
