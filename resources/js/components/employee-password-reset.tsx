@@ -40,8 +40,7 @@ export default function EmployeePasswordReset({
                 <DialogHeader>
                     <DialogTitle>{copy.reset_employee_password}</DialogTitle>
                     <DialogDescription>
-                        Confirm the employee’s identity in person before issuing
-                        a temporary password.
+                        {copy.confirm_employee_identity}
                     </DialogDescription>
                 </DialogHeader>
                 <form
@@ -58,7 +57,7 @@ export default function EmployeePasswordReset({
                     }}
                 >
                     <label className="block space-y-1 text-sm">
-                        <span>{copy.confirm_current_password}</span>
+                        <span>{copy.confirm_hr_password}</span>
                         <Input
                             type="password"
                             autoComplete="current-password"
