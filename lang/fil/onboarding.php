@@ -16,6 +16,8 @@ return [
     'biometric_before_hire' => 'May mga oras na mas maaga sa petsa ng pagkuha sa empleyado. Suriin ang naka-save na ID at petsa ng pagkuha.',
     'biometric_keep_history' => 'Panatilihin ang attendance ng lumang ID bago ang takdang oras',
     'biometric_cutoff' => 'Petsa at oras ng pagbabago',
+    'biometric_start' => 'Simula ng bagong link (opsyonal)',
+    'biometric_start_hint' => 'Iwanang blangko para magsimula sa pagtatapos ng naunang link ng empleyado, kung mayroon.',
     'biometric_checked' => 'Nasuri na ang biometric ID.',
     'biometric_removed' => 'Naalis na ang biometric ID.',
     'biometric_saved' => 'Na-save na ang biometric ID.',

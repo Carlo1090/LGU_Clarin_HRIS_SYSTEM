@@ -28,6 +28,7 @@ export default function BiometricIdField({
     const savedId = link.id?.toString() ?? '';
     const form = useForm({
         biometric_id: savedId,
+        effective_from: '',
         previous_effective_to: '',
         dated_change: false,
         password: '',
@@ -42,6 +43,7 @@ export default function BiometricIdField({
     const error =
         (invalid ? copy.biometric_digits : null) ??
         form.errors.biometric_id ??
+        form.errors.effective_from ??
         form.errors.previous_effective_to ??
         form.errors.password ??
         lockForm.errors.locked;
@@ -77,9 +79,11 @@ export default function BiometricIdField({
             correct_existing_link: correcting,
             previous_effective_to: correcting ? '' : data.previous_effective_to,
             effective_from:
-                data.biometric_id && !correcting
-                    ? data.previous_effective_to
-                    : '',
+                link.id === null
+                    ? data.effective_from
+                    : data.biometric_id && !correcting
+                      ? data.previous_effective_to
+                      : '',
         }));
         form.put(url, {
             ...visit,
@@ -88,7 +92,11 @@ export default function BiometricIdField({
                     'biometric_id',
                     form.data.biometric_id.replace(/^0+(?=\d)/, ''),
                 );
-                form.reset('dated_change', 'previous_effective_to');
+                form.reset(
+                    'dated_change',
+                    'effective_from',
+                    'previous_effective_to',
+                );
             },
             onFinish: () => form.reset('password'),
         });
@@ -238,6 +246,28 @@ export default function BiometricIdField({
                                     )
                                 }
                             />
+                        </label>
+                    )}
+                    {link.id === null && (
+                        <label className="block">
+                            {copy.biometric_start}
+                            <Input
+                                type="datetime-local"
+                                value={form.data.effective_from}
+                                onChange={(event) => {
+                                    form.setData(
+                                        'effective_from',
+                                        event.target.value,
+                                    );
+                                    form.clearErrors(
+                                        'effective_from',
+                                        'biometric_id',
+                                    );
+                                }}
+                            />
+                            <span className="text-muted-foreground">
+                                {copy.biometric_start_hint}
+                            </span>
                         </label>
                     )}
                 </div>

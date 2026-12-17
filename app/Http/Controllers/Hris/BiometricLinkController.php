@@ -73,6 +73,15 @@ class BiometricLinkController
                     }
 
                     if ($id !== null) {
+                        if ($old === null && $from === null) {
+                            $lastCutoff = $employee->biometricLinks()->max('effective_to');
+                            if (is_string($lastCutoff)) {
+                                $from = Carbon::parse($lastCutoff, config('attendance.timezone'));
+                            }
+                        }
+                        if ($from !== null && $to !== null && $to <= $from) {
+                            throw ValidationException::withMessages(['effective_to' => 'End the new link after its start.']);
+                        }
                         if ($request->user()->role?->name !== 'HRMO Head'
                             && BiometricLink::query()->where('biometric_id', $id)->where('employee_id', '!=', $employee->id)->exists()
                             && AttendancePunch::query()->where('biometric_id', $id)->exists()) {

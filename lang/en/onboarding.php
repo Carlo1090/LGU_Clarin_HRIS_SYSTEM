@@ -16,6 +16,8 @@ return [
     'biometric_before_hire' => 'Some punches are dated before the hire date. Check the saved ID and hire date.',
     'biometric_keep_history' => 'Keep the old ID\'s attendance before a cutoff',
     'biometric_cutoff' => 'Change takes effect',
+    'biometric_start' => 'New link starts (optional)',
+    'biometric_start_hint' => 'Leave blank to start at the end of this employee’s previous link, if available.',
     'biometric_checked' => 'Biometric ID checked.',
     'biometric_removed' => 'Biometric ID removed.',
     'biometric_saved' => 'Biometric ID saved.',

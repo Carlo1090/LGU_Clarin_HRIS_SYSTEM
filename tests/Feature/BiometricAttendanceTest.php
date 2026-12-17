@@ -478,6 +478,32 @@ test('saving or correcting an employee biometric ID links historical and future 
     $this->assertDatabaseCount('attendance_punches', 6);
 });
 
+test('a new biometric ID can follow a removed link without taking its punch history', function () {
+    $head = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+    $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
+    $url = "/hris/employees/{$employee->id}/biometric-id";
+    $cutoff = '2026-12-17T13:42';
+    $logs = "20\t2026-12-17 08:00:00\t1\t0\t1\t0\n21\t2026-12-17 08:30:00\t1\t0\t1\t0\n21\t2026-12-17 13:42:00\t1\t0\t1\t0\n";
+
+    $this->actingAs($head)->from('/hris/employees')->put($url, ['biometric_id' => 20])->assertSessionHasNoErrors();
+    $this->post('/hris/attendance/logs', ['file' => UploadedFile::fake()->createWithContent('change-id.dat', $logs)])
+        ->assertSessionHasNoErrors();
+    $this->put($url, [
+        'biometric_id' => null, 'previous_effective_to' => $cutoff, 'password' => 'password',
+    ])->assertSessionHasNoErrors();
+    $this->put($url, ['biometric_id' => 21, 'effective_from' => '2026-12-17T12:00'])
+        ->assertSessionHasErrors('biometric_id');
+    expect($employee->refresh()->biometric_id)->toBeNull();
+
+    $this->from('/hris/employees')->put($url, ['biometric_id' => 21])->assertSessionHasNoErrors();
+
+    expect($employee->refresh()->biometric_id)->toBe(21)
+        ->and($employee->biometricLinks()->where('biometric_id', 20)->sole()->effective_to?->toDateTimeString())->toBe('2026-12-17 13:42:00')
+        ->and($employee->biometricLinks()->where('biometric_id', 21)->sole()->effective_from?->toDateTimeString())->toBe('2026-12-17 13:42:00')
+        ->and(AttendancePunch::query()->ownedBy($employee->id)->orderBy('punched_at')->pluck('punched_at')->all())
+        ->toBe(['2026-12-17 08:00:00', '2026-12-17 13:42:00']);
+});
+
 test('verification reports missing punches and dates before hire', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $early = Employee::factory()->create(['date_hired' => '2026-10-19']);
