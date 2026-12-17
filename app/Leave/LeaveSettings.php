@@ -13,10 +13,10 @@ class LeaveSettings
     /** @return Builder<Employee> */
     public static function onBehalfEmployees(): Builder
     {
-        $employees = Employee::query();
+        $employees = LeaveAccrual::regularEmployees();
 
         return config('leave.hrmo_can_file_for_any_employee')
-            ? $employees->whereRaw('LOWER(employment_status) = ?', ['active'])
+            ? $employees
             : $employees->whereNull('user_id')->whereNotExists(
                 User::query()->selectRaw('1')->whereColumn('users.employee_id', 'employees.id')->toBase()
             );
@@ -25,8 +25,8 @@ class LeaveSettings
     public static function onBehalfEmployeeMessage(): string
     {
         return config('leave.hrmo_can_file_for_any_employee')
-            ? 'Choose an active employee.'
-            : 'Choose an employee without a linked system account.';
+            ? 'Choose a leave-eligible regular employee.'
+            : 'Choose a leave-eligible regular employee without a linked system account.';
     }
 
     public static function enabled(string $key): bool

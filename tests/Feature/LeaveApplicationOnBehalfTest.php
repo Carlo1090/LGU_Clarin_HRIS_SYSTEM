@@ -12,12 +12,13 @@ use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
 
-test('HRMO Head can open the leave form with only employees without linked accounts', function () {
+test('HRMO Head sees only eligible regular employees and can restrict the list to unlinked employees', function () {
     $hrmo = User::factory()->create([
         'role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id,
     ]);
-    $employee = Employee::factory()->create();
-    $linked = Employee::factory()->create(['user_id' => User::factory()->create()->id]);
+    $employee = Employee::factory()->create(['employment_status' => 'regular']);
+    $linked = Employee::factory()->create(['appointment_status' => 'P', 'user_id' => User::factory()->create()->id]);
+    Employee::factory()->create(['appointment_status' => 'T']);
     Employee::factory()->create(['employment_status' => 'inactive', 'user_id' => User::factory()->create()->id]);
 
     $this->actingAs($hrmo)->get('/hris/leave-applications/create')
@@ -57,8 +58,10 @@ test('HRMO Head can create an on-behalf leave request for an unlinked employee',
     $employee = Employee::factory()->create(['employment_status' => 'active', 'appointment_status' => 'P']);
     config(['leave.hrmo_can_file_for_any_employee' => false]);
     $linkedEmployee = Employee::factory()->create([
+        'appointment_status' => 'P',
         'user_id' => User::factory()->create()->id,
     ]);
+    $temporary = Employee::factory()->create(['appointment_status' => 'T']);
     $type = LeaveType::query()->where('name', 'Special Privilege Leave')->sole();
     $payload = [
         'employee_id' => $employee->id,
@@ -88,6 +91,9 @@ test('HRMO Head can create an on-behalf leave request for an unlinked employee',
         ->assertSessionHasErrors('dates');
     $this->post('/hris/leave-applications/on-behalf', array_replace($payload, [
         'employee_id' => $linkedEmployee->id,
+    ]))->assertSessionHasErrors('employee_id');
+    $this->post('/hris/leave-applications/on-behalf', array_replace($payload, [
+        'employee_id' => $temporary->id,
     ]))->assertSessionHasErrors('employee_id');
     $this->post('/hris/leave-applications/on-behalf', array_replace($payload, [
         'reason_details' => '',

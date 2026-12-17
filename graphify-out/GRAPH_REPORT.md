@@ -1,17 +1,17 @@
-# Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-16)
+# Graph Report - LGU_Clarin_HRIS_SYSTEM  (2026-12-17)
 
 ## Corpus Check
-- 476 files · ~547,671 words
+- 476 files · ~547,696 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 48 file(s) not represented in the graph (top: (none) 30, .css 11, .conf 2)
 
 ## Summary
-- 3706 nodes · 9147 edges · 198 communities (121 shown, 77 thin omitted)
+- 3706 nodes · 9148 edges · 198 communities (121 shown, 77 thin omitted)
 - Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 144 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `36f94cac`
+- Built from commit: `eec118aa`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
