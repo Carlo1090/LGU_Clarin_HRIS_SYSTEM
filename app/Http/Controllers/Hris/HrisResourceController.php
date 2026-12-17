@@ -651,6 +651,11 @@ class HrisResourceController extends Controller
             })->with(['employee.department', 'employee.position', 'employee.plantillaItem', 'leaveType:id,name', 'dates']);
         }
 
+        if ($canLinkBiometricIds) {
+            $query->withMax(['biometricLinks as biometric_linked_since' => fn ($links) => $links->whereColumn('attendance_biometric_links.biometric_id', 'employees.biometric_id')], 'effective_from')
+                ->withMax('biometricLinks as biometric_last_end', 'effective_to');
+        }
+
         $records = $travelQuery !== null
             ? $this->combinedRequests($query, $travelQuery, $requestType)
             : ($resource === 'employees' ? $query : $query->latest('id'))->paginate(20)->withQueryString();
@@ -717,13 +722,13 @@ class HrisResourceController extends Controller
                 'status' => $record->status,
             ] : ['id' => $record->getKey(), 'avatar' => $avatars->get($resource === 'employees' ? $record->getKey() : $record->getAttribute('employee_id'))]
                 + collect($accountFields)->mapWithKeys(fn ($field) => [$field.'_avatar' => $accountAvatars->get($record->getAttribute($field))])->all()
-                + ($canLinkBiometricIds ? $record->only(['biometric_id', 'biometric_status', 'biometric_note', 'biometric_locked']) : [])
+                + ($canLinkBiometricIds ? $record->only(['biometric_id', 'biometric_status', 'biometric_note', 'biometric_locked', 'biometric_linked_since', 'biometric_last_end']) : [])
                 + ($canEditEmployeeEmail && $record instanceof Employee && $record->user?->role?->name === 'Employee' ? ['account_email' => $record->user->email] : [])
                 + ($canResetPasswords && $record instanceof Employee && $record->user?->role?->name === 'Employee' && $record->user->is_active ? [
                     'can_reset_password' => true,
                     'can_deactivate_account' => $request->user()->role->name === 'HRMO Head',
                 ] : [])
-                + ($resource === 'employees' ? ['work_schedule' => $scheduleLabels->get($record->getKey())] : [])
+                + ($record instanceof Employee ? ['work_schedule' => $scheduleLabels->get($record->getKey()), 'employee_display_name' => $record->biometricDisplayName()] : [])
                 + ($record instanceof LeaveApplication ? [
                     'request_type' => $travelAllowed ? 'Leave' : null,
                     'short_dates' => $record->credit_only ?? $record->short_dates ?? implode(' – ', array_filter([$record->start_date, $record->end_date])),

@@ -400,6 +400,10 @@ export function ResourceDirectory({
                                             employeeNumber={String(
                                                 row.employee_number,
                                             )}
+                                            employeeName={String(
+                                                row.employee_display_name ??
+                                                    row.employee_number,
+                                            )}
                                             link={{
                                                 id:
                                                     typeof row.biometric_id ===
@@ -418,6 +422,16 @@ export function ResourceDirectory({
                                                     typeof row.biometric_note ===
                                                     'string'
                                                         ? row.biometric_note
+                                                        : null,
+                                                linkedSince:
+                                                    typeof row.biometric_linked_since ===
+                                                    'string'
+                                                        ? row.biometric_linked_since
+                                                        : null,
+                                                lastEnd:
+                                                    typeof row.biometric_last_end ===
+                                                    'string'
+                                                        ? row.biometric_last_end
                                                         : null,
                                             }}
                                         />

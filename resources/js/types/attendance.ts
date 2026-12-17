@@ -3,6 +3,8 @@ export type EmployeeBiometricLink = {
     locked: boolean;
     status?: 'pending' | 'verified';
     note?: string | null;
+    linkedSince?: string | null;
+    lastEnd?: string | null;
 };
 
 export type ImportBatchSummary = {

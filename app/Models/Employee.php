@@ -76,6 +76,19 @@ class Employee extends Model
         return $this->hasMany(BiometricLink::class);
     }
 
+    public function biometricDisplayName(): string
+    {
+        $parts = array_filter([$this->first_name, $this->middle_name],
+            fn (?string $part): bool => $part !== null && trim($part) !== '' && strtoupper(trim($part)) !== 'N/A');
+        $name = mb_convert_case(implode(', ', array_filter([$this->last_name, implode(' ', $parts)])), MB_CASE_TITLE, 'UTF-8');
+        $suffix = trim($this->suffix ?? '');
+        if ($suffix !== '' && strtoupper($suffix) !== 'N/A') {
+            $name .= ' '.(preg_match('/^[IVX]+$/i', $suffix) ? strtoupper($suffix) : mb_convert_case($suffix, MB_CASE_TITLE, 'UTF-8'));
+        }
+
+        return $name;
+    }
+
     /** @return HasMany<DepartmentAssignment, $this> */
     public function departmentAssignments(): HasMany
     {

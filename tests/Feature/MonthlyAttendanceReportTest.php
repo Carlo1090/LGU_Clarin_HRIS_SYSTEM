@@ -75,7 +75,7 @@ test('the monthly report groups linked punches by date and preserves unknown lat
     ])->assertSessionHasNoErrors();
 
     foreach ([[$adams, 15, 5], [$brown, 16, 0], [$zulu, 17, null]] as [$employee, $biometricId, $grace]) {
-        $this->from('/hris/employees')->put("/hris/employees/{$employee->id}/biometric-id", ['biometric_id' => $biometricId])
+        $this->from('/hris/employees')->put("/hris/employees/{$employee->id}/biometric-id", ['biometric_id' => $biometricId, 'effective_from' => '2026-10-19T00:00'])
             ->assertSessionHasNoErrors();
         if ($grace !== null) {
             $this->from($url)->put("{$url}/{$employee->id}/clock-in-rule", [
@@ -126,7 +126,7 @@ test('the monthly report groups linked punches by date and preserves unknown lat
         ->has('groups.data', 1)->where('groups.data.0.biometric_id', 99)
         ->where('punches.data.0.punched_at', '2026-10-21 08:00:00'));
 
-    $this->from('/hris/employees')->put("/hris/employees/{$withoutPunches->id}/biometric-id", ['biometric_id' => 99])
+    $this->from('/hris/employees')->put("/hris/employees/{$withoutPunches->id}/biometric-id", ['biometric_id' => 99, 'effective_from' => '2026-10-21T00:00'])
         ->assertSessionHasNoErrors();
     $this->from($logs)->post($logs, [
         'file' => UploadedFile::fake()->createWithContent('additional.dat', "99\t2026-10-22 08:00:00\t1\t0\t1\t0\n"),

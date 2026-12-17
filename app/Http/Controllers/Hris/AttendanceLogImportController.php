@@ -181,7 +181,7 @@ class AttendanceLogImportController
             ->groupBy('machine_user_id')->get()->keyBy('machine_user_id');
         $employees = $ids->isEmpty() ? collect() : Employee::query()
             ->whereKey($stats->pluck('owner_id')->filter()->values()->all())
-            ->get(['id', 'employee_number', 'first_name', 'last_name', 'suffix'])->keyBy('id');
+            ->get(['id', 'employee_number', 'first_name', 'middle_name', 'last_name', 'suffix'])->keyBy('id');
 
         $groups = $groupIds->through(function (AttendancePunch $row) use ($stats, $employees): array {
             $group = $stats->get($row->machine_user_id);
@@ -191,7 +191,7 @@ class AttendanceLogImportController
             return [
                 'biometric_id' => $row->machine_user_id,
                 'employee_number' => $employee?->employee_number,
-                'name' => $employee ? trim("{$employee->last_name}, {$employee->first_name} {$employee->suffix}") : null,
+                'name' => $employee?->biometricDisplayName(),
                 'multiple_owners' => $multipleOwners,
                 'unlinked_count' => (int) data_get($group, 'unlinked_count', 0),
                 'punch_count' => (int) data_get($group, 'punch_count', 0),
@@ -208,10 +208,13 @@ class AttendanceLogImportController
             'canLink' => $canLink,
             'linkCandidates' => fn () => $canLink ? Employee::query()->whereNull('biometric_id')->where('biometric_locked', false)
                 ->orderBy('last_name')->orderBy('first_name')->orderBy('id')
-                ->get(['id', 'employee_number', 'first_name', 'last_name', 'suffix'])->map(fn (Employee $employee) => [
+                ->select(['id', 'employee_number', 'first_name', 'middle_name', 'last_name', 'suffix'])
+                ->withMax('biometricLinks as biometric_last_end', 'effective_to')
+                ->get()->map(fn (Employee $employee) => [
                     'id' => $employee->id,
-                    'name' => trim("{$employee->last_name}, {$employee->first_name} {$employee->suffix}"),
+                    'name' => $employee->biometricDisplayName(),
                     'number' => $employee->employee_number,
+                    'last_link_end' => $employee->getAttribute('biometric_last_end'),
                 ]) : [],
             'unlinkedCount' => fn () => (clone $monthly)->unassigned()->distinct()->count('machine_user_id'),
             'unassigned' => $unassigned,

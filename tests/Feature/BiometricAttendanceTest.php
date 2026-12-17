@@ -13,6 +13,7 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -218,7 +219,7 @@ test('attendance log list can filter assigned biometric IDs', function () {
 
 test('import month stays independent of file history and linking refreshes the monthly groups', function () {
     $hr = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HR Office', 'guard_name' => 'web'])->id]);
-    $employee = Employee::factory()->create(['first_name' => 'Iñigo', 'last_name' => 'Reyes', 'biometric_id' => null, 'suffix' => null]);
+    $employee = Employee::factory()->create(['first_name' => 'Iñigo', 'middle_name' => null, 'last_name' => 'Reyes', 'biometric_id' => null, 'suffix' => null]);
     $url = '/hris/attendance/logs';
     $this->actingAs($hr)->post($url, [
         'file' => UploadedFile::fake()->createWithContent('older.dat', "17\t2026-11-02 07:15:00\t1\t0\t1\t0\n"),
@@ -236,7 +237,7 @@ test('import month stays independent of file history and linking refreshes the m
         ->has('groups.data', 0)->where('unlinkedCount', 0));
 
     $return = $url.'?month=2026-10&unassigned=1';
-    $this->from($return)->put("/hris/employees/{$employee->id}/biometric-id", ['biometric_id' => 18])
+    $this->from($return)->put("/hris/employees/{$employee->id}/biometric-id", ['biometric_id' => 18, 'effective_from' => '2026-10-01T00:00'])
         ->assertSessionHasNoErrors()->assertRedirect($return);
     $this->assertDatabaseHas('audit_logs', ['action' => 'employee.biometric_link_updated', 'model_id' => $employee->id]);
     $this->get($return)->assertInertia(fn (Assert $page) => $page
@@ -363,7 +364,7 @@ test('correcting a wrong Bio ID uses already imported punches under the correcte
     $head = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'HRMO Head', 'guard_name' => 'web'])->id]);
     $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
     $url = "/hris/employees/{$employee->id}/biometric-id";
-    $this->actingAs($head)->put($url, ['biometric_id' => 15])->assertSessionHasNoErrors();
+    $this->actingAs($head)->put($url, ['biometric_id' => 15, 'effective_from' => '2026-10-19T00:00'])->assertSessionHasNoErrors();
     $this->post('/hris/attendance/logs', [
         'file' => UploadedFile::fake()->createWithContent('correction.dat', "15\t2026-10-19 08:00:00\t1\t0\t1\t0\n16\t2026-10-19 08:05:00\t1\t0\t1\t0\n"),
     ])->assertSessionHasNoErrors();
@@ -403,7 +404,7 @@ test('saving or correcting an employee biometric ID links historical and future 
         ->where('records.data.0.biometric_locked', false));
 
     $this->from('/hris/employees')->patch($lockUrl, ['locked' => true])->assertSessionHasErrors('locked');
-    $this->from('/hris/employees')->put($linkUrl, ['biometric_id' => '00015'])->assertRedirect('/hris/employees');
+    $this->from('/hris/employees')->put($linkUrl, ['biometric_id' => '00015', 'effective_from' => '2026-10-19T00:00'])->assertRedirect('/hris/employees');
     expect($employee->refresh()->biometric_status)->toBe('pending')
         ->and($employee->biometric_note)->toBeNull();
     $this->put($linkUrl, ['biometric_id' => 15, 'verify_only' => true])->assertSessionHasNoErrors();
@@ -432,7 +433,7 @@ test('saving or correcting an employee biometric ID links historical and future 
     $this->assertDatabaseHas('audit_logs', ['user_id' => $hr->id, 'action' => 'employee.biometric_link_locked', 'model_id' => $employee->id]);
 
     $this->from('/hris/employees')->put("/hris/employees/{$other->id}/biometric-id", ['biometric_id' => 15])
-        ->assertForbidden();
+        ->assertSessionHasErrors(['biometric_conflict_id' => '15']);
     expect($other->refresh()->biometric_id)->toBeNull();
 
     $this->post($url, ['file' => UploadedFile::fake()->createWithContent('future.dat', "15\t2026-10-20 08:00:00\t1\t0\t1\t0\n"), 'confirm' => true])
@@ -461,7 +462,7 @@ test('saving or correcting an employee biometric ID links historical and future 
         ->and(AttendancePunch::query()->ownedBy($employee->id)->count())->toBe(5);
 
     $otherLink = "/hris/employees/{$other->id}/biometric-id";
-    $this->put($otherLink, ['biometric_id' => 15])->assertSessionHasErrors('biometric_id');
+    $this->put($otherLink, ['biometric_id' => 15, 'effective_from' => '2026-10-20T00:00'])->assertSessionHasErrors('biometric_id');
     $this->put($otherLink, ['biometric_id' => 15, 'effective_from' => $cutoff])->assertSessionHasNoErrors();
     expect(AttendancePunch::query()->ownedBy($other->id)->count())->toBe(0)
         ->and(AttendancePunch::query()->ownedBy($employee->id)->count())->toBe(5);
@@ -478,6 +479,82 @@ test('saving or correcting an employee biometric ID links historical and future 
     $this->assertDatabaseCount('attendance_punches', 6);
 });
 
+test('a cleared biometric ID ends today and the same employee can save a replacement', function () {
+    $this->travelTo(Carbon::parse('2026-12-17 14:00:00', 'Asia/Manila'));
+    $head = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+    $employee = Employee::factory()->create(['employee_number' => '29091', 'biometric_id' => 2]);
+    $employee->biometricLinks()->create(['biometric_id' => 2, 'effective_from' => '2026-12-05 00:00:00']);
+    $url = "/hris/employees/{$employee->id}/biometric-id";
+
+    $this->actingAs($head)->from('/hris/employees')->put($url, ['biometric_id' => null, 'password' => 'password'])
+        ->assertSessionHasNoErrors();
+    $this->put($url, ['biometric_id' => 5])->assertSessionHasNoErrors();
+
+    expect($employee->refresh()->biometric_id)->toBe(5)
+        ->and($employee->biometric_status)->toBe('pending')
+        ->and($employee->biometricLinks()->where('biometric_id', 2)->sole()->effective_to?->toDateTimeString())->toBe('2026-12-17 14:00:00')
+        ->and($employee->biometricLinks()->where('biometric_id', 5)->sole()->effective_from?->toDateTimeString())->toBe('2026-12-17 14:00:00');
+
+    $audits = AuditLog::query()->where('model_type', Employee::class)->where('model_id', $employee->id)
+        ->where('action', 'employee.biometric_link_updated')->orderBy('id')->pluck('metadata')
+        ->map(fn (string $metadata) => json_decode($metadata, true))->all();
+    expect($audits[0])->toMatchArray(['operation' => 'remove', 'previous_effective_to' => '2026-12-17 14:00:00'])
+        ->and($audits[1])->toMatchArray(['operation' => 'assign', 'new' => 5, 'effective_from' => '2026-12-17 14:00:00']);
+
+    $this->getJson($url.'/history')->assertOk()->assertJsonCount(2)
+        ->assertJsonPath('0.biometric_id', 2)->assertJsonPath('0.to', '2026-12-17T14:00:00')->assertJsonPath('0.closed_by', $head->name)
+        ->assertJsonPath('1.biometric_id', 5)->assertJsonPath('1.to', null)->assertJsonPath('1.recorder', $head->name);
+});
+
+test('a blank start in import linking does not overlap an ended link belonging to another employee', function () {
+    $this->travelTo(Carbon::parse('2026-12-17 14:00:00', 'Asia/Manila'));
+    $head = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+    $previous = Employee::factory()->create(['biometric_id' => null]);
+    $previous->biometricLinks()->create(['biometric_id' => 19, 'effective_from' => '2026-11-03 00:00:00', 'effective_to' => '2026-12-15 00:00:00']);
+    $employee = Employee::factory()->create(['employee_number' => 'QA-9261', 'biometric_id' => null]);
+
+    $this->actingAs($head)->from('/hris/attendance/logs')->put("/hris/employees/{$employee->id}/biometric-id", ['biometric_id' => 19])
+        ->assertSessionHasNoErrors();
+
+    expect($employee->refresh()->biometric_id)->toBe(19)
+        ->and($employee->biometricLinks()->sole()->effective_from?->toDateString())->toBe('2026-12-17');
+});
+
+test('named conflicts distinguish another holder and an overlapping link for the same employee', function () {
+    $head = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+    $owner = Employee::factory()->create(['first_name' => 'ANA', 'middle_name' => null, 'last_name' => 'REYES', 'suffix' => null, 'biometric_id' => 5]);
+    $owner->biometricLinks()->create(['biometric_id' => 5, 'effective_from' => '2026-11-03 00:00:00']);
+    $employee = Employee::factory()->create(['employee_number' => '29091', 'first_name' => 'Sam', 'middle_name' => null, 'last_name' => 'Mendoza', 'suffix' => null, 'biometric_id' => 12]);
+    $original = $employee->biometricLinks()->create(['biometric_id' => 12, 'effective_from' => '2026-11-03 00:00:00']);
+    $url = "/hris/employees/{$employee->id}/biometric-id";
+    $this->actingAs($head)->from('/hris/employees')->put($url, ['biometric_id' => 5, 'effective_from' => '2026-12-17T00:00', 'password' => 'password'])
+        ->assertSessionHasErrors(['biometric_id' => 'Biometric ID 5 is already linked to Reyes, Ana from Nov 3, 2026 12:00 AM to now.', 'biometric_conflict_id' => '5']);
+    expect($original->refresh()->effective_to)->toBeNull()->and($employee->refresh()->biometric_id)->toBe(12);
+    $this->getJson($url.'/history?biometric_id=5')->assertOk()->assertJsonCount(1)->assertJsonPath('0.employee', 'Reyes, Ana');
+
+    $employee->forceFill(['biometric_id' => null])->save();
+    $this->from('/hris/attendance/logs')->put($url, ['biometric_id' => 6, 'effective_from' => '2026-12-17T00:00'])
+        ->assertSessionHasErrors(['biometric_id' => 'Mendoza, Sam already has biometric ID 12 from Nov 3, 2026 12:00 AM to now.', 'biometric_conflict_id' => '12']);
+});
+
+test('an ended biometric ID can be reused the next day and its earlier punches stay in place', function () {
+    $head = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
+    $employee = Employee::factory()->create(['biometric_id' => null, 'date_hired' => '2020-01-01']);
+    $url = "/hris/employees/{$employee->id}/biometric-id";
+    $this->actingAs($head)->put($url, ['biometric_id' => 15, 'effective_from' => '2026-12-16T00:00'])->assertSessionHasNoErrors();
+    $logs = "15\t2026-12-17 10:00:00\t1\t0\t1\t0\n15\t2026-12-17 11:00:00\t1\t0\t1\t0\n15\t2026-12-18 08:00:00\t1\t0\t1\t0\n";
+    $this->post('/hris/attendance/logs', ['file' => UploadedFile::fake()->createWithContent('reuse.dat', $logs)])->assertSessionHasNoErrors();
+    $before = AttendancePunch::query()->orderBy('id')->get()->toArray();
+    $this->put($url, ['biometric_id' => null, 'previous_effective_to' => '2026-12-17T11:00', 'password' => 'password'])->assertSessionHasNoErrors();
+    $this->put($url, ['biometric_id' => 15, 'effective_from' => '2026-12-18T00:00'])->assertSessionHasNoErrors();
+    expect(AttendancePunch::query()->ownedBy($employee->id)->orderBy('punched_at')->pluck('punched_at')->all())
+        ->toBe(['2026-12-17 10:00:00', '2026-12-18 08:00:00'])
+        ->and(AttendancePunch::query()->orderBy('id')->get()->toArray())->toBe($before);
+
+    $this->put($url, ['biometric_id' => 15, 'update_effective_from' => true, 'effective_from' => '2026-12-17T11:00'])->assertSessionHasNoErrors();
+    expect(AttendancePunch::query()->ownedBy($employee->id)->count())->toBe(3);
+});
+
 test('a new biometric ID can follow a removed link without taking its punch history', function () {
     $head = User::factory()->create(['role_id' => Role::query()->where('name', 'HRMO Head')->value('id')]);
     $employee = Employee::factory()->create(['date_hired' => '2020-01-01']);
@@ -485,7 +562,7 @@ test('a new biometric ID can follow a removed link without taking its punch hist
     $cutoff = '2026-12-17T13:42';
     $logs = "20\t2026-12-17 08:00:00\t1\t0\t1\t0\n21\t2026-12-17 08:30:00\t1\t0\t1\t0\n21\t2026-12-17 13:42:00\t1\t0\t1\t0\n";
 
-    $this->actingAs($head)->from('/hris/employees')->put($url, ['biometric_id' => 20])->assertSessionHasNoErrors();
+    $this->actingAs($head)->from('/hris/employees')->put($url, ['biometric_id' => 20, 'effective_from' => '2026-12-17T00:00'])->assertSessionHasNoErrors();
     $this->post('/hris/attendance/logs', ['file' => UploadedFile::fake()->createWithContent('change-id.dat', $logs)])
         ->assertSessionHasNoErrors();
     $this->put($url, [
@@ -510,9 +587,9 @@ test('verification reports missing punches and dates before hire', function () {
     $missing = Employee::factory()->create();
     $valid = Employee::factory()->create(['date_hired' => '2026-10-19']);
     $this->actingAs($hr)->from('/hris/employees')
-        ->put("/hris/employees/{$early->id}/biometric-id", ['biometric_id' => 15])->assertRedirect();
+        ->put("/hris/employees/{$early->id}/biometric-id", ['biometric_id' => 15, 'effective_from' => '2026-10-18T00:00'])->assertRedirect();
     $this->put("/hris/employees/{$missing->id}/biometric-id", ['biometric_id' => 30])->assertRedirect();
-    $this->put("/hris/employees/{$valid->id}/biometric-id", ['biometric_id' => 31])->assertRedirect();
+    $this->put("/hris/employees/{$valid->id}/biometric-id", ['biometric_id' => 31, 'effective_from' => '2026-10-19T00:00'])->assertRedirect();
     expect($valid->refresh()->biometric_status)->toBe('pending');
     $this->post('/hris/attendance/logs', ['file' => UploadedFile::fake()->createWithContent('check.dat', "15\t2026-10-18 08:00:00\t1\t0\t1\t0\n31\t2026-10-19 08:00:00\t1\t0\t1\t0\n"), 'confirm' => true])
         ->assertSessionHasNoErrors()->assertRedirect();
@@ -584,7 +661,7 @@ test('employee biometric updates preserve the directory filter and audit actual 
         $this->from($directory)->put($url, ['biometric_id' => $id])
             ->assertSessionHasErrors(['biometric_id' => __('onboarding.biometric_digits')]);
     }
-    $this->from($directory)->put($url, ['biometric_id' => 15])->assertRedirect($directory);
+    $this->from($directory)->put($url, ['biometric_id' => 15, 'effective_from' => '2026-12-11T08:00'])->assertRedirect($directory);
     $count(0);
     $this->from($directory)->put($url, ['biometric_id' => 15])->assertSessionHasNoErrors();
     $this->from($directory)->put($url, ['biometric_id' => 16, 'correct_existing_link' => true, 'password' => 'password'])->assertSessionHasNoErrors();
@@ -612,6 +689,7 @@ test('employees cannot import logs or view or edit biometric IDs', function () {
     $this->actingAs($head)->get('/hris/attendance/logs')->assertForbidden();
     $this->post('/hris/attendance/logs')->assertForbidden();
     $this->put("/hris/employees/{$employee->id}/biometric-id", ['biometric_id' => 1])->assertForbidden();
+    $this->getJson("/hris/employees/{$employee->id}/biometric-id/history")->assertForbidden();
     $this->patch("/hris/employees/{$employee->id}/biometric-id/lock", ['locked' => false])->assertForbidden();
     $this->get('/hris/employees')->assertForbidden();
 });

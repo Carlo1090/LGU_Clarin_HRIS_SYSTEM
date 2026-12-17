@@ -43,4 +43,20 @@ foreach (['head' => 'HRMO Head', 'office' => 'HR Office', 'employee' => 'Employe
     $credentials[$key] = ['login' => $account->email, 'password' => $password];
 }
 
+$recorder = User::query()->where('email', $credentials['head']['login'])->sole();
+foreach ([
+    ['BIO-QA-01', 'ALEX', 'REYES', 9920, false, '2026-12-01 00:00:00'],
+    ['BIO-QA-02', 'ANA', 'MENDOZA', 9905, true, '2026-12-20 00:00:00'],
+    ['BIO-QA-03', 'ALPHA', 'SYNTHETIC', null, false, null],
+] as [$number, $first, $last, $id, $locked, $start]) {
+    $employee = Employee::factory()->create([
+        'employee_number' => $number, 'first_name' => $first, 'middle_name' => null,
+        'last_name' => $last, 'suffix' => null, 'biometric_id' => $id, 'biometric_locked' => $locked,
+        'date_hired' => '2020-01-01',
+    ]);
+    if ($id !== null) {
+        $employee->biometricLinks()->create(['biometric_id' => $id, 'recorded_by' => $recorder->id, 'effective_from' => $start]);
+    }
+}
+
 file_put_contents($credentialsFile, json_encode($credentials, JSON_THROW_ON_ERROR));

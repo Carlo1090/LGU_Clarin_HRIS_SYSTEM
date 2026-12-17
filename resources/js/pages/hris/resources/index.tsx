@@ -21,6 +21,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import AttendanceWorkspaceHeader from '@/components/attendance-workspace-header';
 import { attendanceStatusStyles } from '@/components/attendance-workspace-controls';
 import BiometricIdField from '@/components/biometric-id-field';
+import BiometricLinkHistory from '@/components/biometric-link-history';
 import EmployeePasswordReset from '@/components/employee-password-reset';
 import EmployeeAccountStatusAction from '@/components/employee-account-status-action';
 import DailyTimeRecordDialog from '@/components/daily-time-record-dialog';
@@ -120,16 +121,19 @@ const emptyValue = (field: Field): string | number | boolean | null =>
 const noSelection = '__none__';
 
 const employeeDisplayName = (row: HrisRow) =>
-    [
-        row.last_name,
-        [row.first_name, row.middle_name, row.suffix]
-            .filter(
-                (part) => part && String(part).trim().toUpperCase() !== 'N/A',
-            )
-            .join(' '),
-    ]
-        .filter(Boolean)
-        .join(', ');
+    typeof row.employee_display_name === 'string'
+        ? row.employee_display_name
+        : [
+              row.last_name,
+              [row.first_name, row.middle_name, row.suffix]
+                  .filter(
+                      (part) =>
+                          part && String(part).trim().toUpperCase() !== 'N/A',
+                  )
+                  .join(' '),
+          ]
+              .filter(Boolean)
+              .join(', ');
 
 const hidesAppointment = (status: FormData[string]) =>
     !status || status === 'job order';
@@ -1525,6 +1529,9 @@ function ResourceRecords({
                                                                 employeeNumber={String(
                                                                     row.employee_number,
                                                                 )}
+                                                                employeeName={employeeDisplayName(
+                                                                    row,
+                                                                )}
                                                                 link={{
                                                                     id: biometricId,
                                                                     locked:
@@ -1534,6 +1541,16 @@ function ResourceRecords({
                                                                         ? 'verified'
                                                                         : 'pending',
                                                                     note,
+                                                                    linkedSince:
+                                                                        typeof row.biometric_linked_since ===
+                                                                        'string'
+                                                                            ? row.biometric_linked_since
+                                                                            : null,
+                                                                    lastEnd:
+                                                                        typeof row.biometric_last_end ===
+                                                                        'string'
+                                                                            ? row.biometric_last_end
+                                                                            : null,
                                                                 }}
                                                             />
                                                         )}
@@ -1592,6 +1609,13 @@ function ResourceRecords({
                                                                         id={`employee-actions-${row.id}`}
                                                                         className="mt-2 flex flex-col items-start gap-1"
                                                                     >
+                                                                        {canLinkBiometricIds && (
+                                                                            <BiometricLinkHistory
+                                                                                employeeId={Number(
+                                                                                    row.id,
+                                                                                )}
+                                                                            />
+                                                                        )}
                                                                         {canManage && (
                                                                             <Button
                                                                                 type="button"

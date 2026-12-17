@@ -59,6 +59,136 @@ async function verifyProfileCancel(page, origin) {
     assert.equal(await input.inputValue(), '');
 }
 
+async function verifyBiometricLinks(page, origin, head) {
+    await page.goto(
+        origin + '/hris/attendance/logs?month=2026-12&unassigned=1',
+    );
+    const linkGroup = async (id) => {
+        const group = page.getByRole('row').filter({
+            has: page.locator('a').filter({ hasText: new RegExp(`^${id}$`) }),
+        });
+        await group.getByRole('button', { name: 'Link to employee' }).click();
+        const dialog = page.getByRole('dialog');
+        const candidate = dialog.getByRole('option', { name: /BIO-QA-03/ });
+        await dialog
+            .getByRole('combobox')
+            .selectOption(await candidate.getAttribute('value'));
+        return dialog;
+    };
+
+    let dialog = await linkGroup(9905);
+    await dialog.getByRole('button', { name: 'Link', exact: true }).click();
+    const importError = dialog.getByRole('alert');
+    await importError.waitFor();
+    assert.match(
+        await importError.textContent(),
+        /Biometric ID 9905 is already linked to Mendoza, Ana from Dec 20, 2026/,
+    );
+    assert.match(
+        await importError.getAttribute('class'),
+        /bg-red-950.*text-red-100/,
+    );
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    dialog = await linkGroup(9919);
+    await dialog.getByLabel('Effective from').fill('2026-12-14T00:00');
+    await dialog.getByRole('button', { name: 'Link', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+
+    await page.goto(origin + '/hris/employees?q=BIO-QA');
+    const row = page.getByRole('row').filter({ hasText: 'BIO-QA-01' });
+    const locked = page.getByRole('row').filter({ hasText: 'BIO-QA-02' });
+    const input = row.getByRole('textbox', {
+        name: 'Biometric ID for BIO-QA-01',
+    });
+    const save = row.getByRole('button', { name: 'Save biometric ID' });
+    await row.getByText('Linked since Dec 1, 2026', { exact: true }).waitFor();
+    assert.equal(
+        await locked
+            .getByRole('textbox', { name: 'Biometric ID for BIO-QA-02' })
+            .isDisabled(),
+        true,
+    );
+    await locked.getByText('Locked', { exact: true }).waitFor();
+    assert.equal(
+        await locked
+            .getByRole('button', { name: 'Unlock biometric ID' })
+            .locator('svg.lucide-lock')
+            .count(),
+        1,
+    );
+    assert.equal(
+        await row
+            .getByRole('button', { name: 'Lock biometric ID' })
+            .locator('svg.lucide-lock-open')
+            .count(),
+        1,
+    );
+
+    await input.fill('');
+    await save.click();
+    dialog = page.getByRole('dialog');
+    await dialog
+        .getByRole('heading', { name: 'Remove biometric ID' })
+        .waitFor();
+    assert.match(
+        await dialog.getByLabel('Ends on').inputValue(),
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/,
+    );
+    assert.match(
+        await dialog.textContent(),
+        /Remove biometric ID 9920 from Reyes, Alex\?.*Past punches stay with this employee/,
+    );
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(await input.inputValue(), '9920');
+
+    await input.fill('');
+    await save.click();
+    await dialog.getByLabel('Ends on').fill('2026-12-17T13:42');
+    const remove = dialog.getByRole('button', { name: 'Remove ID' });
+    await remove.click();
+    const password = dialog.locator('input[type="password"]');
+    await password.fill(head.password);
+    await remove.click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await input.inputValue(), '');
+    assert.equal(
+        await row.getByText('Pending verification', { exact: true }).count(),
+        0,
+    );
+
+    await input.fill('9905');
+    await row.getByLabel('Effective from').fill('2026-12-17T13:42');
+    await save.click();
+    const directoryError = row.getByRole('alert');
+    await directoryError.waitFor();
+    assert.match(
+        await directoryError.textContent(),
+        /Biometric ID 9905 is already linked to Mendoza, Ana/,
+    );
+    assert.equal(await input.inputValue(), '9905');
+    assert.equal(await input.getAttribute('aria-invalid'), 'true');
+    assert.equal(await save.isEnabled(), true);
+    await row.getByRole('button', { name: 'View history' }).click();
+    await dialog.getByRole('row').filter({ hasText: 'Mendoza, Ana' }).waitFor();
+    await page.keyboard.press('Escape');
+
+    await input.fill('9921');
+    await directoryError.waitFor({ state: 'hidden' });
+    assert.equal(await input.getAttribute('aria-invalid'), 'false');
+    assert.equal(
+        (await row.getByLabel('Effective from').inputValue()).slice(0, 16),
+        '2026-12-17T13:42',
+    );
+    await save.click();
+    await row.getByText('Pending verification', { exact: true }).waitFor();
+    await row.getByRole('button', { name: 'Actions', exact: true }).click();
+    await row.getByRole('button', { name: 'Biometric ID history' }).click();
+    const entries = dialog.getByRole('row').filter({ hasText: 'Reyes, Alex' });
+    await entries.nth(1).waitFor();
+    assert.match(await entries.nth(0).textContent(), /^9920.*Dec 17, 2026/);
+    assert.match(await entries.nth(1).textContent(), /^9921.*now/);
+}
+
 async function verifyPasswordSlip(page, credentials) {
     const row = page.getByRole('row').filter({ hasText: 'AUDIT-EMPLOYEE' });
     await row.getByRole('button', { name: 'Actions', exact: true }).click();
@@ -158,7 +288,11 @@ async function main() {
         await upload.locator('input[type="file"]').setInputFiles({
             name: 'smoke-punches.dat',
             mimeType: 'text/plain',
-            buffer: Buffer.from('9901\t2026-12-14 08:00:00\t1\t0\t1\t0\n'),
+            buffer: Buffer.from(
+                [9901, 9905, 9919]
+                    .map((id) => `${id}\t2026-12-14 08:00:00\t1\t0\t1\t0\n`)
+                    .join(''),
+            ),
         });
         await upload
             .getByRole('button', { name: 'Import', exact: true })
@@ -179,6 +313,7 @@ async function main() {
         assert.match(punches.content.toString(), /ss:Name="Daily Punches"/);
         assert.match(punches.content.toString(), /ss:Name="Raw Punches"/);
 
+        await verifyBiometricLinks(page, origin, credentials.head);
         await page.goto(origin + '/hris/employees');
         await page
             .getByRole('searchbox', {
@@ -219,7 +354,7 @@ async function main() {
             '/change-password',
         );
         console.log(
-            'Browser smoke passed for dashboard, attendance, directory, profile cancellation, and temporary passwords.',
+            'Browser smoke passed for dashboard, attendance, biometric links, directory, profile cancellation, and temporary passwords.',
         );
     } finally {
         await browser.close();

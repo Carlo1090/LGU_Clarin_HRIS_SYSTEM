@@ -1,14 +1,26 @@
 import { Check, Lock, LockOpen, Save } from 'lucide-react';
 import { useForm, usePage } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { attendanceStatusStyles } from '@/components/attendance-workspace-controls';
+import BiometricLinkHistory from '@/components/biometric-link-history';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
     Tooltip,
     TooltipContent,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
+import {
+    biometricLocalNow,
+    formatBiometricDate,
+} from '@/lib/biometric-link-dates';
 import type { EmployeeBiometricLink } from '@/types/attendance';
 
 const employeeProps = ['records', 'employeeFilters'];
@@ -16,30 +28,33 @@ const employeeProps = ['records', 'employeeFilters'];
 export default function BiometricIdField({
     employeeId,
     employeeNumber,
+    employeeName,
     link,
 }: {
     employeeId: number;
     employeeNumber: string;
+    employeeName: string;
     link: EmployeeBiometricLink;
 }) {
     const { onboardingCopy: copy } = usePage<{
         onboardingCopy: Record<string, string>;
     }>().props;
     const savedId = link.id?.toString() ?? '';
+    const [confirmRemoval, setConfirmRemoval] = useState(false);
+    const [changingDate, setChangingDate] = useState(false);
     const form = useForm({
         biometric_id: savedId,
         effective_from: '',
         previous_effective_to: '',
-        dated_change: false,
         password: '',
     });
     const lockForm = useForm({ locked: !link.locked });
     const url = `/hris/employees/${employeeId}/biometric-id`;
     const busy = form.processing || lockForm.processing;
-    const dirty = form.data.biometric_id !== savedId;
+    const dirty = form.data.biometric_id !== savedId || changingDate;
     const invalid = !/^[0-9]*$/.test(form.data.biometric_id);
-    const replacing = link.id !== null && form.data.biometric_id !== '';
-    const correcting = replacing && !form.data.dated_change;
+    const removing = link.id !== null && form.data.biometric_id === '';
+    const serverErrors: Record<string, string | undefined> = form.errors;
     const error =
         (invalid ? copy.biometric_digits : null) ??
         form.errors.biometric_id ??
@@ -64,26 +79,13 @@ export default function BiometricIdField({
     const chip = 'inline-block rounded-full px-2 py-0.5 text-xs font-medium';
     const visit = { preserveScroll: true, only: employeeProps };
 
-    function save(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        if (busy) return;
-        if (link.locked) {
-            form.setError('biometric_id', copy.biometric_unlock_first);
-            return;
-        }
-        if (!dirty || invalid) return;
-
+    function submit() {
         form.transform((data) => ({
             biometric_id: data.biometric_id,
             password: data.password,
-            correct_existing_link: correcting,
-            previous_effective_to: correcting ? '' : data.previous_effective_to,
-            effective_from:
-                link.id === null
-                    ? data.effective_from
-                    : data.biometric_id && !correcting
-                      ? data.previous_effective_to
-                      : '',
+            update_effective_from: changingDate,
+            previous_effective_to: removing ? data.previous_effective_to : '',
+            effective_from: removing ? '' : data.effective_from,
         }));
         form.put(url, {
             ...visit,
@@ -92,14 +94,34 @@ export default function BiometricIdField({
                     'biometric_id',
                     form.data.biometric_id.replace(/^0+(?=\d)/, ''),
                 );
-                form.reset(
-                    'dated_change',
-                    'effective_from',
-                    'previous_effective_to',
-                );
+                form.reset('effective_from', 'previous_effective_to');
+                setChangingDate(false);
+                setConfirmRemoval(false);
             },
             onFinish: () => form.reset('password'),
         });
+    }
+
+    function save(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (busy) return;
+        if (link.locked) {
+            form.setError('biometric_id', copy.biometric_unlock_first);
+            return;
+        }
+        if (!dirty || invalid) return;
+        if (removing) {
+            form.setData('previous_effective_to', biometricLocalNow());
+            setConfirmRemoval(true);
+            return;
+        }
+        submit();
+    }
+
+    function cancelRemoval() {
+        setConfirmRemoval(false);
+        form.reset();
+        form.clearErrors();
     }
 
     function check() {
@@ -124,8 +146,20 @@ export default function BiometricIdField({
                     disabled={busy || link.locked}
                     value={form.data.biometric_id}
                     onChange={(event) => {
-                        form.setData('biometric_id', event.target.value);
-                        form.clearErrors('biometric_id');
+                        const next = event.target.value;
+                        setChangingDate(false);
+                        form.setData({
+                            ...form.data,
+                            biometric_id: next,
+                            effective_from:
+                                next === savedId || next === ''
+                                    ? ''
+                                    : link.id === null
+                                      ? (link.lastEnd?.replace(' ', 'T') ??
+                                        `${biometricLocalNow().slice(0, 10)}T00:00:00`)
+                                      : biometricLocalNow(),
+                        });
+                        form.clearErrors();
                     }}
                 />
                 <Tooltip>
@@ -203,7 +237,7 @@ export default function BiometricIdField({
             </div>
             {dirty && !link.locked && (
                 <div className="space-y-1 text-xs">
-                    {form.errors.password && (
+                    {!removing && form.errors.password && (
                         <label className="block">
                             {copy.confirm_current_password}
                             <Input
@@ -217,52 +251,20 @@ export default function BiometricIdField({
                             />
                         </label>
                     )}
-                    {replacing && (
-                        <label className="flex items-center gap-2">
-                            <input
-                                type="checkbox"
-                                checked={form.data.dated_change}
-                                onChange={(event) =>
-                                    form.setData(
-                                        'dated_change',
-                                        event.target.checked,
-                                    )
-                                }
-                            />
-                            {copy.biometric_keep_history}
-                        </label>
-                    )}
-                    {link.id !== null && !correcting && (
-                        <label className="block">
-                            {copy.biometric_cutoff}
-                            <Input
-                                type="datetime-local"
-                                required
-                                value={form.data.previous_effective_to}
-                                onChange={(event) =>
-                                    form.setData(
-                                        'previous_effective_to',
-                                        event.target.value,
-                                    )
-                                }
-                            />
-                        </label>
-                    )}
-                    {link.id === null && (
+                    {!removing && (
                         <label className="block">
                             {copy.biometric_start}
                             <Input
                                 type="datetime-local"
+                                step="1"
+                                required={changingDate}
                                 value={form.data.effective_from}
                                 onChange={(event) => {
                                     form.setData(
                                         'effective_from',
                                         event.target.value,
                                     );
-                                    form.clearErrors(
-                                        'effective_from',
-                                        'biometric_id',
-                                    );
+                                    form.clearErrors();
                                 }}
                             />
                             <span className="text-muted-foreground">
@@ -295,18 +297,134 @@ export default function BiometricIdField({
                                 </span>
                             )}
                         </div>
+                        {link.linkedSince && (
+                            <p>
+                                {copy.biometric_linked_since.replace(
+                                    ':date',
+                                    formatBiometricDate(link.linkedSince),
+                                )}
+                            </p>
+                        )}
                         <p>{hint}</p>
+                        {link.note === 'biometric_outside_link' && (
+                            <p>{copy.biometric_outside_link_hint}</p>
+                        )}
+                        {!link.locked && !dirty && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="link"
+                                className="h-auto p-0"
+                                onClick={() => {
+                                    form.setData(
+                                        'effective_from',
+                                        link.linkedSince?.replace(' ', 'T') ??
+                                            `${biometricLocalNow().slice(0, 10)}T00:00:00`,
+                                    );
+                                    setChangingDate(true);
+                                }}
+                            >
+                                {copy.biometric_change_date}
+                            </Button>
+                        )}
                     </>
                 )}
                 {dirty && (
                     <p className="text-foreground">{copy.biometric_unsaved}</p>
                 )}
-                {error && (
+                {error && !confirmRemoval && (
                     <p role="alert" className="text-destructive">
                         {error}
                     </p>
                 )}
+                {error && serverErrors.biometric_conflict_id && (
+                    <BiometricLinkHistory
+                        employeeId={employeeId}
+                        conflictingId={serverErrors.biometric_conflict_id}
+                    />
+                )}
             </div>
+            <Dialog
+                open={confirmRemoval}
+                onOpenChange={(open) => {
+                    if (!open && !busy) cancelRemoval();
+                }}
+            >
+                <DialogContent>
+                    <DialogTitle>{copy.biometric_remove_title}</DialogTitle>
+                    <DialogDescription>
+                        {copy.biometric_remove_confirm
+                            .replace(':id', savedId)
+                            .replace(':name', employeeName)
+                            .replace(
+                                ':date',
+                                form.data.previous_effective_to
+                                    ? formatBiometricDate(
+                                          form.data.previous_effective_to,
+                                          true,
+                                      )
+                                    : copy.biometric_end,
+                            )}
+                    </DialogDescription>
+                    <label className="grid gap-1 text-sm">
+                        {copy.biometric_end}
+                        <Input
+                            type="datetime-local"
+                            step="1"
+                            value={form.data.previous_effective_to}
+                            onChange={(event) => {
+                                form.setData(
+                                    'previous_effective_to',
+                                    event.target.value,
+                                );
+                                form.clearErrors('previous_effective_to');
+                            }}
+                        />
+                    </label>
+                    {form.errors.password && (
+                        <label className="grid gap-1 text-sm">
+                            {copy.confirm_current_password}
+                            <Input
+                                type="password"
+                                autoComplete="current-password"
+                                value={form.data.password}
+                                onChange={(event) =>
+                                    form.setData('password', event.target.value)
+                                }
+                            />
+                        </label>
+                    )}
+                    {error && (
+                        <p role="alert" className="text-sm text-destructive">
+                            {error}
+                        </p>
+                    )}
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={cancelRemoval}
+                        >
+                            {copy.biometric_cancel}
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            disabled={
+                                busy ||
+                                !form.data.previous_effective_to ||
+                                Boolean(
+                                    form.errors.password && !form.data.password,
+                                )
+                            }
+                            onClick={submit}
+                        >
+                            {copy.biometric_remove}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </form>
     );
 }

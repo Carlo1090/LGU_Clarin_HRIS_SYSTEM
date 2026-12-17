@@ -17,6 +17,7 @@ import {
     DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { biometricLocalNow } from '@/lib/biometric-link-dates';
 import type {
     BiometricPunchGroup,
     ImportBatchSummary,
@@ -31,7 +32,12 @@ type Page<T> = {
 };
 
 type FileRecord = Pick<ImportBatchSummary, 'id' | 'file_name' | 'excluded_at'>;
-type Candidate = { id: number; name: string; number: string };
+type Candidate = {
+    id: number;
+    name: string;
+    number: string;
+    last_link_end: string | null;
+};
 type Filters = {
     month?: string;
     assigned?: 1;
@@ -246,11 +252,15 @@ function LinkEmployee({
     onLinked: () => void;
 }) {
     const { t } = useAttendanceCopy();
+    const { onboardingCopy: copy } = usePage<{
+        onboardingCopy: Record<string, string>;
+    }>().props;
     const [open, setOpen] = useState(false);
     const [failed, setFailed] = useState(false);
-    const form = useForm<{ employee: string; biometric_id: number }>({
+    const form = useForm({
         employee: '',
         biometric_id: id,
+        effective_from: '',
     });
     return (
         <Dialog
@@ -284,8 +294,9 @@ function LinkEmployee({
                         event.preventDefault();
                         if (!form.data.employee) return;
                         setFailed(false);
-                        form.transform(({ biometric_id }) => ({
+                        form.transform(({ biometric_id, effective_from }) => ({
                             biometric_id,
+                            effective_from,
                         }));
                         form.put(
                             '/hris/employees/' +
@@ -320,9 +331,24 @@ function LinkEmployee({
                             className={attendanceSelectClass}
                             value={form.data.employee}
                             required
-                            onChange={(event) =>
-                                form.setData('employee', event.target.value)
-                            }
+                            onChange={(event) => {
+                                const employee = event.target.value;
+                                const candidate = candidates.find(
+                                    (row) => String(row.id) === employee,
+                                );
+                                form.setData({
+                                    employee,
+                                    biometric_id: id,
+                                    effective_from:
+                                        candidate?.last_link_end?.replace(
+                                            ' ',
+                                            'T',
+                                        ) ??
+                                        `${biometricLocalNow().slice(0, 10)}T00:00:00`,
+                                });
+                                form.clearErrors();
+                                setFailed(false);
+                            }}
                         >
                             <option value="">{t('choose_employee')}</option>
                             {candidates.map(({ id, name, number }) => (
@@ -332,12 +358,40 @@ function LinkEmployee({
                             ))}
                         </select>
                     </label>
+                    {form.data.employee && (
+                        <label className="grid gap-1 text-sm font-medium">
+                            {copy.biometric_start}
+                            <Input
+                                type="datetime-local"
+                                step="1"
+                                value={form.data.effective_from}
+                                onChange={(event) => {
+                                    form.setData(
+                                        'effective_from',
+                                        event.target.value,
+                                    );
+                                    form.clearErrors();
+                                    setFailed(false);
+                                }}
+                            />
+                            <span className="font-normal text-muted-foreground">
+                                {copy.biometric_start_hint}
+                            </span>
+                        </label>
+                    )}
                     {candidates.length === 0 && (
                         <p className="text-sm">{t('no_link_candidates')}</p>
                     )}
-                    {(form.errors.biometric_id || failed) && (
-                        <p role="alert" className="text-sm text-destructive">
-                            {form.errors.biometric_id || t('save_failed')}
+                    {(form.errors.biometric_id ||
+                        form.errors.effective_from ||
+                        failed) && (
+                        <p
+                            role="alert"
+                            className="rounded-md border border-red-700 bg-red-950 px-3 py-2 text-sm text-red-100"
+                        >
+                            {form.errors.biometric_id ||
+                                form.errors.effective_from ||
+                                t('save_failed')}
                         </p>
                     )}
                     <DialogFooter>
