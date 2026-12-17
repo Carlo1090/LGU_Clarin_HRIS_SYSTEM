@@ -35,7 +35,7 @@ function RolePermissionForm({ role }: { role: Role }) {
                         form.setData('approve', event.target.checked)
                     }
                 />
-                Approve travel requests
+                Review existing pending travel requests
             </label>
             <Button className="w-fit" disabled={form.processing}>
                 Save permissions
@@ -50,7 +50,7 @@ export default function RolePermissions({ roles }: { roles: Role[] }) {
             <Head title="Travel permissions" />
             <WorkspaceHeader
                 title="Travel permissions"
-                description="Choose which HR roles can file and approve travel requests."
+                description="New travel requests are approved on filing. Set who can file new requests and review existing pending requests."
             />
             <div className="grid gap-4 md:grid-cols-2">
                 {roles.map((role) => (

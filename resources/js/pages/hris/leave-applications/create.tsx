@@ -85,7 +85,7 @@ export default function CreateLeaveApplication({
                         </h1>
                         <p className="mt-2 max-w-2xl text-sm text-white/80">
                             {requestType === 'travel'
-                                ? 'File a travel request on behalf of an employee.'
+                                ? 'File a travel request on behalf of an employee. The request is approved on filing.'
                                 : 'Complete Civil Service Form No. 6 on behalf of an employee.'}
                         </p>
                     </div>

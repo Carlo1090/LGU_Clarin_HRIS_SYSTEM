@@ -37,9 +37,11 @@ class TravelWorkflow
     }
 
     /** @return Builder<Employee> */
-    public static function eligibleEmployees(): Builder
+    public static function eligibleEmployees(User $actor): Builder
     {
-        return Employee::query()->whereRaw('LOWER(TRIM(employment_status)) IN (?, ?)', ['active', 'regular']);
+        return Employee::query()->whereRaw('LOWER(TRIM(employment_status)) IN (?, ?)', ['active', 'regular'])
+            ->where(fn (Builder $query) => $query->whereNull('user_id')->orWhere('user_id', '!=', $actor->id))
+            ->when($actor->employee_id !== null, fn (Builder $query) => $query->whereKeyNot($actor->employee_id));
     }
 
     /** @return array<string, string> */
@@ -69,8 +71,8 @@ class TravelWorkflow
 
         return DB::transaction(function () use ($employee, $actor, $data) {
             $employee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
-            if (! self::eligibleEmployees()->whereKey($employee->id)->exists()) {
-                throw ValidationException::withMessages(['employee_id' => 'Choose an active employee.']);
+            if (! self::eligibleEmployees($actor)->whereKey($employee->id)->exists()) {
+                throw ValidationException::withMessages(['employee_id' => 'Choose another active employee.']);
             }
             LeaveCalendar::validateCountedDates($data['dates']);
             $rows = LeaveCalendar::ordered($data['dates']);
@@ -96,13 +98,15 @@ class TravelWorkflow
                 }
             }
 
+            $before = DtrRemarks::approvedLabels($employee, $from, $to);
             $order = $employee->travelOrders()->create([
                 'travel_order_no' => 'PENDING-'.Str::uuid(),
                 'destination' => $data['location'], 'purpose' => $data['purpose'],
                 'departure_date' => $from, 'return_date' => $to,
-                'status' => 'pending', 'filing_date' => now('Asia/Manila')->toDateString(),
+                'status' => 'approved', 'filing_date' => now('Asia/Manila')->toDateString(),
                 'filed_on_behalf_by' => $actor->id,
                 'filed_by_role' => $actor->role?->name,
+                'decided_by' => $actor->id,
             ]);
             $number = sprintf('TO-%04d', $order->id);
             for ($suffix = 1; TravelOrder::query()->where('travel_order_no', $number)->exists(); $suffix++) {
@@ -110,12 +114,16 @@ class TravelWorkflow
             }
             $order->update(['travel_order_no' => $number]);
             $order->dates()->createMany(array_map(
-                fn (array $row) => ['date' => $row['date'], 'portion' => $row['portion']],
+                fn (array $row) => ['date' => $row['date'], 'portion' => $row['portion'], 'status' => 'approved'],
                 $rows,
             ));
             self::audit($actor, $order, 'submitted', ['on_behalf' => true, 'filed_by_role' => $actor->role?->name]);
-            Notification::forEmployee($employee, $order, 'travel', 'Travel request filed',
-                "Travel request {$order->travel_order_no} was filed on your behalf and is waiting for review.");
+            foreach ($rows as $row) {
+                self::audit($actor, $order, 'approved', ['date' => $row['date'], 'approval_mode' => 'on_filing']);
+            }
+            DtrRemarks::auditChanges($order, $employee->id, $actor->id, $before, DtrRemarks::approvedLabels($employee, $from, $to));
+            Notification::forEmployee($employee, $order, 'travel', 'Travel request approved',
+                "{$actor->name} ({$order->filed_by_role}) filed travel request {$order->travel_order_no} on your behalf. It was approved on filing.");
 
             return $order;
         }, 3);
@@ -148,8 +156,10 @@ class TravelWorkflow
                 $approved = $approved || $accepted;
             }
             $order->update(['status' => $approved ? 'approved' : 'rejected', 'decided_by' => $actor->id]);
+            $filer = $order->filedBy?->name;
+            $filingNote = $filer ? " Filed by {$filer}." : '';
             Notification::forEmployee($employee, $order, 'travel', 'Travel decision recorded',
-                "HR recorded a decision for travel request {$order->travel_order_no}. Contact HR for the details.");
+                "{$actor->name} ({$actor->role?->name}) recorded a decision for travel request {$order->travel_order_no}.{$filingNote} Contact HR for the details.");
             DtrRemarks::auditChanges($order, $employee->id, $actor->id, $before,
                 DtrRemarks::approvedLabels($employee, $order->departure_date, $order->return_date));
         }, 3);

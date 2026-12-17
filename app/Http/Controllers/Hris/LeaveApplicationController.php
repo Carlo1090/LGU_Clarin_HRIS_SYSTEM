@@ -45,7 +45,7 @@ class LeaveApplicationController extends Controller
 
         return Inertia::render('hris/leave-applications/create', [
             'employees' => $employeeOptions(LeaveSettings::onBehalfEmployees()),
-            'travelEmployees' => $travelAllowed ? $employeeOptions(TravelWorkflow::eligibleEmployees()) : [],
+            'travelEmployees' => $travelAllowed ? $employeeOptions(TravelWorkflow::eligibleEmployees($request->user())) : [],
             'leaveTypes' => LeaveForm::types(),
             'filingDate' => now('Asia/Manila')->toDateString(),
             'independentReview' => LeaveSettings::enabled('on_behalf_independent_review'),
@@ -94,7 +94,7 @@ class LeaveApplicationController extends Controller
         abort_if($travel && ! TravelWorkflow::canCreate($user), 403);
         $onBehalf = LeaveWorkflow::canReview($user);
         abort_unless($user->is_active && ($onBehalf || $user->role?->name === 'Employee'), 403);
-        $employee = $onBehalf ? ($travel ? TravelWorkflow::eligibleEmployees() : LeaveSettings::onBehalfEmployees())
+        $employee = $onBehalf ? ($travel ? TravelWorkflow::eligibleEmployees($user) : LeaveSettings::onBehalfEmployees())
             ->findOrFail((int) ($data['employee_id'] ?? 0)) : $user->employee;
         abort_unless($employee && ($onBehalf || $employee->user_id === $user->id), 403);
 

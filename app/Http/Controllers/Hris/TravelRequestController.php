@@ -29,9 +29,9 @@ class TravelRequestController extends Controller
         ]);
         $employee = Employee::query()->findOrFail($request->integer('employee_id'));
         $travel = $workflow->submit($employee, $actor, $data);
-        Inertia::flash('toast', ['type' => 'success', 'kind' => 'create', 'message' => "Travel request {$travel->travel_order_no} submitted."]);
+        Inertia::flash('toast', ['type' => 'success', 'kind' => 'create', 'message' => "Travel request {$travel->travel_order_no} filed and approved."]);
 
-        return to_route('hris.resources.index', ['resource' => 'leave-applications', 'request_type' => 'travel']);
+        return to_route('hris.resources.index', ['resource' => 'leave-applications', 'request_type' => 'travel', 'status' => 'approved']);
     }
 
     public function recommend(): never

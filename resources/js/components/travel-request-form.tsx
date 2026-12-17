@@ -150,7 +150,7 @@ export default function TravelRequestForm({
                     type="submit"
                     disabled={!applicant || checking || form.processing}
                 >
-                    Submit travel form
+                    File travel request
                 </Button>
                 <Button
                     type="button"

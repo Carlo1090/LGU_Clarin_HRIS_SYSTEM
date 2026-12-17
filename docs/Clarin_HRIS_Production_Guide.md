@@ -263,6 +263,7 @@ A change is **MAJOR** if it affects any of the following, even when the code dif
 | CHG-0014  | 2026-12-16 | Show credits and eligibility by leave type on filing forms                                                                                                                  | Employee leave and HR on-behalf leave                                            | HRMO/MIS release review pending                 | A14, A15                                            | [Filing form credit summary](#chg-0014--filing-form-credit-summary)                                                     |
 | CHG-0015  | 2026-12-17 | Correct leave dashboard totals and make travel approval independent of filing                                                                                               | Employee dashboard, HR dashboard and travel queue                                | HRMO/MIS release review pending                 | A14, A15                                            | [Leave and travel corrections](#chg-0015--leave-and-travel-corrections)                                                 |
 | CHG-0016  | 2026-12-17 | Minimize shared employee data and password exposure and tighten release controls                                                                                            | Inertia props, employee onboarding, public help, container and dependency checks | HRMO/MIS release review pending                 | A8–A10, A14, A15                                    | [Privacy and release controls](#chg-0016--privacy-and-release-controls)                                                 |
+| CHG-0017  | 2026-12-17 | Approve new HR-filed travel requests on filing and identify the filer in employee notifications                                                                             | HR travel, employee notifications, Form 48                                       | HRMO/MIS release review pending                 | A14, A15                                            | [Approval on travel filing](#chg-0017--approval-on-travel-filing)                                                       |
 
 **Versioning:** `MAJOR.MINOR.PATCH` for this guide. MAJOR = changed business/security/data contract; MINOR = added approved functionality or policy; PATCH = clarification/formatting. Align each deployed release to the corresponding document Git commit and change IDs. The version does not imply the application uses that version.
 
@@ -436,6 +437,11 @@ Copy the section below for each major change, place the completed record under t
 - Release builds take source from a clean checkout and use the Docker context allowlist. Start Mailpit locally with `docker compose --profile development up mailpit`. Its web UI binds to loopback.
 - The lockfiles target PHP 8.4.1 or later and the CI workflow audits Composer, npm and the production pnpm tree. Browser smoke tests use a disposable database and synthetic accounts.
 - Roll out matching PHP and frontend assets. Verify the updated image and host settings in staging before release. Roll back by rebuilding the last approved commit if needed.
+
+#### CHG-0017 — Approval on travel filing
+
+- Filing permission authorizes active HR Office and HRMO Head accounts to file and approve new travel requests on behalf of other eligible employees. The system approves each date in the filing transaction, records the filing actor in the audit trail, and updates Form 48. The employee's notification identifies the filer by name and role.
+- Existing pending requests remain under the independent review workflow. HRMO Head retains the cancellation workflow. The travel change requires no data migration or backfill. Verify the updated workflow in staging before release.
 
 ### A16. External references (for validation, not a substitute for municipal sign-off)
 
