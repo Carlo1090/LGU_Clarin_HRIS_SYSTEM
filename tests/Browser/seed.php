@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Employee;
+use App\Models\EmployeeProfileRevision;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Contracts\Console\Kernel;
@@ -30,6 +31,15 @@ foreach (['head' => 'HRMO Head', 'office' => 'HR Office', 'employee' => 'Employe
         'password' => $password,
     ]);
     $employee->forceFill(['user_id' => $account->id])->save();
+    if ($key === 'employee') {
+        EmployeeProfileRevision::query()->create([
+            'employee_id' => $employee->id,
+            'field' => 'gsis_bp_number',
+            'status' => 'approved',
+            'submitted' => ['value' => 'SYNTHETIC-APPROVED', 'detail' => null, 'not_applicable' => false],
+            'submitted_by' => $account->id,
+        ]);
+    }
     $credentials[$key] = ['login' => $account->email, 'password' => $password];
 }
 

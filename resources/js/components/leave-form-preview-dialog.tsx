@@ -356,27 +356,25 @@ function LeaveFormPreview({
                                                     }
                                                 >
                                                     {label}
-                                                    {detail &&
-                                                        ' (Specify ' +
-                                                            detail.toLowerCase() +
-                                                            ')'}
                                                     {draft?.reason === label &&
-                                                        draft.reasonDetails &&
-                                                        detail && (
-                                                            <strong className="ml-1 wrap-anywhere whitespace-pre-wrap">
+                                                    draft.reasonDetails &&
+                                                    detail ? (
+                                                        <>
+                                                            {' ('}
+                                                            <strong className="wrap-anywhere whitespace-pre-wrap">
                                                                 {
                                                                     draft.reasonDetails
                                                                 }
                                                             </strong>
-                                                        )}
-                                                    {!draft &&
-                                                        label ===
-                                                            'Within the Philippines' && (
-                                                            <strong>
-                                                                {' '}
-                                                                Cebu City
-                                                            </strong>
-                                                        )}
+                                                            {')'}
+                                                        </>
+                                                    ) : !draft &&
+                                                      label ===
+                                                          'Within the Philippines' ? (
+                                                        ' (Cebu City)'
+                                                    ) : detail ? (
+                                                        ` (Specify ${detail.toLowerCase()})`
+                                                    ) : null}
                                                 </Choice>
                                             ))}
                                     </ul>

@@ -11,6 +11,32 @@ use Symfony\Component\HttpFoundation\Response;
 
 class EmployeeProfileDraftController
 {
+    public function destroy(Request $request, string $field): Response
+    {
+        $user = $request->user();
+        abort_unless($user->role?->name === 'Employee' && $user->employee_id !== null, 403);
+        abort_unless(in_array($field, EmployeeProfileRevision::FIELDS, true), 404);
+
+        DB::transaction(function () use ($user, $field): void {
+            $employee = Employee::query()->lockForUpdate()->findOrFail($user->employee_id);
+            abort_if($employee->profile_review_status === 'submitted', 409, __('onboarding.waiting_for_review'));
+            $draft = EmployeeProfileDraft::query()->find($employee->id);
+            if ($draft === null) {
+                return;
+            }
+
+            $values = $draft->values;
+            unset($values[$field]);
+            $detail = EmployeeProfileRevision::DETAILS[$field] ?? null;
+            if ($detail !== null) {
+                unset($values[$detail]);
+            }
+            $draft->update(['values' => $values]);
+        }, attempts: 3);
+
+        return response()->noContent();
+    }
+
     public function update(Request $request): Response
     {
         $user = $request->user();

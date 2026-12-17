@@ -47,6 +47,28 @@ type PrivacyNotice = {
     isDevelopmentPlaceholder: boolean;
 };
 
+async function writeDraft(
+    method: 'PATCH' | 'DELETE',
+    path = '',
+    body?: string,
+) {
+    const cookie = document.cookie
+        .split('; ')
+        .find((part) => part.startsWith('XSRF-TOKEN='));
+    const response = await fetch('/hris/my-profile/draft' + path, {
+        method,
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-XSRF-TOKEN': decodeURIComponent(
+                cookie?.slice('XSRF-TOKEN='.length) ?? '',
+            ),
+        },
+        body,
+    });
+    if (response.status !== 204) throw new Error('Draft request failed');
+}
+
 export default function EmployeeProfileDraft({
     draft,
     savedPrivateFields,
@@ -69,6 +91,8 @@ export default function EmployeeProfileDraft({
     const queue = useRef(Promise.resolve());
     const [messages, setMessages] = useState<Record<string, string>>({});
     const [changes, setChanges] = useState<Record<string, boolean>>({});
+    const [cancelling, setCancelling] = useState<string[]>([]);
+    const [privateFields, setPrivateFields] = useState(savedPrivateFields);
     const [failed, setFailed] = useState<Record<string, boolean>>({});
     const failures = useRef<Record<string, boolean>>({});
     const submission = useForm({
@@ -87,21 +111,11 @@ export default function EmployeeProfileDraft({
         setMessages((current) => ({ ...current, [field]: 'Saving…' }));
         queue.current = queue.current.then(async () => {
             try {
-                const cookie = document.cookie
-                    .split('; ')
-                    .find((part) => part.startsWith('XSRF-TOKEN='));
-                const result = await fetch('/hris/my-profile/draft', {
-                    method: 'PATCH',
-                    headers: {
-                        Accept: 'application/json',
-                        'Content-Type': 'application/json',
-                        'X-XSRF-TOKEN': decodeURIComponent(
-                            cookie?.slice('XSRF-TOKEN='.length) ?? '',
-                        ),
-                    },
-                    body: JSON.stringify({ [field]: value || null }),
-                });
-                if (result.status !== 204) throw new Error('Draft save failed');
+                await writeDraft(
+                    'PATCH',
+                    '',
+                    JSON.stringify({ [field]: value || null }),
+                );
                 delete failures.current[field];
                 setFailed({ ...failures.current });
                 setMessages((current) => ({ ...current, [field]: 'Saved' }));
@@ -114,6 +128,57 @@ export default function EmployeeProfileDraft({
                     ...current,
                     [field]: 'Could not save. Leave the field again to retry.',
                 }));
+            }
+        });
+    }
+
+    function cancelChange(field: string) {
+        const removed = [
+            field,
+            ...fields
+                .filter((entry) => entry[3] === field)
+                .map(([detail]) => detail),
+        ];
+        setCancelling((current) => [...current, field]);
+        queue.current = queue.current.then(async () => {
+            try {
+                await writeDraft('DELETE', '/' + field);
+                for (const key of removed) {
+                    delete committed.current[key];
+                    delete failures.current[key];
+                }
+                setValues((current) =>
+                    Object.fromEntries(
+                        Object.entries(current).filter(
+                            ([key]) => !removed.includes(key),
+                        ),
+                    ),
+                );
+                setMessages((current) =>
+                    Object.fromEntries(
+                        Object.entries(current).filter(
+                            ([key]) => !removed.includes(key),
+                        ),
+                    ),
+                );
+                setPrivateFields((current) =>
+                    current.filter((key) => !removed.includes(key)),
+                );
+                setChanges((current) => ({ ...current, [field]: false }));
+                requestAnimationFrame(() =>
+                    document.getElementById(`request-draft-${field}`)?.focus(),
+                );
+            } catch {
+                failures.current[field] = true;
+                setMessages((current) => ({
+                    ...current,
+                    [field]: 'Could not cancel this change. Try again.',
+                }));
+            } finally {
+                setFailed({ ...failures.current });
+                setCancelling((current) =>
+                    current.filter((key) => key !== field),
+                );
             }
         });
     }
@@ -221,7 +286,11 @@ export default function EmployeeProfileDraft({
                         (approved && !changes[parent ?? field]);
                     const isNa = values[field] === 'not_applicable';
                     return (
-                        <div key={field} className="space-y-1 text-sm">
+                        <fieldset
+                            key={field}
+                            disabled={cancelling.includes(parent ?? field)}
+                            className="min-w-0 space-y-1 text-sm"
+                        >
                             <label htmlFor={`draft-${field}`}>{label}</label>
                             {review && !parent && (
                                 <p className="text-xs capitalize">
@@ -232,6 +301,7 @@ export default function EmployeeProfileDraft({
                             {locked ? (
                                 approved && !parent ? (
                                     <Button
+                                        id={`request-draft-${field}`}
                                         type="button"
                                         variant="outline"
                                         size="sm"
@@ -281,7 +351,7 @@ export default function EmployeeProfileDraft({
                                         type={type}
                                         value={values[field] ?? ''}
                                         placeholder={
-                                            savedPrivateFields.includes(field)
+                                            privateFields.includes(field)
                                                 ? 'Saved. Enter a new value to replace it.'
                                                 : undefined
                                         }
@@ -296,6 +366,19 @@ export default function EmployeeProfileDraft({
                                         }
                                     />
                                 )
+                            )}
+                            {!parent && approved && changes[field] && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    aria-label={`Cancel change to ${label}`}
+                                    onClick={() => cancelChange(field)}
+                                >
+                                    {cancelling.includes(field)
+                                        ? 'Cancelling…'
+                                        : 'Cancel'}
+                                </Button>
                             )}
                             {!locked && naFields.includes(field) && (
                                 <label className="flex items-center gap-2 text-xs">
@@ -322,7 +405,7 @@ export default function EmployeeProfileDraft({
                             >
                                 {messages[field]}
                             </span>
-                        </div>
+                        </fieldset>
                     );
                 })}
             </div>
@@ -335,6 +418,7 @@ export default function EmployeeProfileDraft({
                 type="button"
                 disabled={
                     submission.processing ||
+                    cancelling.length > 0 ||
                     Object.keys(failed).length > 0 ||
                     privacyNotice?.id === null ||
                     privacyNotice?.id === undefined ||
@@ -360,6 +444,7 @@ export default function EmployeeProfileDraft({
                             committed.current = {};
                             setMessages({});
                             setChanges({});
+                            setPrivateFields([]);
                         },
                     });
                 }}

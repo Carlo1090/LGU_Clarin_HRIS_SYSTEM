@@ -2,6 +2,7 @@
 
 use App\Models\Employee;
 use App\Models\EmployeePrivacyNoticeVersion;
+use App\Models\EmployeeProfileDraft;
 use App\Models\EmployeeProfileRevision;
 use App\Models\Role;
 use App\Models\User;
@@ -11,6 +12,27 @@ use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
+
+test('cancelling a profile change discards only the selected draft field and its detail', function () {
+    $employee = Employee::factory()->create(['profile_review_status' => 'approved', 'pwd' => 'no']);
+    $owner = User::factory()->for($employee)->create(['role_id' => Role::query()->where('name', 'Employee')->value('id')]);
+    $employee->forceFill(['user_id' => $owner->id])->save();
+    $this->actingAs($owner)->patchJson(route('hris.my-profile.draft'), [
+        'pwd' => 'yes',
+        'pwd_id_number' => 'SYNTHETIC-PWD',
+        'date_regularized' => '2020-01-01',
+    ])->assertNoContent();
+
+    $discard = route('hris.my-profile.draft.discard', ['field' => 'pwd']);
+    $this->deleteJson($discard)->assertNoContent();
+    $this->deleteJson($discard)->assertNoContent();
+    expect(EmployeeProfileDraft::query()->findOrFail($employee->id)->values)
+        ->toBe(['date_regularized' => '2020-01-01']);
+    expect($employee->fresh()->pwd)->toBe('no');
+
+    $employee->forceFill(['profile_review_status' => 'submitted'])->save();
+    $this->deleteJson($discard)->assertConflict();
+});
 
 test('employee submits encrypted revisions and only HRMO Head can resolve conflicts or return fields', function () {
     $this->withoutVite();

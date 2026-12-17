@@ -39,6 +39,8 @@ Route::get('hris/my-profile', [HrisResourceController::class, 'myProfile'])
     ->middleware(['auth', EnsureHrisAccountReady::class.':verify-legacy'])->name('hris.my-profile');
 Route::patch('hris/my-profile/draft', [EmployeeProfileDraftController::class, 'update'])
     ->middleware(['auth', EnsureHrisAccountReady::class])->name('hris.my-profile.draft');
+Route::delete('hris/my-profile/draft/{field}', [EmployeeProfileDraftController::class, 'destroy'])
+    ->middleware(['auth', EnsureHrisAccountReady::class])->name('hris.my-profile.draft.discard');
 Route::post('hris/my-profile/privacy-notice', [EmployeeProfileReviewController::class, 'acceptNotice'])
     ->middleware(['auth', EnsureHrisAccountReady::class])->name('hris.my-profile.privacy-notice');
 Route::post('hris/my-profile/submit', [EmployeeProfileReviewController::class, 'submit'])

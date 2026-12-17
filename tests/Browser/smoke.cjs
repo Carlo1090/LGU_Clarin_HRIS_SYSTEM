@@ -28,6 +28,37 @@ async function download(page, button) {
     };
 }
 
+async function verifyProfileCancel(page, origin) {
+    await page.goto(origin + '/hris/my-profile');
+    const field = page.locator('fieldset').filter({
+        has: page.locator('label[for="draft-gsis_bp_number"]'),
+    });
+    const edit = field.getByRole('button', {
+        name: 'Request change',
+        exact: true,
+    });
+    const input = field.locator('#draft-gsis_bp_number');
+    await edit.click();
+    await input.fill('SYNTHETIC-EDIT');
+    const [saved] = await Promise.all([
+        page.waitForResponse(
+            (response) =>
+                response.request().method() === 'PATCH' &&
+                response.url().endsWith('/my-profile/draft'),
+        ),
+        input.press('Tab'),
+    ]);
+    assert.equal(saved.status(), 204);
+    await field
+        .getByRole('button', { name: 'Cancel change to GSIS BP Number' })
+        .click();
+    await edit.waitFor();
+    await page.reload();
+    await edit.click();
+    assert.equal(await input.getAttribute('placeholder'), null);
+    assert.equal(await input.inputValue(), '');
+}
+
 async function verifyPasswordSlip(page, credentials) {
     const row = page.getByRole('row').filter({ hasText: 'AUDIT-EMPLOYEE' });
     await row.getByRole('button', { name: 'Actions', exact: true }).click();
@@ -165,22 +196,30 @@ async function main() {
                 .count(),
             0,
         );
-        const password = await verifyPasswordSlip(page, credentials);
-
         const employeeContext = await browser.newContext();
         await employeeContext.route(
             (url) => url.origin !== origin,
             (route) => route.abort(),
         );
         const employee = await employeeContext.newPage();
+        await signIn(employee, origin, credentials.employee);
+        await verifyProfileCancel(employee, origin);
+        await employeeContext.close();
+
+        const password = await verifyPasswordSlip(page, credentials);
+        const temporaryContext = await browser.newContext();
+        await temporaryContext.route(
+            (url) => url.origin !== origin,
+            (route) => route.abort(),
+        );
         await signIn(
-            employee,
+            await temporaryContext.newPage(),
             origin,
             { ...credentials.employee, password },
             '/change-password',
         );
         console.log(
-            'Browser smoke passed for dashboard, attendance, directory, and temporary passwords.',
+            'Browser smoke passed for dashboard, attendance, directory, profile cancellation, and temporary passwords.',
         );
     } finally {
         await browser.close();
