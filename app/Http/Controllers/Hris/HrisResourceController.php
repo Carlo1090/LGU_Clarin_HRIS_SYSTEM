@@ -290,7 +290,7 @@ class HrisResourceController extends Controller
         }
 
         if (auth()->user()?->role?->name === 'HRMO Head') {
-            $items[] = ['title' => 'Roles and permissions', 'href' => '/hris/roles'];
+            $items[] = ['title' => 'Travel permissions', 'href' => '/hris/roles'];
         }
 
         return $items;
@@ -606,7 +606,7 @@ class HrisResourceController extends Controller
         $leaveDate = null;
         $leaveSummary = [];
         $requestType = 'all';
-        $travelAllowed = $resource === 'leave-applications' && TravelWorkflow::canCreate($request->user());
+        $travelAllowed = $resource === 'leave-applications' && TravelWorkflow::canAccessQueue($request->user());
         $travelQuery = null;
         if ($resource === 'leave-applications') {
             $filters = $request->validate([
@@ -693,7 +693,8 @@ class HrisResourceController extends Controller
             ] : []),
             'canCreateLeaveOnBehalf' => $resource === 'leave-applications' && LeaveWorkflow::canReview($request->user()),
             'canManageLeaveSettings' => $resource === 'leave-applications' && $request->user()->role?->name === 'HRMO Head',
-            'canFileTravelOnBehalf' => $travelAllowed,
+            'canViewTravelRequests' => $travelAllowed,
+            'canFileTravelOnBehalf' => $resource === 'leave-applications' && TravelWorkflow::canCreate($request->user()),
             'canImport' => $resource === 'employees' && $request->user()->role?->name === 'HRMO Head',
             'canManageAttendance' => $canManageAttendance,
             'canManageSchedules' => $resource === 'employees' && Gate::allows('manage-attendance-schedules'),

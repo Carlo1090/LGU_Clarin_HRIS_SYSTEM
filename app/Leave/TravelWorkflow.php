@@ -20,6 +20,11 @@ class TravelWorkflow
         return $actor->is_active && ($actor->role?->canCreateTravel() ?? false);
     }
 
+    public static function canAccessQueue(User $actor): bool
+    {
+        return $actor->is_active && ($actor->role?->canCreateTravel() || $actor->role?->canApproveTravel());
+    }
+
     public static function canApprove(TravelOrder $order, User $actor): bool
     {
         return $actor->is_active
@@ -174,7 +179,7 @@ class TravelWorkflow
     /** @return array{TravelOrder, Employee} */
     private function lock(TravelOrder $travel, User $actor, bool $independent = true): array
     {
-        abort_unless(self::canCreate($actor), 403);
+        abort_if(! $independent && ! self::canCreate($actor), 403);
         $employee = $travel->employee()->lockForUpdate()->firstOrFail();
         abort_if($employee->user_id === $actor->id || $actor->employee_id === $employee->id, 403);
         $order = TravelOrder::query()->lockForUpdate()->findOrFail($travel->id);

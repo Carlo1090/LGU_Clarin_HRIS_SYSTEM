@@ -56,7 +56,7 @@ class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             'onboardingCopy' => fn () => trans('onboarding'),
             'auth' => [
-                'user' => $request->user(),
+                'user' => $request->user()?->only(['id', 'name', 'email', 'avatar', 'email_verified_at']),
             ],
             'isHrmoWorkspace' => fn (): bool => in_array($request->user()?->role?->name, ['HRMO Head', 'HR Office'], true),
             'canViewAttendanceCorrections' => fn (): bool => $request->user() && AttendanceCorrectionController::available($request->user()),

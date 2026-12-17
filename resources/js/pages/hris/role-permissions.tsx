@@ -47,10 +47,10 @@ function RolePermissionForm({ role }: { role: Role }) {
 export default function RolePermissions({ roles }: { roles: Role[] }) {
     return (
         <div className="workspace-page space-y-4">
-            <Head title="Roles and permissions" />
+            <Head title="Travel permissions" />
             <WorkspaceHeader
-                title="Roles and permissions"
-                description="Manage travel request permissions for HR roles."
+                title="Travel permissions"
+                description="Choose which HR roles can file and approve travel requests."
             />
             <div className="grid gap-4 md:grid-cols-2">
                 {roles.map((role) => (

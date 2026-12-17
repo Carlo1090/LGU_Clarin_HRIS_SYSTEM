@@ -95,9 +95,7 @@ export default function DailyPunches({
                     </div>
                     {!departmentUnavailable && (
                         <Button asChild variant="outline">
-                            <a href={exportHref(filters)}>
-                                Export Excel workbook
-                            </a>
+                            <a href={exportHref(filters)}>Export Excel XML</a>
                         </Button>
                     )}
                 </div>
@@ -364,7 +362,8 @@ export default function DailyPunches({
                 </div>
                 {rows.data.length === 0 && (
                     <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
-                        No punches matched {filters.start_date} to {filters.end_date}.
+                        No punches matched {filters.start_date} to{' '}
+                        {filters.end_date}.
                         <p>
                             {dataRange
                                 ? `Imported punches span ${dataRange.from} to ${dataRange.to}.`

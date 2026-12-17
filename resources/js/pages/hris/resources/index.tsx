@@ -69,6 +69,7 @@ type Props = {
     travelForms?: Record<number, TravelRecord>;
     requestType?: 'all' | 'leave' | 'travel';
     canFileTravelOnBehalf?: boolean;
+    canViewTravelRequests?: boolean;
     leaveDate?: string | null;
     leaveSummary?: Record<'pending' | 'approved' | 'rejected', number>;
     canCreateLeaveOnBehalf?: boolean;
@@ -227,6 +228,7 @@ function ResourceRecords({
     travelForms = {},
     requestType = 'all',
     canFileTravelOnBehalf = false,
+    canViewTravelRequests = false,
     leaveDate,
     leaveSummary,
     canCreateLeaveOnBehalf = false,
@@ -1221,7 +1223,7 @@ function ResourceRecords({
                             aria-label="Leave application status"
                             className="flex flex-wrap gap-2 border-t px-5 py-3"
                         >
-                            {canFileTravelOnBehalf && (
+                            {canViewTravelRequests && (
                                 <label className="mr-2 flex items-center gap-2 text-sm">
                                     Request type
                                     <select

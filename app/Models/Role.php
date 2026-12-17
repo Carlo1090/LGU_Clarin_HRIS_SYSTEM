@@ -27,7 +27,8 @@ class Role extends Model
 
     public function canApproveTravel(): bool
     {
-        return $this->canCreateTravel() && ($this->approve_travel_requests ?? ($this->name === 'HRMO Head'));
+        return in_array($this->name, ['HR Office', 'HRMO Head'], true)
+            && ($this->approve_travel_requests ?? ($this->name === 'HRMO Head'));
     }
 
     /** @return HasMany<User, $this> */

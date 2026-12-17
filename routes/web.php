@@ -1,8 +1,8 @@
 <?php
 
+use App\Http\Controllers\AssistantController;
 use App\Http\Controllers\Auth\GoogleLoginController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\AssistantController;
 use App\Http\Controllers\Hris\AccountInvitationController;
 use App\Http\Controllers\Hris\AttendanceCorrectionController;
 use App\Http\Controllers\Hris\AttendanceLogImportController;

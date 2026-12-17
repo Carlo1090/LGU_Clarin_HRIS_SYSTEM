@@ -175,10 +175,16 @@ test('Head-filed travel waits for authorized independent approval and role permi
             ->where("travelForms.{$travel->id}.reviewNotice", 'Waiting for an authorized approver.'));
     $this->post($review, $decision)->assertForbidden();
     $permissions = '/hris/roles/'.$officer->role_id.'/permissions';
-    $this->actingAs($head)->patch($permissions, ['create' => true, 'approve' => true])->assertSessionHasNoErrors();
-    $this->actingAs($officer->fresh())->post($review, $decision)->assertSessionHasNoErrors();
-    $this->post($review, $decision)->assertSessionHasErrors('dates');
     $this->actingAs($head)->patch($permissions, ['create' => false, 'approve' => true])->assertSessionHasNoErrors();
+    $this->actingAs($officer->fresh())->get('/hris/leave-applications?request_type=travel')
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('canViewTravelRequests', true)
+            ->where('canFileTravelOnBehalf', false)
+            ->where("travelForms.{$travel->id}.canReview", true));
+    $this->post($path, $payload)->assertForbidden();
+    $this->post($review, $decision)->assertRedirect()->assertSessionHasNoErrors();
+    $this->postJson($review, $decision)->assertUnprocessable()->assertJsonValidationErrors('dates');
+    $this->actingAs($head)->patch($permissions, ['create' => false, 'approve' => false])->assertSessionHasNoErrors();
     $this->actingAs($officer->fresh())->get('/hris/travel-requests')->assertNotFound();
     $this->post($path, $payload)->assertForbidden();
     $this->get('/hris/leave-applications?request_type=travel')->assertForbidden();

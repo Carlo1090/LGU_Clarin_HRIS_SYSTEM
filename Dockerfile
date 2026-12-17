@@ -45,7 +45,7 @@ RUN composer install \
 
 COPY . .
 
-RUN rm -f bootstrap/cache/packages.php bootstrap/cache/services.php \
+RUN mkdir -p bootstrap/cache storage/framework/views storage/framework/cache/data storage/framework/sessions storage/logs \
     && composer dump-autoload \
     --no-dev \
     --classmap-authoritative \
@@ -64,7 +64,8 @@ COPY --from=build /var/www/html/public/build ./public/build
 COPY --from=build /var/www/html/bootstrap/cache ./bootstrap/cache
 COPY docker/apache-site.conf /etc/apache2/sites-available/000-default.conf
 
-RUN rm -f bootstrap/cache/packages.php bootstrap/cache/services.php \
+RUN mkdir -p bootstrap/cache storage/framework/views \
+    && rm -f bootstrap/cache/packages.php bootstrap/cache/services.php \
     && php artisan package:discover --ansi \
     && sed -i 's/^Listen 80$/Listen 10000/' /etc/apache2/ports.conf \
     && a2enmod rewrite headers \

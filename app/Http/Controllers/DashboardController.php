@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Leave\LeaveDayTypes;
 use App\Leave\LeaveLedger;
 use App\Models\Announcement;
 use App\Models\AttendanceRecord;
@@ -29,23 +30,24 @@ class DashboardController extends Controller
         if ($employee && (int) $employee->user_id !== $user->id) {
             $employee = null;
         }
+        $pendingLeave = LeaveApplication::query()->whereIn('status', LeaveApplication::PENDING_STATUSES);
         $cards = match ($role) {
             'Employee' => [
                 $this->card('Attendance this month', $employee ? AttendanceRecord::query()->where('employee_id', $employee->id)->whereBetween('attendance_date', [now()->startOfMonth(), now()->endOfMonth()])->count() : 0),
-                $this->card('Available leave days', $employee ? array_sum(LeaveLedger::balances($employee->id)) / 1000 : 0),
+                $this->card('Available leave days', $employee ? array_sum(LeaveLedger::balances($employee->id)) / LeaveDayTypes::UNITS_PER_CREDIT : 0, decimals: 3),
                 $this->card('Payslips', $employee ? Payslip::query()->releasedForEmployee($employee->id)->count() : 0),
-                $this->card('Pending leave requests', $employee ? LeaveApplication::query()->where('employee_id', $employee->id)->where('status', 'pending')->count() : 0),
+                $this->card('Pending leave requests', $employee ? $pendingLeave->where('employee_id', $employee->id)->count() : 0),
             ],
             'HR Office' => [
                 $this->card('Total employees', Employee::query()->count()),
                 $this->card('Incomplete 201 files', Employee::query()->whereDoesntHave('educations')->orWhereDoesntHave('documents')->count()),
                 $this->card('Attendance issues', AttendanceRecord::query()->whereIn('status', ['absent', 'late', 'incomplete'])->count()),
-                $this->card('Pending leave requests', LeaveApplication::query()->where('status', 'pending')->count()),
+                $this->card('Pending leave requests', $pendingLeave->count()),
             ],
             'HRMO Head' => [
                 $this->card('Total employees', Employee::query()->count()),
                 $this->card('Departments', Department::query()->whereIn('code', array_keys(Department::PLANTILLA_OFFICES))->count()),
-                $this->card('Pending HR transactions', LeaveApplication::query()->where('status', 'pending')->count()),
+                $this->card('Pending leave requests', $pendingLeave->count()),
                 $this->card('Open vacancies', Vacancy::query()->where('status', 'open')->count()),
             ],
             default => [],
@@ -104,11 +106,13 @@ class DashboardController extends Controller
     }
 
     /** @return array{label: string, value: string} */
-    private function card(string $label, int|float|string $value, bool $currency = false): array
+    private function card(string $label, int|float $value, int $decimals = 0): array
     {
+        $formatted = number_format($value, $decimals);
+
         return [
             'label' => $label,
-            'value' => $currency ? 'PHP '.number_format((float) $value, 2) : number_format((float) $value),
+            'value' => $decimals === 0 ? $formatted : rtrim(rtrim($formatted, '0'), '.'),
         ];
     }
 }

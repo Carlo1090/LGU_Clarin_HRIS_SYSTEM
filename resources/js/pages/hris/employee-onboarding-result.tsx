@@ -44,6 +44,7 @@ export default function EmployeeOnboardingResult({
     const [revealed, setRevealed] = useState<string[]>([]);
     const [printed, setPrinted] = useState(false);
     const [confirmPrint, setConfirmPrint] = useState(false);
+    const [printingPasswords, setPrintingPasswords] = useState(false);
     const printButton = useRef<HTMLButtonElement>(null);
     const [leftPage, setLeftPage] = useState(false);
     const slips = leftPage
@@ -66,17 +67,23 @@ export default function EmployeeOnboardingResult({
     );
 
     useEffect(() => {
-        const afterPrint = () => {
-            if (printButton.current) setConfirmPrint(true);
-        };
         const pageHide = () => flushSync(() => setLeftPage(true));
-        window.addEventListener('afterprint', afterPrint);
         window.addEventListener('pagehide', pageHide);
         return () => {
-            window.removeEventListener('afterprint', afterPrint);
             window.removeEventListener('pagehide', pageHide);
         };
     }, []);
+
+    function printSlips() {
+        flushSync(() => setPrintingPasswords(true));
+        try {
+            window.print();
+        } finally {
+            setPrintingPasswords(false);
+            setRevealed([]);
+        }
+        setConfirmPrint(true);
+    }
 
     return (
         <main className="workspace-page max-w-5xl">
@@ -125,7 +132,7 @@ export default function EmployeeOnboardingResult({
                         <Button
                             ref={printButton}
                             type="button"
-                            onClick={() => window.print()}
+                            onClick={printSlips}
                         >
                             {copy.print_password_slips}
                         </Button>
@@ -209,9 +216,11 @@ export default function EmployeeOnboardingResult({
                                             ? slip.temporary_password
                                             : '••••••••••'}
                                     </span>
-                                    <span className="hidden font-mono print:inline">
-                                        {slip.temporary_password}
-                                    </span>
+                                    {printingPasswords && (
+                                        <span className="hidden font-mono print:inline">
+                                            {slip.temporary_password}
+                                        </span>
+                                    )}
                                     <Button
                                         type="button"
                                         variant="outline"

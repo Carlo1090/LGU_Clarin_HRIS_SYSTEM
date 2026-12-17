@@ -131,31 +131,6 @@ export default function Welcome() {
                                     How it Works
                                 </a>
                             </div>
-
-                            {/* Divider + Pill Tags */}
-                            <div
-                                data-aos="fade-up"
-                                data-aos-delay="300"
-                                className="mt-12 max-w-sm border-t border-border pt-5"
-                            >
-                                <div className="flex flex-wrap gap-2">
-                                    {[
-                                        '201 Files',
-                                        'Leave Credits',
-                                        'Service Records',
-                                        'DTR Logs',
-                                        'Payroll Sync',
-                                        'HRMO Support',
-                                    ].map((tag) => (
-                                        <span
-                                            key={tag}
-                                            className="rounded-full border border-border bg-card px-3.5 py-1 text-[0.6875rem] font-medium text-muted-foreground"
-                                        >
-                                            {tag}
-                                        </span>
-                                    ))}
-                                </div>
-                            </div>
                         </div>
 
                         {/* Right Column: Cards Behind Hero Girl */}
@@ -253,10 +228,9 @@ export default function Welcome() {
                             textClassName="landing-reveal-text"
                             scrollContainerRef={null}
                             baseRotation={0}
-                            baseOpacity={0.2}
-                            blurStrength={3}
+                            baseOpacity={1}
+                            enableBlur={false}
                             smoothing={0.35}
-                            highlightColor="#69B518"
                             wordAnimationEnd="bottom 65%"
                         >
                             Achieve administrative clarity and take control of
@@ -420,8 +394,8 @@ export default function Welcome() {
                                     textClassName="landing-reveal-text"
                                     scrollContainerRef={null}
                                     baseRotation={0}
-                                    baseOpacity={0.25}
-                                    blurStrength={3}
+                                    baseOpacity={1}
+                                    enableBlur={false}
                                     effect="rise"
                                     mode="enter"
                                     duration={0.7}
@@ -757,10 +731,9 @@ export default function Welcome() {
                                 textClassName="landing-reveal-text"
                                 scrollContainerRef={null}
                                 baseRotation={0}
-                                baseOpacity={0.2}
-                                blurStrength={3}
+                                baseOpacity={1}
+                                enableBlur={false}
                                 smoothing={0.35}
-                                highlightColor="#69B518"
                                 wordAnimationEnd="bottom 65%"
                             >
                                 <RevealWords>Supporting our people</RevealWords>
@@ -954,10 +927,9 @@ export default function Welcome() {
                                         textClassName="landing-reveal-text"
                                         scrollContainerRef={null}
                                         baseRotation={0}
-                                        baseOpacity={0.2}
-                                        blurStrength={3}
+                                        baseOpacity={1}
+                                        enableBlur={false}
                                         smoothing={0.35}
-                                        highlightColor="#69B518"
                                         wordAnimationEnd="bottom 65%"
                                     >
                                         <RevealWords>

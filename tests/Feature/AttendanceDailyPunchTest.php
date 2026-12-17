@@ -142,6 +142,7 @@ test('daily punches use schedules and show all raw punches including duplicates 
 
     $export = $this->get('/hris/attendance/daily-punches/export?start_date=2026-10-19&end_date=2026-10-19')
         ->assertOk()
+        ->assertDownload('attendance-punches-2026-10-19-to-2026-10-19.xml')
         ->assertHeader('content-type', 'application/vnd.ms-excel; charset=UTF-8');
     expect($export->streamedContent())
         ->toContain('ss:Name="Daily Punches"')

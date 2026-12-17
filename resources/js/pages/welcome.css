@@ -1,4 +1,9 @@
 /* Landing page treatments for the shared React Bits components. */
+html .welcome-page [data-aos='fade-up'].aos-init {
+    opacity: 1;
+    pointer-events: auto;
+}
+
 .public-surface .landing-reveal.scroll-reveal {
     margin: 0;
 }

@@ -13,8 +13,8 @@ class TravelForm
         $own = $travel->employee->user_id === $actor->id || $actor->employee_id === $travel->employee_id;
         $filer = $travel->filed_on_behalf_by === $actor->id;
         $modern = $travel->filing_date !== null;
-        $reviewer = TravelWorkflow::canCreate($actor);
-        $head = $reviewer && ! $own && $actor->role?->name === 'HRMO Head';
+        $reviewer = TravelWorkflow::canAccessQueue($actor);
+        $head = TravelWorkflow::canCreate($actor) && ! $own && $actor->role?->name === 'HRMO Head';
         $pending = in_array($travel->status, TravelOrder::PENDING_STATUSES, true);
         $canReview = $pending && $modern && TravelWorkflow::canApprove($travel, $actor);
         $portions = $modern ? $travel->dates->pluck('portion', 'date')->all()

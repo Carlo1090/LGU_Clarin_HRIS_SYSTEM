@@ -21,7 +21,7 @@ class RolePermissionsController extends Controller
             'roles' => Role::query()->whereIn('name', ['HR Office', 'HRMO Head'])->orderBy('name')
                 ->get()->map(fn (Role $role) => [
                     'id' => $role->id, 'name' => $role->name, 'create' => $role->canCreateTravel(),
-                    'approve' => $role->approve_travel_requests ?? $role->name === 'HRMO Head',
+                    'approve' => $role->canApproveTravel(),
                 ])->values(),
         ]);
     }

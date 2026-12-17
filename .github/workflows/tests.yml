@@ -69,10 +69,36 @@ jobs:
       - name: Laravel tests
         run: php artisan test
 
+      - name: Browser smoke test
+        env:
+          APP_ENV: testing
+          APP_DEBUG: 'false'
+          APP_URL: http://127.0.0.1:18724
+          APP_LOCALE: en
+          AUTH_REQUIRE_2FA_ROLES: ''
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ${{ runner.temp }}/hris-smoke.sqlite
+          HRIS_SMOKE_CREDENTIALS: ${{ runner.temp }}/hris-smoke-credentials.json
+          HRIS_SMOKE_TOOLS: ${{ runner.temp }}/hris-smoke-tools
+          QUEUE_CONNECTION: sync
+        run: |
+          umask 077
+          touch "$DB_DATABASE"
+          php artisan migrate --seed --force
+          php tests/Browser/seed.php
+          npm install --prefix "$HRIS_SMOKE_TOOLS" --no-save --ignore-scripts playwright-core@1.66.0
+          node "$HRIS_SMOKE_TOOLS/node_modules/playwright-core/cli.js" install --with-deps chromium
+          php artisan serve --host=127.0.0.1 --port=18724 --no-reload > "$RUNNER_TEMP/hris-smoke.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; rm -f "$HRIS_SMOKE_CREDENTIALS"' EXIT
+          curl --silent --show-error --retry 15 --retry-connrefused --fail "$APP_URL/up" > /dev/null
+          node tests/Browser/smoke.cjs
+
       - name: Dependency vulnerability scan
         run: |
           composer audit
-          npm audit --audit-level=high
+          npm audit
+          corepack pnpm@10.28.0 audit --prod
 
   container-smoke:
     runs-on: ubuntu-latest
@@ -95,8 +121,16 @@ jobs:
           DB_ROOT_PASSWORD=$(openssl rand -hex 24)
           STORAGE_SECRET_KEY=$(openssl rand -hex 24)
           EOF
+          mkdir -p outputs
+          touch outputs/context-smoke.txt
           docker compose config --quiet
           docker compose up -d --build nginx
+
+      - name: Verify the release image excludes workspace artifacts
+        run: |
+          image="$(docker compose images -q app)"
+          test -n "$image"
+          docker run --rm --entrypoint sh "$image" -ec 'test -f public/build/manifest.json && test ! -e .env && test ! -e outputs/context-smoke.txt && test ! -e graphify-out'
 
       - name: Check application health through Nginx
         run: |

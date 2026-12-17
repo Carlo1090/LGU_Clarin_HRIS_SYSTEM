@@ -11,10 +11,10 @@ export default function AppLogo() {
                 />
             </div>
             <div className="app-logo-copy grid min-w-0 text-left">
-                <span className="truncate text-sm leading-tight font-semibold text-foreground">
+                <span className="truncate text-sm leading-tight font-semibold">
                     LGU Clarin
                 </span>
-                <span className="hidden truncate text-[10px] leading-tight font-medium text-muted-foreground sm:block">
+                <span className="hidden truncate text-xs leading-tight sm:block">
                     Human Resource System
                 </span>
             </div>

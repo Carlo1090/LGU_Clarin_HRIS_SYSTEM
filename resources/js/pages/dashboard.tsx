@@ -204,7 +204,6 @@ const cardIcons: Record<string, LucideIcon> = {
     Departments: Building2,
     'Attendance issues': CalendarCheck,
     'Pending leave approvals': ClipboardCheck,
-    'Pending HR transactions': ClipboardList,
     'Incomplete 201 files': FileText,
     'Performance reviews': ClipboardCheck,
     'Open vacancies': Building2,
@@ -487,10 +486,7 @@ export default function Dashboard({
                             <div className="dashboard-banner-heading">
                                 <div>
                                     <h2>Your workspace at a glance</h2>
-                                    <p>
-                                        {analytics.scope} &middot; Current key
-                                        information
-                                    </p>
+                                    <p>{analytics.scope}</p>
                                 </div>
                                 <span>{role}</span>
                                 <div
@@ -539,18 +535,6 @@ export default function Dashboard({
                                                             aria-hidden="true"
                                                         />
                                                     </div>
-                                                    <p className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                                                        <span
-                                                            className="size-1 rounded-full bg-primary"
-                                                            aria-hidden="true"
-                                                        />
-                                                        Current{' '}
-                                                        {card.value.startsWith(
-                                                            'PHP',
-                                                        )
-                                                            ? 'recorded amount'
-                                                            : 'total'}
-                                                    </p>
                                                     <p className="mt-5 text-[27px] leading-none font-semibold tracking-tight tabular-nums">
                                                         {card.value}
                                                     </p>
