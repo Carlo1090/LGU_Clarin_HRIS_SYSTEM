@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libjpeg62-turbo-dev \
     libonig-dev \
     libpng-dev \
+    libpq-dev \
     libzip-dev \
     && docker-php-ext-configure gd \
         --with-freetype \
@@ -22,6 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         mbstring \
         opcache \
         pdo_mysql \
+        pdo_pgsql \
         zip \
     && pecl install redis \
     && docker-php-ext-enable redis \
