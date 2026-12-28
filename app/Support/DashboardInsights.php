@@ -165,7 +165,8 @@ class DashboardInsights
      */
     private function monthly(Builder $query, string $date, CarbonInterface $start, CarbonInterface $end, ?string $sum = null): array
     {
-        $period = "SUBSTR({$date}, 1, 7)";
+        $dateText = $query->getConnection()->getDriverName() === 'pgsql' ? "CAST({$date} AS TEXT)" : $date;
+        $period = "SUBSTR({$dateText}, 1, 7)";
         $aggregate = $sum ? "SUM({$sum})" : 'COUNT(*)';
 
         return $query->whereBetween($date, [$start->toDateString(), $end->toDateTimeString()])->selectRaw("{$period} AS period, {$aggregate} AS aggregate")->groupByRaw($period)->orderBy('period')->get()->mapWithKeys(fn ($row) => [(string) $row->period => (float) $row->aggregate])->all();
